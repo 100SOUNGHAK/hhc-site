@@ -511,6 +511,22 @@ body{background:#EBEFF6}
 .sx-okb:active{transform:scale(.96)}
 .sx-okt{align-self:flex-start;margin-top:6px;font-size:10.5px;font-weight:800;color:#0A6B60;background:#EAF8F5;padding:3px 8px;border-radius:7px}
 .sx-mvb.ok{color:#0A6B60;background:linear-gradient(180deg,#F0FBF8,#DDF6F2);box-shadow:inset 0 1px 0 #fff,0 0 0 1px #B9E9E2}
+/* 🧾 인보이스 상태 · 작성 (2026-11-29) */
+.sx-iv{align-self:flex-start;margin-top:7px;display:inline-flex;align-items:center;gap:4px;border:0;font:inherit;font-size:11px;font-weight:800;padding:4px 9px;border-radius:8px;cursor:pointer;
+  color:#57617A;background:#EEF1F6;box-shadow:inset 0 1px 0 #fff,0 0 0 1px rgba(11,24,51,.06);transition:transform .14s}
+.sx-iv:active{transform:scale(.95)}
+.sx-iv.ivn{color:#8A5A00;background:#FFF4DC;box-shadow:inset 0 1px 0 #fff,0 0 0 1px #F0D9A0}
+.sx-iv.ivh{color:#7A5A00;background:#FFF0C2;box-shadow:inset 0 1px 0 #fff,0 0 0 1px #F0B429}
+.sx-iv.ivk{color:#0A6B4A;background:#E4F6EE;box-shadow:inset 0 1px 0 #fff,0 0 0 1px #A9E2C8}
+.sx-card.done:has(.sx-iv){opacity:1;filter:none}
+.sx-card.done:has(.sx-iv) .sx-tl,.sx-card.done:has(.sx-iv) .sx-cb>*:not(.sx-iv){opacity:.55;filter:saturate(.35)}
+.sx-ivb{display:flex;align-items:center;justify-content:center;gap:7px;width:100%;margin-top:10px;border:0;font:inherit;font-size:14px;font-weight:800;color:#fff;padding:13px 0;border-radius:14px;cursor:pointer;
+  background:linear-gradient(140deg,#0E2350,#16346E);box-shadow:0 4px 0 #071535,0 10px 18px -8px rgba(14,35,80,.6);transition:transform .14s}
+.sx-ivb:active{transform:translateY(3px);box-shadow:0 1px 0 #071535}
+.sx-ivb.ok{background:#fff;color:#0A6B4A;box-shadow:inset 0 0 0 1.5px #0E9B63}
+.sx-ivb small{font-size:11.5px;font-weight:700;opacity:.8}
+.sx-dh .ss .iv{color:#8A5A00;font-weight:800}
+.sx-dh .ss .iv.all{color:#0A6B4A}
 
 /* 상세 시트 */
 .sx-ov{position:fixed;inset:0;background:rgba(8,16,36,.45);opacity:0;pointer-events:none;transition:opacity .2s;z-index:300}
@@ -1139,6 +1155,7 @@ let bookings={};   // confirmed bookings
 let RAW_SCH=[];            // 모든 일정 원본 (숨김 처리된 미러 포함)
 let BK_ALL={};             // 예약 전체 : id → {date,name,status}
 let MEMO_IDS=new Set();    // 메모(수리요청) 문서 id
+let SX_INV=null;           // 🧾 날짜 → 인보이스 [{doc,id,name,phone,hid,total}] (2026-11-29)
 let bkReady=false,mmReady=false;
 let orphanIds=[];
 let translCache={};// 번역 캐시
@@ -1413,6 +1430,14 @@ async function initApp(){
       sortAll(bookings);
       refresh();findOrphans();
     });
+
+    // 🧾 인보이스 상태 (2026-11-29) — 최근 45일 · 일정 카드의 「미작성 / 확정 전 / 확정」 표시용
+    try{const d0=new Date(myNow().getTime()-45*864e5),f=myDateStr(d0);
+      onSnapshot(query(collection(db,'invoices'),where('date','>=',f)),snap=>{
+        const m={};snap.docs.forEach(d=>{const x=d.data()||{};const ds=String(x.date||'').slice(0,10);if(!ds)return;
+          (m[ds]=m[ds]||[]).push({doc:d.id,id:x.id||'',name:String((x.customer&&x.customer.name)||'').trim(),phone:String((x.customer&&x.customer.phone)||''),hid:x.cust_hidden===true,total:x.total||0});});
+        SX_INV=m;refresh();
+      },()=>{SX_INV={};});}catch(e){SX_INV={};}
 
     // 메모장(수리요청) — 자동 등록된 「🛠 수리」 일정의 원본 확인용
     onSnapshot(collection(db,'memos'),snap=>{
@@ -1888,7 +1913,7 @@ async function renderDay(ds){
   const emp=sl.base.filter(z=>z===null).length;
   let sum=list.length?('<b>'+list.length+sxT('건','')+(en?(list.length>1?' jobs':' job'):'')+'</b>'+(timed.length?' · '+timed[0].time_s+' – '+sxHM(lastE):'')
       +(emp?' · '+sxT('빈 슬롯 '+emp+'개',emp+' open slot(s)'):' · '+sxT('4슬롯 모두 참','All 4 slots filled'))
-      +(cf.size?' · <b class="r">'+sxT('겹침 '+cf.size+'건',cf.size+' overlap')+'</b>':''))
+      +(cf.size?' · <b class="r">'+sxT('겹침 '+cf.size+'건',cf.size+' overlap')+'</b>':'')+sxInvSum(ds,list))
     :sxT('일정 없음 · 4슬롯 모두 비어 있음','No schedule · all 4 slots open');
   let trk='';
   if(timed.length){const P=m=>Math.max(0,Math.min(100,(m-480)/660*100));
@@ -1907,7 +1932,7 @@ async function renderDay(ds){
       +(extra&&canMove?'<button class="sx-mv" onclick="event.stopPropagation();sxMoveAsk(\''+s._id+'\',\''+ds+'\')">↥ '+sxT('빈 슬롯에 넣기','Move to open slot')+'</button>':'')
       +(cf.has(i)?'<button class="sx-okb" onclick="event.stopPropagation();sxAllow(\''+s._id+'\',\''+ds+'\',true)">🤝 '+sxT('겹침 허용 · 같은 슬롯에','Allow overlap · same slot')+'</button>':'')
       +(sxOk(s)&&!cf.has(i)&&(joined||list.some((z,j)=>j!==i&&sxPair(s,z)))?'<span class="sx-okt">🤝 '+sxT('겹침 허용 · 같은 슬롯에서 함께 진행','Overlap allowed · same slot')+'</span>':'')
-      +(!extra&&sxOv(s)>=0?'<span class="sx-pin">📌 '+sxT('직접 넣은 슬롯','Placed manually')+'</span>':'')+'</div>'
+      +(!extra&&sxOv(s)>=0?'<span class="sx-pin">📌 '+sxT('직접 넣은 슬롯','Placed manually')+'</span>':'')+sxInvChip(s,ds)+'</div>'
       +((k!=='mn'&&!done&&url)?'<a class="sx-nv" href="'+url+'" target="_blank" rel="noopener" onclick="event.stopPropagation()" aria-label="'+sxT('길 안내','Directions')+'">'+SX_NAV+'</a>':'')
       +'</div></div>';};
   let h='',nowPut=ds!==td;
@@ -1968,7 +1993,7 @@ window.sxOpenDet=async function(id,ds){
       +'<button '+(url&&k!=='mn'?'onclick="window.open(\''+url+'\',\'_blank\')"':'disabled')+'><b>🧭</b>'+sxT('길 안내','Directions')+'</button>'
       +'<button '+(hasC?'onclick="sxCloseDet();openCustomerAdmin(\''+id+'\')"':'disabled')+'><b>👤</b>'+sxT('고객','Customer')+'</button>'
       +'<button '+(!isAuto?'onclick="sxEditAt(\''+id+'\',\''+selDate+'\')"':'disabled')+'><b>✏️</b>'+sxT('수정','Edit')+'</button>'
-    +'</div>'
+    +'</div>'+sxInvBtn(s,selDate)
     +(inExtra&&canMv?'<button class="sx-mvb" onclick="sxMoveAsk(\''+id+'\',\''+selDate+'\')">↥ '+sxT('추가 슬롯 → 빈 슬롯에 넣기','Move to an open slot')+'</button>':'')
     +(other?'<button class="sx-mvb ok" onclick="sxAllow(\''+id+'\',\''+selDate+'\',true)">🤝 '+sxT('겹침 허용 — 같은 슬롯에 함께 배치','Allow overlap — place in the same slot')+'</button>':'')
     +(sxOk(s)?'<button class="sx-mvb r" onclick="sxAllow(\''+id+'\',\''+selDate+'\',false)">↺ '+sxT('겹침 허용 취소','Cancel overlap allowance')+'</button>':'')
@@ -2010,6 +2035,59 @@ window.sxMoveTo=async function(id,ds,k){
   }catch(e){s[key]=prev;renderCal();renderDay(ds);showToast(sxT('저장하지 못했습니다: ','Save failed: ')+(e&&e.message||''));}
 };
 window.sxCloseDet=function(){document.getElementById('sx-ov').classList.remove('on');document.getElementById('sx-det').classList.remove('on');};
+
+/* ═══════════ 🧾 일정 → 인보이스 (2026-11-29) ═══════════
+   · 카드마다 「🧾 미작성 / 확정 전 / ✓ 확정」 — 그날 같은 고객(연락처 또는 이름) 인보이스 기준 · 누르면 작성 또는 열기
+   · 상세 창 「🧾 인보이스 작성」 / 「🧾 인보이스 보기」
+   · 작성은 고객관리 「새로 만들기 → 인보이스」와 같은 길(hhc_transfer_invoice + ?from=booking) → 예약 품목 · 회원구분 · 할인 자동 */
+function sxPh(p){let d=String(p||'').replace(/\D/g,'');d=d.replace(/^0+/,'').replace(/^(60|82)/,'').replace(/^0+/,'');return d.length>=7?d:'';}
+function sxInvCan(s){return !!s&&schHasCust(s)&&sxKind(s)!=='gg';}
+function sxInvOf(s,ds){
+  if(!SX_INV||!sxInvCan(s))return null;
+  const L=SX_INV[ds]||[];if(!L.length)return null;
+  const ph=sxPh(s.customer_phone),nm=sxNorm(schName(s)||s.customer_name||'');
+  const hit=L.filter(x=>(ph&&sxPh(x.phone)===ph)||(nm&&sxNorm(x.name)===nm));
+  if(!hit.length)return null;
+  return hit.find(x=>!x.hid)||hit[0];
+}
+function sxInvChip(s,ds){
+  if(!sxInvCan(s)||SX_INV==null)return '';
+  const v=sxInvOf(s,ds),past=ds<=myDateStr();
+  if(!v&&!past)return '';            // 아직 오지 않은 날은 표시 안 함
+  const cls=!v?'ivn':(v.hid?'ivh':'ivk'),tx=!v?sxT('🧾 미작성','🧾 No invoice'):(v.hid?sxT('🧾 확정 전','🧾 Draft'):sxT('🧾 ✓ 확정','🧾 ✓ Issued'));
+  return '<button type="button" class="sx-iv '+cls+'" onclick="event.stopPropagation();sxInvGo(\''+s._id+'\',\''+ds+'\')">'+tx+'</button>';
+}
+function sxInvSum(ds,list){
+  if(SX_INV==null||ds>myDateStr())return '';
+  const L=(list||[]).filter(sxInvCan);if(!L.length)return '';
+  const n=L.filter(s=>sxInvOf(s,ds)).length;
+  return ' · <span class="iv'+(n===L.length?' all':'')+'">'+sxT('인보이스 '+n+'/'+L.length,'Invoices '+n+'/'+L.length)+'</span>';
+}
+function sxInvBtn(s,ds){
+  if(!sxInvCan(s))return '';
+  const v=sxInvOf(s,ds);
+  if(v)return '<button class="sx-ivb ok" onclick="sxInvGo(\''+s._id+'\',\''+ds+'\')">🧾 '+sxT('인보이스 보기','Open invoice')+' <small>'+sxEsc(v.id)+(v.hid?sxT(' · 확정 전',' · draft'):'')+'</small></button>';
+  return '<button class="sx-ivb" onclick="sxInvGo(\''+s._id+'\',\''+ds+'\')">🧾 '+sxT('인보이스 작성','Create invoice')+' <small>'+sxT('품목·할인 자동','items & discounts auto')+'</small></button>';
+}
+window.sxInvGo=async function(id,ds){
+  const s=sxFind(id);if(!s)return;
+  const v=sxInvOf(s,ds);
+  if(v){sxCloseDet();window.open('hhc-invoice.html?edit='+encodeURIComponent(v.doc),'_blank');return;}
+  let struct=[],items='',memo='';
+  if(s.source==='booking'&&s.real_booking_id){
+    try{const d=await getDoc(doc(db,'bookings',s.real_booking_id));if(d.exists()){const b=d.data()||{};
+      try{const a=JSON.parse(String(b.booking_items_struct||'[]'));if(Array.isArray(a))struct=a.filter(x=>x&&typeof x==='object');}catch(e){}
+      items=String(b.booking_items||'');memo=String(b.booking_memo||'');}}catch(e){}
+  }else{
+    const mp=sxMemoParts(s.memo||'');items=(mp.chips||[]).join(', ');memo=(mp.rest||[]).join(' · ');
+  }
+  const t={name:schName(s)||s.customer_name||'',phone:s.customer_phone||'',addr:s.customer_address||'',
+    date:ds,time:s.time_s||'',memo:memo,items_struct:struct,items_text:items,booking_id:s.real_booking_id||'',ts:Date.now()};
+  try{localStorage.setItem('hhc_transfer_invoice',JSON.stringify(t));}catch(e){showToast(sxT('인보이스로 넘기지 못했습니다','Could not open invoice'));return;}
+  sxCloseDet();
+  window.open('hhc-invoice.html?from=booking','_blank');
+  showToast(sxT('🧾 인보이스 작성으로 이동 — 품목·할인 자동 반영','🧾 Opening invoice'));
+};
 document.addEventListener('keydown',e=>{if(e.key!=='Escape')return;if(document.getElementById('sx-det').classList.contains('on'))sxCloseDet();else if(document.getElementById('sx-fs').classList.contains('on'))sxCloseFS();});
 
 // ── 방문 안내 메시지 3종 템플릿 ──
