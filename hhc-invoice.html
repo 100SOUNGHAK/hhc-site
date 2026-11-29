@@ -3979,7 +3979,7 @@ function pkSgLoad(){
   if(_pkSg.all||_pkSg.loading||!DB)return;
   _pkSg.loading=true;
   DB.collection('promos').get().then(function(snap){
-    var a=[];snap.docs.forEach(function(d){if(d.id==='_always')return;var x=d.data()||{};x._id=d.id;a.push(x);});
+    var a=[];snap.docs.forEach(function(d){var x=d.data()||{};if(d.id==='_always'){_pkSg.alw=Array.isArray(x.items)?x.items:[];return;}x._id=d.id;a.push(x);});
     _pkSg.all=a;_pkSg.loading=false;pkSgRefresh();
   }).catch(function(){_pkSg.loading=false;_pkSg.all=[];});
 }
@@ -4094,6 +4094,17 @@ function pkSgList(){
         why:lbl+(q0>1?' '+q0+un+' 이상':'')+' '+desc+(half?' · 회원 중복 적용 50%':'')});
     });
   }
+  // ③ 상시 할인 (2026-11-29) — promos/_always 중 켜져 있고 계산기 할인(calc)이 있는 것 · 예: 커튼 현장스팀세탁 30%
+  //    회원·VVIP 구분 없이 그대로 (이달 행사와 중복 가능 · 패키지 50% 규칙은 월 프로모션에만)
+  var ALW=_pkSg.alw||(_pkSg.all?[{on:true,t_ko:'커튼 현장세탁 30% 할인',calc:{it:'커튼 (현장세탁, 1 SQ당)',m:'기본가',q:1,kind:'pct',val:30}}]:[]);
+  ALW.forEach(function(a){
+    var r=a&&a.calc;if(!a||a.on===false||!r||!r.it||r.kind!=='pct')return;
+    var v=parseFloat(r.val)||0;if(!(v>0))return;
+    var nm=String(a.t_ko||'').trim()||'상시 할인';
+    var hit=L.filter(function(l){var t=pkSgTxt(l);if(/추가/.test(pkSgNm(l)))return false;return pkSgFam(r.it,t)&&pkSgMeth(r.m,t);});
+    if(!hit.length)return;
+    out.push({nm:nm,u:'pct',v:v,rows:hit.map(function(l){return {li:l.id,amt:_adjR2(pkDcBaseOf(l.id)*Math.min(v,100)/100)};}),why:'상시 진행 · 이달 할인과 중복 가능'});
+  });
   // 같은 할인명 · 같은 방식(%/금액)은 한 장으로 합침 — 「적용」 한 번에 모든 품목 (2026-11-29)
   var _mg=[];out.forEach(function(g){
     if(!g.near){var o=_mg.find(function(x){return !x.near&&_adjpKey(x.nm)===_adjpKey(g.nm)&&x.u===g.u&&x.v===g.v;});
