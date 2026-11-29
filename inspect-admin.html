@@ -11709,7 +11709,15 @@ body.m38q .m38-drain{display:block}
     return k;}
   function shrinkUrl(src,max){return new Promise(function(res){var im=new Image();im.onload=function(){var r=Math.min(1,max/Math.max(im.width,im.height)),cv=document.createElement('canvas');
     cv.width=Math.round(im.width*r);cv.height=Math.round(im.height*r);cv.getContext('2d').drawImage(im,0,0,cv.width,cv.height);try{res(cv.toDataURL('image/jpeg',.85));}catch(e){res(null);}};im.onerror=function(){res(null);};im.src=src;});}
+  /* 2026-11-29 서버 혼잡 · 사용량 초과 · 연결 오류는 잠깐 쉬었다가 최대 3번 더 (2초 · 5초 · 9초) — 예전엔 바로 「읽지 못함」 */
+  function _slp(ms){return new Promise(function(r){setTimeout(r,ms);});}
   async function askClaude(sys,content,maxTok,last){
+    var W=[2000,5000,9000],r;
+    for(var t=0;t<=W.length;t++){r=await askClaude1(sys,content,maxTok,last);if(!r||!r.busy)break;if(t<W.length)await _slp(W[t]);}
+    if(r&&r.busy)delete r.busy;
+    return r;
+  }
+  async function askClaude1(sys,content,maxTok,last){
     var key=aiKey(true);if(!key)return {err:'키 없음'};
     var ctrl=(typeof AbortController!=='undefined')?new AbortController():null,timer=setTimeout(function(){try{ctrl&&ctrl.abort();}catch(e){}},90000);
     try{
@@ -11718,13 +11726,15 @@ body.m38q .m38-drain{display:block}
         body:JSON.stringify({model:AI_MODEL,max_tokens:maxTok||800,system:sys,messages:[{role:'user',content:content}]})});
       clearTimeout(timer);var data=await res.json();
       if(res.status===401){try{localStorage.removeItem('hhc_ak');}catch(e){}return {err:'API 키가 맞지 않음'};}
+      if(res.status===429||res.status===529||res.status>=500||(data.error&&/overloaded|rate_limit|api_error/.test(String(data.error.type||''))))
+        return {err:res.status===429?'사용량 초과(잠시 후 다시)':'Claude 서버 혼잡',busy:true};
       if(data.error)return {err:String(data.error.message||'오류').slice(0,40)};
       var out=(data.content||[]).filter(function(b){return b.type==='text';}).map(function(b){return b.text;}).join('');
       if(last){var e2=out.lastIndexOf('}'),s2=e2<0?-1:out.lastIndexOf('{',e2);if(s2<0)return {err:'답 형식 오류'};
         try{return JSON.parse(out.slice(s2,e2+1));}catch(_){return {err:'답 형식 오류'};}}
       var m=out.match(/\{[\s\S]*\}/);if(!m)return {err:'답 형식 오류'};
       return JSON.parse(m[0]);
-    }catch(e){clearTimeout(timer);return {err:e&&e.name==='AbortError'?'응답이 너무 늦음':'연결 오류'};}
+    }catch(e){clearTimeout(timer);return e&&e.name==='AbortError'?{err:'응답이 너무 늦음'}:{err:'연결 오류',busy:true};}
   }
   function imgPart(u){var mt=(String(u).match(/^data:(image\/[a-z]+);/)||[])[1]||'image/jpeg';return {type:'image',source:{type:'base64',media_type:mt,data:String(u).split(',')[1]}};}
 
@@ -12314,11 +12324,12 @@ function assignSheet(R,U){
     const filled=U.map(el=>{const id=el.id.replace('cu-wrap-','');let pd={};try{pd=photoData;}catch(_){pd=window.photoData||{};}
       const ta=el.querySelector('.cu-ta'),tb=el.querySelector('.cu-tb');return !!(pd['cool-'+id]||(ta&&ta.value)||(tb&&tb.value));});
     const empty=U.map((_,k)=>k).filter(k=>!filled[k]);
-    const plan=R.map((_,i)=>i<empty.length?String(empty[i]):(filled.some(Boolean)?'':(i<U.length?String(i):'work')));
+    /* 2026-11-29 에어컨 수보다 온도 사진이 많으면 남는 사진은 「＋ 새 에어컨」 (예전: 작업과정) — 온도 사진 한 장 = 에어컨 한 대 */
+    const plan=R.map((_,i)=>i<empty.length?String(empty[i]):(filled.some(Boolean)?'':(i<U.length?String(i):'new')));
     let needPick=false;
     /* 선택칸 대신 큰 버튼 (2026-11-26) — 같은 에어컨에 2장이면 주황 */
     const opts=(v,i,cnt)=>U.map((el,k)=>`<button type="button" data-asb="${i}:${k}" class="${v===String(k)?'on'+(cnt[k]>1?' dup':''):''}${filled[k]?' fl':''}">${esc(nm(el))}${filled[k]?' <small>✓ 입력됨</small>':''}</button>`).join('')+
-      `<button type="button" data-asb="${i}:work" class="${v==='work'?'on':''}">📷 작업과정</button><button type="button" data-asb="${i}:skip" class="${v==='skip'?'on':''}">✕ 넣지 않음</button>`;
+      `<button type="button" data-asb="${i}:new" class="${v==='new'?'on':''}">＋ 새 에어컨${v==='new'?' (A'+(U.length+plan.slice(0,i+1).filter(x=>x==='new').length)+')':''}</button><button type="button" data-asb="${i}:work" class="${v==='work'?'on':''}">📷 작업과정</button><button type="button" data-asb="${i}:skip" class="${v==='skip'?'on':''}">✕ 넣지 않음</button>`;
     function draw(){
       const cnt={};plan.forEach(v=>{if(/^\d+$/.test(v))cnt[v]=(cnt[v]||0)+1;});
       const miss=U.filter((_,k)=>!cnt[String(k)]&&!filled[k]).map(nm);
@@ -12327,7 +12338,7 @@ function assignSheet(R,U){
         R.map((x,i)=>{const r=x.r,d=!r.err&&r.a!=null&&r.b!=null?(r.a-r.b).toFixed(1):null,dup=/^\d+$/.test(plan[i])&&cnt[plan[i]]>1;
           const rpl=/^\d+$/.test(plan[i])&&filled[+plan[i]];
           return `<div class="m38-as${dup?' dup':''}${plan[i]===''?' no':''}"><img src="${x.u}" alt="" data-big="${i}"><div>`+(plan[i]===''?'<em class="no">자리 없음 — 골라 주세요 (비어 있는 에어컨이 없습니다)</em>':'')+
-            (r.err?`<b class="x">숫자를 읽지 못함 · 넣은 뒤 직접 입력</b>`:`<b>흡입 ${r.a??'—'}° · 토출 ${r.b??'—'}°${d!=null?' · Δ'+d+'°':''}</b>`)+
+            (r.err?`<b class="x">숫자를 읽지 못함${r.err&&r.err!=='숫자를 찾지 못함'?' ('+esc(r.err)+')':''}</b><button type="button" data-rr="${i}" style="display:inline-block;margin:4px 0 2px;height:32px;padding:0 12px;border-radius:9px;border:1px solid #E4C98A;background:#FFF8EC;color:#7A5200;font:inherit;font-size:12.5px;font-weight:800;cursor:pointer">${x._rr?'읽는 중…':'🔄 다시 읽기'}</button><small style="display:block;color:#98A1B4">다시 읽어도 안 되면 넣은 뒤 직접 입력</small>`:`<b>흡입 ${r.a??'—'}° · 토출 ${r.b??'—'}°${d!=null?' · Δ'+d+'°':''}</b>`)+
             (!r.err&&r.z?`<img class="z" src="${r.z}" alt="" data-bigz="${i}">`:'')+
             `<small>${i+1}번째 사진${x.by?' · '+esc(x.by):''}${r.err?'':r.dif?' · <i class="w">두 번 읽은 값이 다름 — 꼭 확인</i>':r.c<0.7?' · <i class="w">흐릿함 — 확인 필요</i>':r.twice?' · 두 번 읽어 같은 값':''}</small><div class="m38-acs">${opts(plan[i],i,cnt)}</div>`+
             (dup?'<em>같은 에어컨에 사진이 2장 — 측정 사진 칸에는 아래쪽 사진이 들어갑니다</em>':'')+(rpl?'<em>이미 입력된 에어컨입니다 — 넣으면 기존 측정 사진과 흡입·토출 값을 바꿉니다</em>':'')+`</div></div>`;}).join('')+
@@ -12340,6 +12351,10 @@ function assignSheet(R,U){
     const fin=v=>{if(done)return;done=true;bd.onchange=bd.onclick=null;S.close();res(v);};
     bd.onchange=e=>{const s2=e.target.closest('[data-as]');if(!s2)return;plan[+s2.dataset.as]=s2.value;draw();};
     bd.onclick=e=>{const ab=e.target.closest('[data-asb]');if(ab){const [i,v]=ab.dataset.asb.split(':');plan[+i]=v;draw();return;}
+      /* 2026-11-29 읽지 못한 사진 「다시 읽기」 */
+      const rr=e.target.closest('[data-rr]');if(rr){const x=R[+rr.dataset.rr];if(!x||x._rr||!x.f||!window.__m38t)return;x._rr=1;draw();
+        (async()=>{const src=URL.createObjectURL(x.f);let r2={err:'판독 오류'};try{r2=await window.__m38t.read([src]);}catch(_){}try{URL.revokeObjectURL(src);}catch(_){}
+          x._rr=0;x.r=r2;if(!done)draw();if(!r2.err&&typeof toast==='function')toast('✓ 다시 읽었습니다');})();return;}
       if(e.target.closest('[data-as-ok]')){if(plan.some(v=>v==='')){needPick=true;draw();const n0=S.body().querySelector('.m38-as.no');if(n0)n0.scrollIntoView({block:'center',behavior:'smooth'});return;}fin({plan:plan.slice(),filled:filled.slice()});}else if(e.target.closest('[data-as-x]'))fin(null);
       else{const gz=e.target.closest('[data-bigz]'),g=gz||e.target.closest('[data-big]');if(g){big.querySelector('img').src=gz?R[+gz.dataset.bigz].r.z:R[+g.dataset.big].u;big.classList.add('on');}}};
     const x=$('m38-sx'),ov=$('m38-ov');const cancel=()=>fin(null);
@@ -12383,7 +12398,7 @@ async function importNow(jobs,again){
       const one=async x=>{const u=x.u||await compressImage(x.f,1600,0.78);let r={err:'판독 도구 없음'};
         if(window.__m38t){const src=URL.createObjectURL(x.f);try{r=await window.__m38t.read([src]);}catch(_){r={err:'판독 오류'};}try{URL.revokeObjectURL(src);}catch(_){}}
         x.u=u;x.R={u,f:x.f,r,by:x.p.by||''};w.textContent='🤖 온도 사진 읽는 중… ('+(++nDone)+'/'+L.length+')';};
-      await Promise.all([0,1,2].map(async()=>{while(nx<L.length){const x=L[nx++];await one(x);}}));};
+      await Promise.all([0,1].map(async()=>{while(nx<L.length){const x=L[nx++];await one(x);}}));};   /* 2026-11-29 동시 3장 → 2장 (혼잡 줄이기) */
     if(acRep){
       const T0=files.filter(x=>x.c==='temp');if(T0.length)prepU(T0.length);
       document.body.appendChild(w);
@@ -12408,7 +12423,9 @@ async function importNow(jobs,again){
       plan.forEach((to,i)=>{const x=R[i];
         if(to==='work'){extra.push(x.f);return;}
         if(to==='skip')return;
-        const el=U[+to];if(!el)return;const id=el.id.replace('cu-wrap-','');
+        let el=U[+to];
+        if(to==='new'&&typeof addCoolUnit==='function'){addCoolUnit();const all=document.querySelectorAll('#cool-units .cu-item');el=all[all.length-1];}   /* 2026-11-29 새 에어컨 카드 */
+        if(!el)return;const id=el.id.replace('cu-wrap-','');
         const cb=el.querySelector('.cu-body');if(cb&&cb.style.display==='none'&&el.querySelector('.cu-hdr'))el.querySelector('.cu-hdr').click();
         if(FL[+to]){el.querySelectorAll('.cu-ta,.cu-tb').forEach(inp=>{inp.value='';inp.classList.remove('ocr-filled');inp.style.borderColor='';inp.style.background='';});}   /* 입력됨 자리를 골랐으면 기존 값 비우고 바꿈 */
         window.__m38t.place(id,x.u);
@@ -13352,10 +13369,20 @@ body.m38q #m40{display:block}
     if(!S()||!S().jobs)return [];
     try{return await S().jobs(!!wide);}catch(e){return [];}
   }
+  /* 2026-11-29 고객관리에서 넘어와 고객명이 이미 채워진 새 보고서에도 보이게 — 사진을 아직 안 넣었으면 표시 */
   function fresh(){
-    var c=(($('f-client')||{}).value||'').trim();
     var ph=document.querySelectorAll('#cool-units .cu-item img, #work-photos img, .cl-photos img').length;
-    return !EID()&&!ph&&!c;
+    return !EID()&&!ph;
+  }
+  function pnum(p){p=String(p||'').replace(/[^0-9]/g,'');if(p.indexOf('60')===0)p=p.slice(2);return p.replace(/^0+/,'');}
+  function nnm(n){return String(n||'').toLowerCase().replace(/[^0-9a-z가-힣]/g,'');}
+  /* 지금 적힌 고객과 같은 일정인가 (전화 또는 이름 · 호수) */
+  function mine(j){
+    var p=pnum(($('f-phone')||{}).value),n=nnm(($('f-client')||{}).value);
+    if(p.length>=6&&pnum(j.cphone)===p)return true;
+    if(n.length<3)return false;
+    var cn=nnm(j.cname),u=nnm(j.unit);
+    return (cn.length>2&&(cn===n||n.indexOf(cn)>=0||cn.indexOf(n)>=0))||(u.length>=3&&n.indexOf(u)>=0);
   }
   function newPh(j){return j.ph.filter(function(p){return !(p.imported_at&&!p.imported_pending);});}
 
@@ -13365,8 +13392,8 @@ body.m38q #m40{display:block}
     if(!on||(!D&&!fresh())){box.className='';return;}
     box.className='on';
     if(!D){
-      var n=JOBS.filter(function(j){return newPh(j).length;}).length;
-      var h='<button type="button" class="m44-go" data-a="start"><i>⚡</i><div><b>직원 사진으로 초안 만들기</b><small>일정 고르기 → 고객정보 · 지난 점검 · 사진 · 온도가 한 번에 채워집니다</small></div>'+(n?'<em>'+n+'건</em>':'')+'</button>';
+      var nj=JOBS.filter(function(j){return newPh(j).length;}),my=nj.filter(mine);
+      var h='<button type="button" class="m44-go" data-a="start"><i>⚡</i><div><b>직원 사진으로 초안 만들기</b><small>'+(my.length?'이 고객 직원 사진 '+newPh(my[0]).length+'장 · 누르면 바로 채워집니다':'일정 고르기 → 고객정보 · 지난 점검 · 사진 · 온도가 한 번에 채워집니다')+'</small></div>'+(my.length?'<em>이 고객</em>':(nj.length?'<em>'+nj.length+'건</em>':''))+'</button>';
       if(box.innerHTML!==h)box.innerHTML=h;
       return;
     }
@@ -13387,11 +13414,12 @@ body.m38q #m40{display:block}
     $('m44-b').innerHTML='<div class="m44-none">불러오는 중…</div>';
     ov.classList.add('on');document.body.style.overflow='hidden';
     var L=await loadJobs(wide);JOBS=wide?JOBS:L;jobsAt=Date.now();
+    L=L.slice().sort(function(x,y){return (mine(y)?1:0)-(mine(x)?1:0);});
     if(!L.length){$('m44-b').innerHTML='<div class="m44-none">'+(wide?'최근 7일':'오늘 전후')+'에 직원이 올린 현장 사진이 없습니다.<br>직원 일정표에서 사진을 올리면 여기에 나타납니다.</div>'+(wide?'':'<button type="button" class="m44-wide" data-w="1">최근 7일 보기</button>');return;}
     $('m44-b').innerHTML=L.map(function(j,i){
       var nw=newPh(j),c={};j.ph.forEach(function(p){c[p.cat]=(c[p.cat]||0)+1;});
       var by=[];j.ph.forEach(function(p){if(p.by&&by.indexOf(p.by)<0)by.push(p.by);});
-      return '<button type="button" class="m44-job'+(nw.length?'':' done')+'" data-j="'+i+'"><img src="'+esc(j.ph[0].t||j.ph[0].url)+'" alt=""><div><b>'+esc((j.place||j.cname)+(j.unit?' '+j.unit:''))+'</b><small>'+esc(j.date)+' · '+Object.keys(c).map(function(k){return (CN[k]||'')+' '+c[k];}).join(' · ')+(by.length?' · '+esc(by.join(', ')):'')+(nw.length?'':' · 이미 가져옴')+'</small></div><em>'+j.ph.length+'장</em></button>';
+      return '<button type="button" class="m44-job'+(nw.length?'':' done')+'" data-j="'+i+'"><img src="'+esc(j.ph[0].t||j.ph[0].url)+'" alt=""><div><b>'+(mine(j)?'<span style="font-size:11px;font-weight:800;color:#2A1E00;background:#C9A44C;border-radius:999px;padding:2px 7px;margin-right:5px;vertical-align:1px">이 고객</span>':'')+esc((j.place||j.cname)+(j.unit?' '+j.unit:''))+'</b><small>'+esc(j.date)+' · '+Object.keys(c).map(function(k){return (CN[k]||'')+' '+c[k];}).join(' · ')+(by.length?' · '+esc(by.join(', ')):'')+(nw.length?'':' · 이미 가져옴')+'</small></div><em>'+j.ph.length+'장</em></button>';
     }).join('')+(wide?'':'<button type="button" class="m44-wide" data-w="1">최근 7일 보기</button>');
     $('m44-b')._L=L;
   }
@@ -13475,7 +13503,7 @@ body.m38q #m40{display:block}
 
   box.addEventListener('click',function(e){
     var a=e.target.closest('[data-a]');if(!a)return;var k=a.getAttribute('data-a');
-    if(k==='start')openPick(false);
+    if(k==='start'){var my=JOBS.filter(function(j){return newPh(j).length&&mine(j);});if(my.length===1)run(my[0]);else openPick(false);}
     else if(k==='fin'){
       var q=document.querySelectorAll('#m42 .m42-ok').length;
       if(q&&window.inspAsk){window.inspAsk('확인 전 에어컨 '+q+'대',['현황판에서 아직 확인하지 않은 에어컨이 있습니다.','그대로 진행하면 그 에어컨은 「이상 없음」으로 확인 처리되고 판정 · 의견에 들어갑니다.'],'그대로 진행','현황판 보기').then(function(ok){if(ok){var al=document.querySelector('#m42 [data-all]');if(al)al.click();finish();}else{var bd=$('m42');if(bd)bd.scrollIntoView({behavior:'smooth',block:'start'});}});}
