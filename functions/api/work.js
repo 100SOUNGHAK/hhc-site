@@ -8,8 +8,8 @@
 //      { edits:{작업ID:{hidden:true} | {time_s,time_e,place,unit,addr,items,lines}}, added:[{id,...}] }
 //      → 원래 예약·스케줄·구글 캘린더는 건드리지 않음. 캘린더 동기화가 덮어써도 편집이 유지됨.
 //  · 보여 주는 날짜 (말레이시아 시간):
-//      19:00 ~ 다음 날 17:59  → 다음 날 일정  (자정 이후에는 「오늘」이 그날이 됨)
-//      18:00 ~ 18:59          → 준비 중 (mode:'soon', 일정 없음)
+//      18:00 ~ 다음 날 17:59  → 다음 날 일정  (자정 이후에는 「오늘」이 그날이 됨)
+//      (2026-11-29 「준비 중(soon)」 없앰 — 내일 일정은 언제든 바로 보임)
 //  · 일정 규칙은 예전 「내일 일정 단체방 보내기」(sched-send.html, 2026-11-25 삭제)와 같다:
 //      확정 예약(bookings, status=confirmed) + 일정(schedules, 예약 미러·휴일·✅완료 제외)
 //  · 고객 전화번호 · 가격 · 내부 메모는 내려보내지 않는다. 시간 · 장소 · 동호수 · 품목 · 수량 · 주소 · 위치만.
@@ -31,7 +31,7 @@
 //      Storage: site_photos/{날짜}/{작업ID}/… — 올린 날부터 30일 뒤(del 날짜) 자동으로 지움(요청이 올 때 6시간에 한 번 정리)
 //      직원 화면에는 url · t · cat · mine(내가 올린 것)만. 고객 연락처(cphone)는 관리자 화면에서 고객을 찾을 때만 씀.
 //  · 📅 날짜 고르기 (2026-11-25): &day=-1|0|1 → 오늘(말레이시아) 기준 어제 · 오늘 · 내일 (직원 열쇠도 가능)
-//      내일은 18:00~18:59 에만 준비 중(soon). 응답에 today(오늘 날짜) · auto(자동으로 보여 주는 날짜)를 함께 보냄.
+//      내일은 언제든 바로 보임(2026-11-29 준비 중 없앰). 응답에 today(오늘 날짜) · auto(자동으로 보여 주는 날짜)를 함께 보냄.
 //  · 📍 출발·도착 위치 기록 (2026-11-28) — 직원이 「출발」·「도착」을 누른 순간의 위치와 시각
 //      POST /api/work?k={열쇠}&op=track  (JSON {job,date,kind:'dep'|'arr',lat,lng,acc,dist})
 //      · 버튼을 누를 때만 한 번 기록(계속 따라다니지 않음). 직원이 위치 허용을 안 하면 기록 없음(왓츠앱은 그대로)
@@ -53,14 +53,13 @@ function addDays(ds, n){ const d = new Date(ds + 'T00:00:00Z'); d.setUTCDate(d.g
 // 지금 보여 줄 날짜와 상태
 function pickDay(){
   const now = myNow(), h = now.getUTCHours(), today = ymd(now);
-  if (h >= 19) return { date: addDays(today, 1), mode: 'tomorrow' };
-  if (h === 18) return { date: addDays(today, 1), mode: 'soon' };
+  if (h >= 18) return { date: addDays(today, 1), mode: 'tomorrow' };
   return { date: today, mode: 'today' };
 }
 // 📅 어제 · 오늘 · 내일 고르기 (2026-11-25)
 function pickOff(n){
   const now = myNow(), h = now.getUTCHours(), today = ymd(now);
-  if (n === 1) return { date: addDays(today, 1), mode: h === 18 ? 'soon' : 'tomorrow', sel: 1 };
+  if (n === 1) return { date: addDays(today, 1), mode: 'tomorrow', sel: 1 };
   if (n === -1) return { date: addDays(today, -1), mode: 'yesterday', sel: -1 };
   return { date: today, mode: 'today', sel: 0 };
 }
