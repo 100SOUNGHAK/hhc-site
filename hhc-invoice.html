@@ -3121,6 +3121,9 @@ function renderAdjPresets(){
 }
 window.adjpUse=function(i){
   var p=adjPresets[i];if(!p)return;
+  var _pr=p.sign<0?ivPromoRule(p.name):{k:1};if(_pr.block){showToast(_pr.msg,3500);return;}
+  if(_pr.k!==1){p={name:p.name,sign:p.sign,unit:p.unit,pct:_adjR2((parseFloat(p.pct)||0)*_pr.k),amt:_adjR2((parseFloat(p.amt)||0)*_pr.k)};
+    showToast('패키지 회원 · 행사 할인의 50% 적용',3000);}
   // 비어 있는 줄이 있으면 그 줄을 채우고, 없으면 새 줄을 만듭니다
   var empty=-1;for(var k=0;k<adjusts.length;k++){if(!String(adjusts[k].name||'').trim()&&!(parseFloat(adjusts[k].amt)>0)){empty=k;break;}}
   var row={name:p.name,amt:p.amt||0,sign:p.sign};
@@ -3919,6 +3922,8 @@ window.pkDcName=function(v){_pkDc.name=v;pkDcPrev();};
 window.pkDcVal=function(v){_pkDc.val=v;pkDcPrev();};
 function pkDcDo(nm,u,v,how){
   var ids=pkDcSel();if(!ids.length){showToast('할인할 품목을 골라 주세요');return;}
+  var _pr=ivPromoRule(nm);if(_pr.block){showToast(_pr.msg,3500);return;}
+  if(_pr.k!==1){var _v0=v;v=_adjR2(v*_pr.k);showToast('패키지 회원 · 행사 할인의 50% — '+(u==='pct'?_v0+'% → '+v+'%':fmtAmt(_v0)+' → '+fmtAmt(v)),3500);}
   pkDcCommit(nm,u,v,pkDcPlan(u,v,how,ids),false);
 }
 function pkDcCommit(nm,u,v,plan,keep){
@@ -3949,6 +3954,7 @@ window.pkDcApply=function(){
 window.pkDcDelName=function(j){
   var n=_pkDc._names[j];if(n==null)return;
   _pkDcUndo=JSON.parse(JSON.stringify(adjusts));
+  if(_adjpKey(n)===_adjpKey(IV_VVIP.nm))window._vvipOff=true;
   var k=_adjpKey(n),keep=adjusts.filter(function(a){return !(a.li&&!a.pkgFree&&(parseFloat(a.sign)||1)<0&&_adjpKey(a.name||'할인')===k);});
   adjusts.length=0;keep.forEach(function(a){adjusts.push(a);});
   renderAdjusts();App.upPrev();pkDcDraw();pkDcRefresh();
@@ -4025,8 +4031,11 @@ function pkSgMember(){
   var lab=0;
   if(ct)lab=ct.bens.repair20?20:(ct.bens.repair?10:0);
   else if(pkg&&!biz)lab=/티타늄|스페셜/.test(m)?20:(/골드|다이아/.test(m)?10:0);
-  var promoOk=!pkg||(ct?!!ct.bens.promo:!/실버/.test(m));
-  return {pkg:pkg,lab:lab,promoOk:promoOk,ct:!!ct,tier:(m.replace(/^패키지(\(사업\))?\s*-\s*/,'').replace(/회원$/,''))};
+  // 2026-11-29 : 계약서가 연결돼 있으면 회원정보 칸이 비어 있어도 패키지 회원으로 봄 · VVIP 는 월 프로모션 제외
+  var vvip=/^vvip$/i.test(m.trim());
+  if(ct&&!vvip)pkg=true;
+  var promoOk=vvip?false:(!pkg||(ct?!!ct.bens.promo:!/실버/.test(m)));
+  return {pkg:pkg,vvip:vvip,lab:lab,promoOk:promoOk,ct:!!ct,tier:(m.replace(/^패키지(\(사업\))?\s*-\s*/,'').replace(/회원$/,''))};
 }
 function pkSgList(){
   var out=[],L=pkDcLis().filter(function(l){return !/^회원제상품/.test(String(l.cat||''));}),M=pkSgMember();
@@ -4035,6 +4044,12 @@ function pkSgList(){
     var lab=L.filter(function(l){return /인건비/.test(pkSgTxt(l));});
     if(lab.length)out.push({nm:'회원 인건비 할인',u:'pct',v:M.lab,rows:lab.map(function(l){return {li:l.id,amt:_adjR2(pkDcBaseOf(l.id)*M.lab/100)};}),
       why:(M.ct?'계약서 혜택':'회원구분 「'+M.tier+'」')+' · 수리·설치 인건비 '+M.lab+'%'});
+  }
+  // ①-2 VVIP 에어컨 세척 30% (2026-11-29) — 에어컨 세척 품목에만 · 새 인보이스는 자동 적용
+  if(M.vvip){
+    var ac=L.filter(ivVvipAc);
+    if(ac.length)out.push({nm:IV_VVIP.nm,u:'pct',v:IV_VVIP.pct,vvip:true,rows:ac.map(function(l){return {li:l.id,amt:_adjR2(pkDcBaseOf(l.id)*IV_VVIP.pct/100)};}),
+      why:'VVIP · 에어컨 세척 서비스 '+IV_VVIP.pct+'% (월 프로모션 제외)'});
   }
   // ② 이번 달 프로모션
   var P=M.promoOk&&pkSgPromo();
@@ -4077,8 +4092,50 @@ function pkSgHtml(L){
 }
 window.pkSgUse=function(i){
   var g=pkSgList()[i];if(!g||g.near||g.done)return;
+  if(g.vvip)window._vvipOff=false;
   pkDcCommit(g.nm,g.u,g.v,g.rows,true);
 };
+// ── VVIP 에어컨 세척 30% · 프로모션 회원 규칙 (2026-11-29) ─────────────
+//  · VVIP : 월 프로모션 제외 · 에어컨 세척 서비스(청소 › 에어컨, 「추가」 품목·수리·설치·자재 제외)에만 30%
+//  · 새 인보이스는 자동으로 넣음(✕로 지우면 그 인보이스에서는 다시 넣지 않음) · 수정 중인 인보이스는 💡 추천만
+//  · 「프로모션」이 들어간 할인을 할인 창·자주 쓰는 항목으로 넣어도 같은 규칙 : 패키지 회원 50% / VVIP·중복 불가 회원은 막음
+var IV_VVIP={nm:'VVIP 에어컨세척 할인',pct:30};
+function ivVvipAc(l){
+  var c=String(l.cat||''),sc=String(l.subcat||''),n=String(l.name||''),t=pkSgTxt(l);
+  if(/^회원제상품|^수리|^설치/.test(c))return false;
+  if(/추가|인건비|자재|구매|구입|material/i.test(n))return false;
+  if(/청소/.test(c)&&/에어컨/.test(sc))return true;
+  return /에어컨|벽걸이|매립|덕트|카세트|천정형|실외기|FCU/i.test(t)&&/세척|청소|clean/i.test(t);
+}
+function ivPromoRule(nm){
+  if(!/프로모션|promotion/i.test(String(nm||'')))return {k:1};
+  var M=pkSgMember();
+  if(M.vvip)return {block:true,msg:'VVIP 고객은 월 프로모션 적용 제외입니다 (에어컨 세척 30% 할인 대상)'};
+  if(!M.promoOk)return {block:true,msg:'이 회원은 계약서에 「할인행사 중복」이 없어 월 프로모션을 적용할 수 없습니다'};
+  return {k:M.pkg?0.5:1};
+}
+var _vvipBusy=false;window._vvipOff=false;window._vvipLi={};
+function ivVvipAuto(){
+  if(_vvipBusy||_ivLoading||window._invEditDocId)return;
+  var M;try{M=pkSgMember();}catch(e){return;}
+  if(!M.vvip)return;
+  var k=_adjpKey(IV_VVIP.nm),has=function(id){return adjusts.some(function(a){return a.li===id&&!a.pkgFree&&_adjpKey(a.name)===k;});};
+  var L=pkDcLis(),ids={};L.forEach(function(l){ids[l.id]=1;});
+  // 자동으로 넣었던 줄을 직접 지웠으면(품목은 그대로) 이 인보이스에서는 다시 넣지 않음
+  Object.keys(window._vvipLi).forEach(function(id){if(ids[id]&&!has(id))window._vvipOff=true;if(!ids[id])delete window._vvipLi[id];});
+  if(window._vvipOff)return;
+  var rows=L.filter(function(l){return !/^회원제상품/.test(String(l.cat||''))&&ivVvipAc(l)&&!has(l.id);})
+    .map(function(l){return {li:l.id,amt:_adjR2(pkDcBaseOf(l.id)*IV_VVIP.pct/100)};});
+  if(!rows.length)return;
+  _vvipBusy=true;
+  try{rows.forEach(function(r){window._vvipLi[r.li]=1;});pkDcCommit(IV_VVIP.nm,'pct',IV_VVIP.pct,rows,true);}catch(e){}
+  _vvipBusy=false;
+}
+setTimeout(function(){   // App.upPrev 는 이 아래에서 정의되므로 모두 읽힌 뒤에 감쌈
+  var up=App.upPrev;App.upPrev=function(){var r=up.apply(this,arguments);try{ivVvipAuto();}catch(e){}return r;};
+  var rf=App.resetForm;App.resetForm=function(){window._vvipOff=false;window._vvipLi={};return rf.apply(this,arguments);};
+  var mc=App.onMemberChange;App.onMemberChange=function(){var r=mc.apply(this,arguments);window._vvipOff=false;try{App.upPrev();}catch(e){}try{pkFoot();}catch(e){}return r;};
+},0);
 window.pkDcSavePreset=function(){
   var nm=String(_pkDc.name||'').trim();if(!nm){showToast('할인명을 먼저 입력해 주세요');return;}
   if(_adjpHas(nm)){showToast('이미 자주 쓰는 항목에 있습니다');return;}
