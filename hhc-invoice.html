@@ -8989,11 +8989,11 @@ function _bkMatchSvc(cat,subcat,sub2,label,catId,grpKo){
   if(p2.length===1)return p2[0];   // 해당 카테고리(·그룹) 서비스가 하나뿐이면 그 단가를 쓴다
   return _bkTryMatch(services,label,true);
 }
-function applyBookingTransfer(){
+function applyBookingTransfer(dIn){   // dIn : 「📅 오늘 작업」에서 바로 넘긴 예약 (2026-11-29)
   var p=new URLSearchParams(location.search);
-  if(p.get('from')!=='booking')return;
-  var d=null;
-  try{d=JSON.parse(localStorage.getItem('hhc_transfer_invoice')||'null');}catch(e){}
+  if(!dIn&&p.get('from')!=='booking')return;
+  var d=dIn||null;
+  if(!d)try{d=JSON.parse(localStorage.getItem('hhc_transfer_invoice')||'null');}catch(e){}
   if(!d||!d.name&&!d.phone&&!(d.items_struct&&d.items_struct.length)&&!d.items_text)return;
   var MAP=_BK_MAP,GRP2SUB=_BK_GRP2SUB,CATKO=_BK_CATKO;
   // 고객 정보 반영 — 기존 고객 DB와 중복 확인 후, 있으면 기존 정보(회원등급·이메일 포함)와 연결
@@ -9934,5 +9934,339 @@ button.st-ht:hover{background:rgba(14,35,80,.04)}
 @media (max-width:359px){#screen-settings .st-pr input{width:54px}.st-pr i{padding-left:8px}}
 @media (prefers-reduced-motion:reduce){.st-sheet,.st-dim,.st-row,.st-chev,.st-btn{transition:none!important}}
 </style>
+<style id="m40-css">
+/* ══ 인보이스 3단계 작성 (2026-11-29) — 시작 도우미 · 확인 카드 · 저장만/확정·보내기 · 접두사 m40- ══ */
+.m40{--n:#0E2350;--n2:#16346E;--bl:#2563EB;--ink:#14192A;--ink2:#5A6478;--ink3:#98A1B4;--line:#E4E9F2;--soft:#F6F8FC;--ok:#0E9B63;--red:#DC2626;--gold:#B98A16;
+  --e1:0 1px 2px rgba(11,24,51,.09),0 5px 12px -3px rgba(11,24,51,.14);color:var(--ink)}
+.m40 *{box-sizing:border-box}
+.m40-st{margin-bottom:12px}
+.m40-h{display:flex;align-items:center;gap:6px;font-size:12.5px;font-weight:800;color:var(--ink2);margin:2px 2px 8px}
+.m40-h small{font-weight:700;color:var(--ink3);font-size:11.5px}
+.m40-c{background:#fff;border-radius:14px;box-shadow:var(--e1);overflow:hidden;margin-bottom:10px}
+.m40-bk{display:flex;align-items:center;gap:11px;width:100%;padding:12px 13px;border:0;border-bottom:1px solid var(--line);background:#fff;text-align:left;font:inherit;cursor:pointer;color:var(--ink)}
+.m40-bk:last-child{border-bottom:0}
+.m40-bk:active{background:var(--soft)}
+.m40-bk .tm{width:46px;flex:none;text-align:center;font-weight:900;font-size:14.5px;letter-spacing:-.03em;font-variant-numeric:tabular-nums}
+.m40-bk .bd{flex:1;min-width:0}
+.m40-bk .nm{font-size:14px;font-weight:900;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.m40-bk .it{font-size:12px;color:var(--ink2);margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.m40-go{flex:none;font-size:12px;font-weight:900;color:#fff;background:var(--bl);border-radius:10px;padding:8px 10px;box-shadow:0 3px 0 #1740B8;white-space:nowrap}
+.m40-bk.made .m40-go{background:#fff;color:var(--ok);box-shadow:inset 0 0 0 1.5px var(--ok)}
+.m40-e{padding:13px 14px;font-size:12.5px;color:var(--ink2)}
+.m40-sb{display:flex;align-items:flex-start;gap:11px;width:100%;padding:13px;margin-bottom:8px;border:0;border-radius:14px;background:#fff;box-shadow:var(--e1);text-align:left;font:inherit;cursor:pointer;color:var(--ink);transition:transform .14s}
+.m40-sb:active{transform:translateY(2px)}
+.m40-sb .ic{width:38px;height:38px;flex:none;border-radius:11px;background:var(--soft);display:flex;align-items:center;justify-content:center;font-size:18px}
+.m40-sb .bd{flex:1;min-width:0}
+.m40-sb b{display:block;font-size:14px;font-weight:900;letter-spacing:-.02em}
+.m40-sb span{display:block;font-size:12px;color:var(--ink2);margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.m40-sb small{display:block;font-size:11px;color:var(--ink3);margin-top:2px}
+.m40-sb.best{box-shadow:0 0 0 2px var(--bl),var(--e1)}
+.m40-sb.best .ic{background:#E8EFFE}
+/* 확인 카드 */
+.m40-hero{background:linear-gradient(140deg,#0E2350,#16346E 65%,#1D4090);color:#fff;border-radius:16px;padding:14px 16px 13px;margin-bottom:10px;box-shadow:0 3px 8px rgba(6,18,45,.3),0 18px 34px -14px rgba(6,18,45,.7)}
+.m40-hero .k{font-size:10px;font-weight:800;letter-spacing:.14em;color:#9FB6E8}
+.m40-hero .n{font-size:16px;font-weight:900;margin-top:3px;display:flex;align-items:center;gap:7px;flex-wrap:wrap}
+.m40-hero .n i{font-style:normal;font-size:10.5px;font-weight:900;background:rgba(255,255,255,.16);color:#FFE7A6;border-radius:999px;padding:2px 8px}
+.m40-hero .v{font-size:28px;font-weight:900;letter-spacing:-.035em;font-variant-numeric:tabular-nums;margin-top:6px;line-height:1.1}
+.m40-hero .g{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:1px;background:rgba(255,255,255,.15);border-radius:11px;overflow:hidden;margin-top:11px}
+.m40-hero .g>div{background:rgba(255,255,255,.06);padding:8px}
+.m40-hero .g s{display:block;text-decoration:none;font-size:9.5px;font-weight:800;color:#A9BEE9}
+.m40-hero .g b{display:block;font-size:12px;font-weight:900;margin-top:3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.m40-au{display:flex;align-items:center;gap:10px;width:100%;padding:13px 14px;border:0;background:#fff;text-align:left;font:inherit;cursor:pointer;color:var(--ink)}
+.m40-au .sp{width:30px;height:30px;border-radius:9px;background:#FBF3DC;display:flex;align-items:center;justify-content:center;flex:none}
+.m40-au .bd{flex:1;min-width:0}
+.m40-au b{display:block;font-size:14px;font-weight:900}
+.m40-au small{display:block;font-size:11.5px;color:var(--ink3)}
+.m40-au .v{font-weight:900;font-size:14px;white-space:nowrap;font-variant-numeric:tabular-nums}
+.m40-au .cv{color:var(--ink3);font-size:12px;transition:transform .18s}
+.m40-au.op .cv{transform:rotate(180deg)}
+.m40-al{display:none;border-top:1px solid var(--line);padding:4px 0}
+.m40-al.op{display:block}
+.m40-r{display:flex;justify-content:space-between;gap:10px;padding:7px 14px;font-size:13px;color:var(--ink2);font-weight:700}
+.m40-r b{color:var(--ink);font-weight:900;white-space:nowrap;font-variant-numeric:tabular-nums}
+.m40-r b.mi{color:var(--ok)}
+.m40-lk{display:block;width:100%;border:0;background:var(--soft);color:var(--bl);font:inherit;font-size:13px;font-weight:900;padding:10px;cursor:pointer}
+.m40-ck{padding:4px 14px 8px}
+.m40-k{display:flex;gap:9px;align-items:flex-start;padding:8px 0;font-size:13px;line-height:1.45;border-bottom:1px dashed var(--line)}
+.m40-k:last-child{border-bottom:0}
+.m40-k .d{width:20px;height:20px;border-radius:50%;flex:none;display:flex;align-items:center;justify-content:center;font-size:11px;font-weight:900;color:#fff;background:var(--ok);margin-top:1px}
+.m40-k.w .d{background:#F0B429;color:#3A2A00}
+.m40-k.b .d{background:var(--red)}
+.m40-k button{display:inline-block;margin-top:5px;border:1.5px solid var(--line);background:#fff;border-radius:9px;padding:5px 9px;font:inherit;font-size:12px;font-weight:800;color:var(--bl);cursor:pointer}
+.m40-ok{display:flex;gap:8px;align-items:center;padding:12px 14px;font-size:13px;font-weight:800;color:var(--ok)}
+/* 하단 바 — 확인·발송 단계 */
+.nxbar .m40-sv,.nxbar .m40-cf{display:none}
+body.m40-send .nxbar #nx-btn{display:none}
+body.m40-send .nxbar .m40-sv,body.m40-send .nxbar .m40-cf{display:inline-flex}
+.nxbar .m40-sv{flex:none;align-items:center;justify-content:center;flex-direction:column;gap:1px;width:64px;height:46px;border:1.5px solid rgba(255,255,255,.55);border-radius:12px;background:transparent;color:#fff;font:inherit;font-size:11.5px;font-weight:900;cursor:pointer;line-height:1.1}
+.nxbar .m40-sv i{font-style:normal;font-size:15px}
+.nxbar .m40-cf{flex:none;align-items:center;justify-content:center;height:46px;padding:0 16px;border:0;border-radius:12px;background:linear-gradient(140deg,#13A86D,#0B8656);color:#fff;font:inherit;font-size:14.5px;font-weight:900;cursor:pointer;box-shadow:0 4px 0 #076A44;white-space:nowrap}
+.nxbar .m40-cf:active,.nxbar .m40-sv:active{transform:translateY(2px)}
+.nxbar .m40-cf:disabled{background:#9AA9C3;box-shadow:0 4px 0 #7D8BA5;cursor:default}
+@media (max-width:767px){
+  .nxbar .m40-sv{border-color:#2563EB;color:#2563EB}
+  body.m40-send .nxbar{gap:8px}
+  body.m40-send .nxbar .s span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  body.m40-send .nxbar .s b{white-space:nowrap;font-size:clamp(15px,4.4vw,19px)}
+}
+@media (max-width:389px){
+  body.m40-send .nxbar .m40-cf{padding:0 11px;font-size:13.5px}
+  body.m40-send .nxbar .m40-sv{width:56px}
+}
+/* 보내기 시트 */
+.m40-dim{position:fixed;inset:0;z-index:300;background:rgba(9,18,40,.45);display:flex;align-items:flex-end;justify-content:center}
+.m40-sh{width:100%;max-width:520px;background:#fff;border-radius:20px 20px 0 0;padding:8px 16px calc(16px + env(safe-area-inset-bottom,0));box-shadow:0 -20px 40px -20px rgba(0,0,0,.4)}
+.m40-sh .gr{width:40px;height:4px;border-radius:9px;background:#D3DAE6;margin:4px auto 12px}
+.m40-sh h3{margin:0 2px 4px;font-size:16px;font-weight:900}
+.m40-sh p{margin:0 2px 14px;font-size:12.5px;color:var(--ink2)}
+.m40-sh button{display:block;width:100%;border:0;border-radius:12px;padding:13px;font:inherit;font-size:14.5px;font-weight:900;cursor:pointer;margin-top:8px}
+.m40-sh .wa{background:#1FA855;color:#fff;box-shadow:0 3px 0 #13813F}
+.m40-sh .kk{background:#FEE500;color:#3A1D1D;box-shadow:0 3px 0 #D9C300}
+.m40-sh .lt{background:var(--soft);color:var(--ink2)}
+@media (min-width:768px){.m40-dim{align-items:center}.m40-sh{border-radius:18px;max-width:420px}.m40-sh .gr{display:none}}
+@media (prefers-reduced-motion:reduce){.m40 *,.m40-sh{transition:none!important}}
+</style>
+<script id="m40-js">
+/* ══ 인보이스 3단계 작성 (2026-11-29)
+   ① 고객 : 「📅 오늘 작업」(확정 예약 → 고객·품목 한 번에) · 「🔁 지난번과 같이」 · 「📋 견적서 불러오기」 — 새 인보이스 · 품목이 비어 있을 때만
+   ② 품목 : 「다음」이 요금조정을 건너뛰고 확인·발송으로 (요금조정은 단계 칩·확인 카드 「고치기」로 언제든)
+   ③ 확인·발송 : 금액 카드 · 「✨ 할인·조정」 한 줄(펼치면 내역) · 결제 · 보내기 전 확인
+       하단 「💾 저장만」(확정 전 · 마이페이지에 안 보임) / 「✅ 확정·보내기」(마이페이지 공개 + 왓츠앱·카톡)
+   저장 자료 모양은 바뀌지 않음 (확정 = cust_hidden:false + cust_pub_at, 고객관리 「✅ 확정」과 같음) */
+(function(){
+  if(/[?&]view=/.test(location.search))return;
+  var E=function(s){return String(s==null?'':s).replace(/[&<>"']/g,function(m){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m];});};
+  var $i=function(id){return document.getElementById(id);};
+  var RM=function(v){try{return fmtAmt(v);}catch(e){return 'RM '+(+v||0).toFixed(2);}};
+  var np=function(p){try{return _custNormPhone(p);}catch(e){return '';}};
+  var isNew=function(){return !window._invEditDocId;};
+  var sameCust=function(c,name,phone){var a=np(phone),b=np(c&&c.phone);if(a&&b)return a===b;var n=String(name||'').trim();return !!n&&String((c&&c.name)||'').trim()===n;};
+  var todayS=function(){try{return today();}catch(e){var d=new Date();return d.getFullYear()+'-'+('0'+(d.getMonth()+1)).slice(-2)+'-'+('0'+d.getDate()).slice(-2);}};
+
+  /* ── 단계 이름 ── */
+  function labels(){
+    var c=document.querySelector('#tb-charges .stp-t');if(c)c.textContent='요금조정';
+    var s=document.querySelector('#tb-send .stp-t');if(s)s.textContent='확인·발송';
+  }
+
+  /* ── ① 시작 도우미 ── */
+  var BK={day:'',list:null,loading:false};
+  function loadBk(){
+    var d=todayS();if(BK.day===d&&(BK.list||BK.loading))return;
+    if(!window.DB&&typeof DB==='undefined')return;
+    if(!DB)return;
+    BK.day=d;BK.loading=true;
+    DB.collection('bookings').where('booking_date','==',d).get().then(function(sn){
+      var a=[];sn.docs.forEach(function(x){var b=x.data()||{};b.__id=x.id;if(b.status==='confirmed')a.push(b);});
+      a.sort(function(x,y){return String(x.booking_time||'').localeCompare(String(y.booking_time||''));});
+      BK.list=a;BK.loading=false;drawStart();
+    }).catch(function(){BK.list=[];BK.loading=false;drawStart();});
+  }
+  function bkMade(b){
+    var d=todayS();
+    return (invoices||[]).some(function(x){return x&&x.date===d&&sameCust(x.customer||{},b.customer_name,b.customer_phone);});
+  }
+  function bkItems(b){
+    try{var a=JSON.parse(b.booking_items_struct||'[]');if(Array.isArray(a)&&a.length)return a.map(function(it){return (it.free?(it.text||'기타'):((it.grpKo?it.grpKo+' ':'')+(it.svcKo||'')))+(it.qty>1?' '+it.qty:'');}).join(' · ');}catch(e){}
+    return String(b.booking_items||'');
+  }
+  window.m40UseBk=function(id){
+    var b=(BK.list||[]).find(function(x){return x.__id===id;});if(!b)return;
+    if(bkMade(b)&&!confirm('오늘 이 고객 인보이스가 이미 있습니다. 그래도 새로 만들까요?'))return;
+    var st=[];try{st=JSON.parse(b.booking_items_struct||'[]');if(!Array.isArray(st))st=[];}catch(e){}
+    try{App.resetForm();}catch(e){}
+    applyBookingTransfer({name:b.customer_name||'',phone:b.customer_phone||'',addr:b.customer_address||'',date:b.booking_date||'',time:b.booking_time||'',
+      memo:b.booking_memo||'',items_struct:st,items_text:b.booking_items||'',booking_id:id,ts:Date.now()});
+    setTimeout(function(){try{Tab('items');}catch(e){}},60);
+  };
+  function lastInv(){
+    var nm=val('c-name'),ph=val('c-phone');if(!String(nm||'').trim()&&!np(ph))return null;
+    return (invoices||[]).filter(function(x){return x&&(x.items||[]).length&&sameCust(x.customer||{},nm,ph);})
+      .sort(function(a,b){return String(b.date||'').localeCompare(String(a.date||''));})[0]||null;
+  }
+  function itemsTxt(arr){
+    return (arr||[]).map(function(l){var sv=l.svcId&&services.find(function(s){return s.id===l.svcId;});var n=sv?(sv.name_ko||sv.name):l.name;
+      try{n=ivStripCode(n);}catch(e){}return String(n||'')+(parseFloat(l.qty)>1?' ×'+l.qty:'');}).join(' · ');
+  }
+  window.m40UseLast=function(){
+    var x=lastInv();if(!x)return;
+    var t=Date.now();
+    lineItems=(x.items||[]).map(function(l,i){
+      var sv=l.svcId&&services.find(function(s){return s.id===l.svcId;});
+      var o={id:'lil'+i+'_'+t,cat:(sv&&sv.cat)||l.cat||'기타',subcat:(sv&&sv.subcat)||l.subcat||'기타',svcId:sv?sv.id:'',name:sv?sv.name:(l.name||''),
+        price:sv?(parseFloat(sv.price)||0):(parseFloat(l.price)||0),qty:parseFloat(l.qty)||1,discVal:0,discType:'pct'};
+      if(sv&&sv.sub2)o.sub2=sv.sub2;else if(!sv&&l.sub2)o.sub2=l.sub2;
+      if(!sv)o.direct=true;
+      return o;
+    });
+    try{expandedLI={};}catch(e){}
+    try{renderLI();}catch(e){}App.upPrev();
+    try{Tab('items');}catch(e){}
+    showToast('🔁 지난번('+(x.id||'')+') 품목 '+lineItems.length+'개를 담았습니다 · 단가는 지금 요금 기준',4000);
+  };
+  function drawStart(){
+    var host=$i('tab-info');if(!host)return;
+    var box=$i('m40-start');
+    if(!box){box=document.createElement('div');box.id='m40-start';box.className='m40 m40-st';host.insertBefore(box,host.firstChild);}
+    if(!isNew()||(lineItems||[]).length){box.style.display='none';return;}
+    box.style.display='';
+    loadBk();
+    var h='';
+    var L=BK.list;
+    h+='<div class="m40-h">📅 오늘 작업 <small>누르면 고객·품목이 한 번에 채워집니다</small></div><div class="m40-c">';
+    if(L==null)h+='<div class="m40-e">오늘 확정 예약을 불러오는 중…</div>';
+    else if(!L.length)h+='<div class="m40-e">오늘 확정된 예약이 없습니다. 아래에서 고객을 입력하세요.</div>';
+    else h+=L.map(function(b){var m=bkMade(b);
+      return '<button type="button" class="m40-bk'+(m?' made':'')+'" onclick="m40UseBk(\''+E(b.__id)+'\')"><span class="tm">'+E(b.booking_time||'')+'</span>'+
+        '<span class="bd"><span class="nm" style="display:block">'+E(b.customer_name||'(이름 없음)')+'</span><span class="it" style="display:block">'+E(bkItems(b))+'</span></span>'+
+        '<span class="m40-go">'+(m?'✓ 작성됨':'초안 ›')+'</span></button>';}).join('');
+    h+='</div>';
+    var x=lastInv();
+    if(x||String(val('c-name')||'').trim()||np(val('c-phone'))){
+      h+='<div class="m40-h">어떻게 시작할까요?</div>';
+      if(x)h+='<button type="button" class="m40-sb best" onclick="m40UseLast()"><span class="ic">🔁</span><span class="bd"><b>지난번과 같이</b><span>'+E(itemsTxt(x.items))+'</span><small>'+E(x.id||'')+' · '+E(x.date||'')+' · '+E(RM(x.total||0))+'</small></span></button>';
+      h+='<button type="button" class="m40-sb" onclick="openQuotePick()"><span class="ic">📋</span><span class="bd"><b>견적서 불러오기</b><span>수락한 견적서의 품목·할인을 담습니다</span></span></button>';
+    }
+    box.innerHTML=h;
+  }
+  window.m40DrawStart=drawStart;
+
+  /* ── ③ 확인 카드 ── */
+  var openAdj=false;
+  function adjRows(t){
+    var r=[];
+    try{_adjGroup(t.adjusts||[]).forEach(function(x){if(Math.abs(x.val)>0.005)r.push([x.name||'조정',x.val]);});}catch(e){}
+    if(t.disc>0.005)r.push(['전체 할인',-t.disc]);
+    if(t.minC>0.005)r.push(['최소 청구금액 차액',t.minC]);
+    if(t.park>0.005)r.push(['주차비',t.park]);
+    if(t.extra>0.005)r.push(['추가 비용',t.extra]);
+    if(t.credit>0.005)r.push(['적립금 사용',-t.credit]);
+    if(t.voucher>0.005)r.push(['상품/할인권',-t.voucher]);
+    if(t.pts>0.005)r.push(['해피포인트 사용',-t.pts]);
+    return r;
+  }
+  function checks(t){
+    var o=[],nm=val('c-name'),ph=val('c-phone');
+    if(!String(nm||'').trim())o.push(['b','<b>고객명이 비어 있어요</b>','info','고객 입력']);
+    if(!(lineItems||[]).length)o.push(['b','<b>담은 품목이 없어요</b>','items','품목 담기']);
+    (lineItems||[]).forEach(function(l){
+      var p=parseFloat(l.price)||0,sv=l.svcId&&services.find(function(s){return s.id===l.svcId;});
+      if(!(p>0))o.push(['w','<b>'+E(l.name||'품목')+'</b> 단가가 0입니다','items','품목에서 확인']);
+      else if(sv&&(parseFloat(sv.price)||0)>0&&Math.abs(p-sv.price)/sv.price>0.3)o.push(['w','<b>'+E(l.name)+'</b> 단가가 기본보다 많이 달라요 — '+E(RM(p))+' (기본 '+E(RM(sv.price))+')','items','품목에서 확인']);
+    });
+    var d=val('inv-date'),cur=window._invEditDocId;
+    var du=(invoices||[]).filter(function(x){return x&&x._docId!==cur&&x.date===d&&sameCust(x.customer||{},nm,ph);});
+    du.forEach(function(x){o.push(['w','<b>같은 날 이 고객 인보이스가 이미 있어요</b> — '+E(x.id||'')+' · '+E(RM(x.total||0))+(x.cust_hidden===true?' (확정 전)':''),'open:'+(x._docId||''),x.id+' 열기']);});
+    try{if(payMix.length){var rs=pmxResolve(t),paid=rs.filter(function(x){return x.m!=='credit';}).reduce(function(a,x){return a+x.amt;},0);
+      if(Math.abs(paid-t.grand)>=0.01)o.push(['b','<b>나눠 받는 금액이 청구 금액과 달라요</b> — '+E(RM(paid))+' / '+E(RM(t.grand)),'charges','결제 고치기']);}}catch(e){}
+    return o;
+  }
+  window.m40Go=function(k){
+    if(String(k).indexOf('open:')===0){var id=k.slice(5),x=(invoices||[]).find(function(i){return i._docId===id;});if(x){loadInvToForm(x);try{Nav('new');}catch(e){}setTimeout(function(){Tab('send');},150);}return;}
+    Tab(k);
+  };
+  function payTxt(){
+    try{if(payMix.length)return payMix.map(function(x){return _pmxOf(x.m).ko;}).join('+');}catch(e){}
+    var b=$i('bank-select');if(b&&b.value){var o=b.options[b.selectedIndex];var t=o?o.textContent:'';return /현금|cash/i.test(t)?'현금':(t.split(/\s+/)[0]||'계좌이체');}
+    return '선택 안 함';
+  }
+  function drawSum(){
+    var host=$i('tab-send');if(!host)return;
+    var box=$i('m40-sum');
+    if(!box){box=document.createElement('div');box.id='m40-sum';box.className='m40';host.insertBefore(box,host.firstChild);}
+    var t;try{t=calcTotals();}catch(e){return;}
+    var ex=window._invEditDocId&&(invoices||[]).find(function(i){return i._docId===window._invEditDocId;});
+    var pub=ex&&ex.cust_hidden!==true;
+    var mem=val('c-member')||'';
+    var q=(lineItems||[]).reduce(function(a,l){return a+(parseFloat(l.qty)||1);},0);
+    var R=adjRows(t),net=R.reduce(function(a,x){return a+x[1];},0);
+    var h='<div class="m40-hero"><div class="k">INVOICE · '+E(val('inv-num')||'')+'</div>'+
+      '<div class="n">'+E(val('c-name')||'(고객명 없음)')+(mem?'<i>'+E(mem.replace(/^패키지(\(사업\))?\s*-\s*/,''))+'</i>':'')+'</div>'+
+      '<div class="v">'+E(RM(t.grand))+'</div>'+
+      '<div class="g"><div><s>품목</s><b>'+q+'개</b></div><div><s>결제</s><b>'+E(payTxt())+'</b></div><div><s>마이페이지</s><b>'+(pub?'공개 중':'확정 전')+'</b></div></div></div>';
+    h+='<div class="m40-c"><button type="button" class="m40-au'+(openAdj?' op':'')+'" onclick="m40Tog()"><span class="sp">✨</span><span class="bd"><b>'+(R.length?'할인·조정 '+R.length+'건':'할인·조정 없음')+'</b><small>'+(R.length?'자동 적용 포함 · 눌러서 내역 보기':'요금조정에서 넣을 수 있어요')+'</small></span>'+
+      '<span class="v" style="color:'+(net<0?'var(--ok)':'var(--ink)')+'">'+(Math.abs(net)<0.005?'RM 0.00':(net<0?'−':'+')+E(RM(Math.abs(net))))+'</span><span class="cv">▼</span></button>'+
+      '<div class="m40-al'+(openAdj?' op':'')+'">'+R.map(function(x){return '<div class="m40-r"><span>'+E(x[0])+'</span><b class="'+(x[1]<0?'mi':'')+'">'+(x[1]<0?'−':'+')+E(RM(Math.abs(x[1])))+'</b></div>';}).join('')+
+      '<button type="button" class="m40-lk" onclick="Tab(\'charges\')">요금조정에서 고치기 ›</button></div></div>';
+    var ck=checks(t);
+    h+='<div class="m40-h">보내기 전 확인</div><div class="m40-c">'+(ck.length?'<div class="m40-ck">'+ck.map(function(c){
+      return '<div class="m40-k '+c[0]+'"><span class="d">'+(c[0]==='b'?'✕':'!')+'</span><div>'+c[1]+'<br><button type="button" onclick="m40Go(\''+E(c[2])+'\')">'+E(c[3])+'</button></div></div>';}).join('')+'</div>'
+      :'<div class="m40-ok"><span class="m40-k" style="padding:0;border:0"><span class="d">✓</span></span>빠진 곳이나 이상한 곳이 없어요</div>')+'</div>';
+    box.innerHTML=h;
+    var cf=document.querySelector('.nxbar .m40-cf');
+    if(cf){cf.disabled=ck.some(function(c){return c[0]==='b';});cf.textContent=pub?'💬 저장·보내기':'✅ 확정·보내기';}
+  }
+  window.m40Tog=function(){openAdj=!openAdj;drawSum();};
+
+  /* ── 하단 바 : 저장만 / 확정·보내기 ── */
+  function bar(){
+    var nx=$i('nxbar');if(!nx||nx.querySelector('.m40-cf'))return;
+    var sv=document.createElement('button');sv.type='button';sv.className='m40-sv';sv.innerHTML='<i>💾</i>저장만';
+    sv.addEventListener('click',function(){saveOnly();});
+    var cf=document.createElement('button');cf.type='button';cf.className='m40-cf';cf.textContent='✅ 확정·보내기';
+    cf.addEventListener('click',function(){confirmSend();});
+    nx.appendChild(sv);nx.appendChild(cf);
+  }
+  var busy=false;
+  async function saveOnly(){
+    if(busy)return;busy=true;
+    try{var inv=await saveInv();if(inv){drawSum();}}finally{busy=false;}
+  }
+  async function confirmSend(){
+    if(busy)return;busy=true;
+    try{
+      var inv=await saveInv();if(!inv)return;
+      if(inv.cust_hidden===true&&inv._docId&&DB){
+        var at=new Date().toISOString();
+        await DB.collection('invoices').doc(inv._docId).set({cust_hidden:false,cust_pub_at:at},{merge:true});
+        inv.cust_hidden=false;inv.cust_pub_at=at;
+        var li=(invoices||[]).find(function(x){return x._docId===inv._docId;});if(li){li.cust_hidden=false;li.cust_pub_at=at;}
+        showToast('✅ 확정 — 고객 마이페이지에 공개되었습니다',3500);
+      }
+      try{showLinkBox(inv.id);}catch(e){}
+      drawSum();sheet(inv);
+    }catch(e){showToast('확정 실패: '+(e&&e.message||e));}
+    finally{busy=false;}
+  }
+  function sheet(inv){
+    var d=document.createElement('div');d.className='m40-dim m40';
+    d.innerHTML='<div class="m40-sh"><div class="gr"></div><h3>고객에게 보내기</h3><p>'+E(inv.id||'')+' · '+E(RM(inv.total||0))+' · 인보이스 링크와 안내 문구가 함께 갑니다</p>'+
+      '<button type="button" class="wa">💬 왓츠앱으로 보내기</button><button type="button" class="kk">💛 카카오톡으로 보내기</button><button type="button" class="lt">나중에 보내기</button></div>';
+    var close=function(){d.remove();};
+    d.addEventListener('click',function(e){if(e.target===d)close();});
+    d.querySelector('.wa').onclick=function(){close();shareWa(inv.id);};
+    d.querySelector('.kk').onclick=function(){close();shareKakao(inv.id);};
+    d.querySelector('.lt').onclick=close;
+    document.body.appendChild(d);
+  }
+
+  /* ── 연결 ── */
+  function init(){
+    labels();bar();
+    var _T=window.Tab;
+    window.Tab=function(t){var r=_T.apply(this,arguments);
+      document.body.classList.toggle('m40-send',t==='send');
+      if(t==='items'){var b=$i('nx-btn');if(b)b.textContent='다음: 확인·발송 →';}
+      if(t==='charges'){var b2=$i('nx-btn');if(b2)b2.textContent='다음: 확인·발송 →';}
+      if(t==='send')drawSum();
+      if(t==='info')drawStart();
+      return r;};
+    var _N=window.nextTab;
+    window.nextTab=function(){var c=window._curTab||'info';if(c==='items'){window.Tab('send');var sc=$i('screen-new');if(sc)sc.scrollTop=0;return;}return _N.apply(this,arguments);};
+    var _U=App.upPrev;
+    App.upPrev=function(){var r=_U.apply(this,arguments);
+      try{var c=window._curTab||'info';if(c==='send')drawSum();else if(c==='info')drawStart();}catch(e){}
+      return r;};
+    var _R=App.resetForm;
+    if(_R)App.resetForm=function(){var r=_R.apply(this,arguments);setTimeout(drawStart,0);return r;};
+    document.addEventListener('input',function(e){var id=e.target&&e.target.id;if(id==='c-name'||id==='c-phone'){clearTimeout(window._m40t);window._m40t=setTimeout(drawStart,400);}});
+    var tries=0;(function wait(){if(typeof DB!=='undefined'&&DB){loadBk();drawStart();return;}if(++tries<60)setTimeout(wait,500);})();
+    // 목록·고객 자료가 들어오면 「작성됨」·「지난번과 같이」 다시 그림
+    setInterval(function(){if((window._curTab||'info')==='info'&&window.currentNav!=='list'&&document.visibilityState==='visible'){var b=$i('m40-start');if(b&&b.style.display!=='none'&&!document.activeElement.closest('#m40-start'))drawStart();}},8000);
+    var cur=window._curTab||'info';if(cur==='send'){document.body.classList.add('m40-send');drawSum();}else drawStart();
+  }
+  if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',function(){setTimeout(init,0);});else setTimeout(init,0);
+})();
+</script>
 </body>
 </html>
