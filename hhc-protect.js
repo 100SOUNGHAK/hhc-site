@@ -9,8 +9,8 @@
             (보내기·계좌 복사 등 기존 기능은 그대로 작동)
    주인 화면(전자명함 ?me=1)에서는 아무것도 막지 않는다.
 
-   워터마크 : 「Happy Home Care · 해피홈케어」를 화면 전체에 흐리게.
-            주소에 ?name= 또는 ?n= 이 있으면 그 이름도 함께 넣는다.
+   워터마크 : 원본(우리 주소)에서는 안 보임. 다른 주소·저장 파일·남의 사이트 틀 안에서
+            열리면 「Happy Home Care · 원본 happyhomecare.com.my · 무단 복제」를 진하게 깐다.
    끄기 : 페이지에서 이 파일을 부르는 <script> 줄을 지우면 원래대로.
    ───────────────────────────────────────────────────────────── */
 (function () {
@@ -47,8 +47,7 @@
     'input,textarea,select,[contenteditable=""],[contenteditable="true"],[data-copy-ok],[data-copy-ok] *{-webkit-user-select:text!important;user-select:text!important;-webkit-touch-callout:default!important}' +
     'video::-internal-media-controls-download-button{display:none!important}' +
     'video::-webkit-media-controls-enclosure{overflow:hidden}' +
-    '#hhc-wm{position:fixed;inset:0;z-index:2147483000;pointer-events:none;background-repeat:repeat;background-size:300px 190px;opacity:1}' +
-    '@media print{body>*{display:none!important}body::after{content:"Happy Home Care · happyhomecare.com.my";display:block;padding:40px;font:16px sans-serif;color:#0f2540}}';
+        '@media print{body>*{display:none!important}body::after{content:"Happy Home Care · happyhomecare.com.my";display:block;padding:40px;font:16px sans-serif;color:#0f2540}}';
   var st = document.createElement('style');
   st.id = 'hhc-protect-css';
   st.textContent = css;
@@ -90,39 +89,55 @@
 
   /* ── 4) 워터마크 ── */
   function esc(s) { return String(s).replace(/[&<>"']/g, function (c) { return '&#' + c.charCodeAt(0) + ';'; }); }
+  /* 워터마크 — 원본에서는 안 보이고, 복사된 곳에서만 보인다 (2026-11-29)
+     원본 = 우리 주소(happyhomecare.com.my · hhc-3p8.pages.dev)에서 직접 연 화면.
+     복사본 = ① 다른 주소에 올린 화면 ② 「다른 이름으로 저장」한 파일(file://)
+             ③ 다른 사이트가 틀(iframe) 안에 넣어 보여 주는 화면.
+     복사본에는 주소 꼬리(?wm=0 · ?r=0 등)와 상관없이 항상 진하게 깔고,
+     위에 「원본이 아닙니다」 띠를 붙인다. 페이지 CSS(#hhc-wm 숨김)에 안 걸리게 id 를 따로 쓴다. */
+  var OFFICIAL = /(^|\.)happyhomecare\.com\.my$|(^|\.)hhc-3p8\.pages\.dev$|^localhost$|^127\.0\.0\.1$/i;
+  function isCopy() {
+    try {
+      if (location.protocol === 'file:') return true;
+      if (!OFFICIAL.test(location.hostname || '')) return true;
+      if (window.top !== window.self) {
+        var th = '';
+        try { th = window.top.location.hostname; } catch (e) { return true; }   /* 남의 사이트 틀 안 */
+        if (!OFFICIAL.test(th || '')) return true;
+      }
+    } catch (e) {}
+    return false;
+  }
+  var WM_ON = isCopy();
+
   function watermark() {
-    if (D.getElementById('hhc-wm')) return;
-    var nm = '';
-    try { nm = (q.get('name') || q.get('n') || '').trim().slice(0, 26); } catch (e) {}
+    if (D.getElementById('hhc-wmc')) return;
     var l1 = 'Happy Home Care · 해피홈케어';
-    var l2 = nm ? nm + ' 님 전용' : 'happyhomecare.com.my';
-    if (nm && /^[\x00-\x7F]+$/.test(nm)) l2 = 'For ' + nm;
+    var l2 = '원본 happyhomecare.com.my · 무단 복제';
     var svg =
       '<svg xmlns="http://www.w3.org/2000/svg" width="300" height="190">' +
       '<g transform="rotate(-24 150 95)" font-family="-apple-system,Segoe UI,Noto Sans KR,sans-serif" text-anchor="middle">' +
-      /* 밝은 바탕용 진한 글씨 + 어두운 바탕용 흰 글씨를 겹쳐 어디서나 은은하게 보이게 */
-      '<text x="150" y="92" font-size="15" font-weight="700" fill="rgba(15,37,64,.22)">' + esc(l1) + '</text>' +
-      '<text x="150" y="112" font-size="11" font-weight="600" fill="rgba(15,37,64,.19)">' + esc(l2) + '</text>' +
-      '<text x="151" y="93" font-size="15" font-weight="700" fill="rgba(255,255,255,.19)">' + esc(l1) + '</text>' +
-      '<text x="151" y="113" font-size="11" font-weight="600" fill="rgba(255,255,255,.16)">' + esc(l2) + '</text>' +
+      '<text x="150" y="92" font-size="16" font-weight="800" fill="rgba(15,37,64,.38)">' + esc(l1) + '</text>' +
+      '<text x="150" y="113" font-size="11.5" font-weight="700" fill="rgba(15,37,64,.34)">' + esc(l2) + '</text>' +
+      '<text x="151" y="93" font-size="16" font-weight="800" fill="rgba(255,255,255,.32)">' + esc(l1) + '</text>' +
+      '<text x="151" y="114" font-size="11.5" font-weight="700" fill="rgba(255,255,255,.28)">' + esc(l2) + '</text>' +
       '</g></svg>';
     var d = D.createElement('div');
-    d.id = 'hhc-wm';
+    d.id = 'hhc-wmc';
     d.setAttribute('aria-hidden', 'true');
-    d.style.backgroundImage = 'url("data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg) + '")';
+    d.style.cssText = 'position:fixed!important;inset:0!important;z-index:2147483647!important;pointer-events:none!important;' +
+      'display:block!important;opacity:1!important;visibility:visible!important;background-repeat:repeat!important;background-size:300px 190px!important;' +
+      'background-image:url("data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg) + '")!important';
+    var b = D.createElement('div');
+    b.id = 'hhc-wmc-bar';
+    b.style.cssText = 'position:fixed!important;left:0!important;right:0!important;bottom:0!important;z-index:2147483647!important;' +
+      'display:block!important;visibility:visible!important;opacity:1!important;padding:8px 12px!important;text-align:center!important;' +
+      'background:rgba(15,37,64,.92)!important;color:#e3c98a!important;font:700 13px/1.4 -apple-system,Segoe UI,Noto Sans KR,sans-serif!important;' +
+      'pointer-events:none!important;letter-spacing:-.01em!important';
+    b.textContent = '⚠ 해피홈케어 원본 화면이 아닙니다 · 원본 happyhomecare.com.my';
     D.body.appendChild(d);
+    D.body.appendChild(b);
   }
-
-  /* 워터마크는 홈페이지·전자명함에만 (2026-11-24) — 안내 링크로 보내는 안내장 화면
-     (/guides · /membership · /smart 등, 전자명함·관리자 앱 발송 공통)에는 넣지 않는다.
-     복사 방지는 모든 화면 그대로. */
-  var WM_ON = /^\/(home|namecard|nc|nce)?(\.html)?\/?$/.test(location.pathname || '/');
-  /* 관리자가 보낸 링크(관리자 명함 ?r=0 · 관리자 앱 ?wm=0)로 들어온 손님은 워터마크 없음.
-     같은 창에서 홈페이지 ↔ 명함으로 옮겨 다녀도 계속 없음(sessionStorage). */
-  try {
-    if (q.get('r') === '0' || q.get('wm') === '0') sessionStorage.setItem('hhc-nowm', '1');
-    if (sessionStorage.getItem('hhc-nowm') === '1') WM_ON = false;
-  } catch (e) {}
 
   function start() {
     if (WM_ON) watermark();
@@ -138,7 +153,7 @@
             else lockMedia(n);
           }
           /* 워터마크가 지워지면 다시 붙인다 */
-          if (WM_ON && !D.getElementById('hhc-wm')) watermark();
+          if (WM_ON && (!D.getElementById('hhc-wmc') || !D.getElementById('hhc-wmc-bar'))) { var o1 = D.getElementById('hhc-wmc'), o2 = D.getElementById('hhc-wmc-bar'); if (o1) o1.remove(); if (o2) o2.remove(); watermark(); }
         }
       }).observe(D.body, { childList: true, subtree: true });
     } catch (e) {}
