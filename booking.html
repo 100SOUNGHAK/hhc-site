@@ -348,6 +348,17 @@ body{background:var(--bk-soft)}
 .bk-bar button{height:50px;border:0;border-radius:13px;padding:0 22px;background:linear-gradient(135deg,var(--bk-tl2),var(--bk-tl));color:#fff;font-size:15.5px;font-weight:800;box-shadow:0 8px 18px -8px rgba(15,118,110,.7);white-space:nowrap;cursor:pointer;font-family:inherit}
 .bk-bar button:disabled{background:#C9D2E0;box-shadow:none;cursor:default}
 .sched-chip{border-radius:12px}
+/* 🇲🇾 말레이시아 공휴일 표시 (2026-11-29) — 쿠알라룸푸르·셀랑고르 기준 */
+#step1-panel .cal-day.hol{color:#E26A6A}
+#step1-panel .cal-day.available.hol{color:#C81E1E}
+#step1-panel .cal-day.selected.hol{color:#fff}
+#step1-panel .cal-day.hol::before{content:'';position:absolute;top:3px;right:4px;width:5px;height:5px;border-radius:50%;background:#DC2626}
+.bk-hl{display:flex;flex-wrap:wrap;gap:4px 10px;margin:6px 0 0;font-size:11.5px;color:#9F1239;line-height:1.4}
+.bk-hl:empty{display:none}
+.bk-hl span{white-space:nowrap}.bk-hl b{font-weight:800;margin-right:3px;font-variant-numeric:tabular-nums}
+.bk-db.hol .d{color:#DC2626}
+.bk-htag{display:inline-block;font-size:11px;font-weight:800;color:#9F1239;background:#FFE4E6;border-radius:999px;padding:2px 8px;margin:0 0 6px}
+.bk-dc.sel .bk-db.hol .d{color:#fff}
 @media(prefers-reduced-motion:reduce){.bk-dc,.bk-t{transition:none}.bk-dc.flash{animation:none}}
 
 /* 달력 더 작게 + 아래로 내릴 때 달력은 위에 고정 (2026-11-10) */
@@ -493,6 +504,7 @@ body{background:var(--bk-soft)}
               <div class="cal-day-name">일</div><div class="cal-day-name">월</div><div class="cal-day-name">화</div>
               <div class="cal-day-name">수</div><div class="cal-day-name">목</div><div class="cal-day-name">금</div><div class="cal-day-name">토</div>
             </div>
+            <div class="bk-hl" id="bk-hl"></div>
           </div>
           <div class="sel-summary" id="sel-date-summary"></div>
           <div id="bk-cards"></div>
@@ -1149,6 +1161,16 @@ document.getElementById('btn-edit-booking').addEventListener('click',startEditBo
 document.getElementById('btn-edit-booking2').addEventListener('click',startEditBooking);
 document.getElementById('btn-cancel-edit').addEventListener('click',cancelEditBooking);
 
+// 🇲🇾 말레이시아 공휴일 (holidays-my.json, 일정 캘린더와 같은 자료) — 전국·쿠알라룸푸르·셀랑고르만 표시
+let BK_HOL={};
+try{const c=localStorage.getItem('hhc_myh');if(c)BK_HOL=(JSON.parse(c).days)||{};}catch(e){}
+fetch('/holidays-my.json',{cache:'no-cache'}).then(r=>r.ok?r.json():null).then(j=>{
+  if(!j||!j.days)return;BK_HOL=j.days;try{localStorage.setItem('hhc_myh',JSON.stringify(j));}catch(e){}
+  try{renderCalendar();}catch(e){}
+}).catch(()=>{});
+function bkHol(ds){const a=BK_HOL[ds];if(!a||!a.length)return [];return a.filter(x=>/[NKS]/.test(String(x.r||'')));}
+function bkHolName(ds,isEn){return bkHol(ds).map(x=>isEn?x.en:x.ko).join(' · ');}
+
 // ── CALENDAR ──
 function renderCalendar(){
   const months=window._calMonths||['1월','2월','3월','4월','5월','6월','7월','8월','9월','10월','11월','12월'];
@@ -1180,6 +1202,8 @@ function renderCalendar(){
     if(isFull)cls+=' full';
     if(isSel)cls+=' selected';
     if(isToday)cls+=' today';
+    const hName=bkHolName(dateStr,isEnCal);
+    if(hName){cls+=' hol';btn.title=hName;}
     btn.className=cls;
     if(isAvail&&!isFull){
       btn.addEventListener('click',()=>{
@@ -1197,6 +1221,11 @@ function renderCalendar(){
     }
     grid.appendChild(btn);
   }
+  const hl=document.getElementById('bk-hl');
+  if(hl){const W=isEnCal?BK_WS.en:BK_WS.ko,out=[];
+    for(let d=1;d<=daysInMonth;d++){const ds=`${calYear}-${String(calMonth+1).padStart(2,'0')}-${String(d).padStart(2,'0')}`,n=bkHolName(ds,isEnCal);
+      if(n)out.push('<span>🇲🇾 <b>'+(isEnCal?d+' '+W[new Date(calYear,calMonth,d).getDay()]:d+'일('+W[new Date(calYear,calMonth,d).getDay()]+')')+'</b>'+bkEsc(n)+'</span>');}
+    hl.innerHTML=out.join('');}
   bkRenderCards();bkBar();
 }
 
@@ -1281,12 +1310,13 @@ function bkRenderCards(){
       ds.map(d=>{
         const dt=new Date(d+'T00:00:00'),w=dt.getDay(),times=scheduleMap[d]||[];
         const sel=d===selectedDate;
+        const hN=bkHolName(d,isEn);
         const dPast=bkDayPast(d);
         const nOpen=times.filter(t=>!bkIsFull(d,t)&&!bkPast(d,t)).length,allFull=!dPast&&times.length>0&&nOpen===0;
         const cnt=dPast?(isEn?'Date passed':'지난 일정'):allFull?(isEn?'Fully booked':'모두 마감'):(nOpen<times.length?(isEn?nOpen+' of '+times.length+' times left':times.length+'개 중 '+nOpen+'개 남음'):(isEn?times.length+' time'+(times.length===1?'':'s'):times.length+'개 시간'));
-        return '<div class="bk-dc'+(sel&&!dPast?' sel':'')+(allFull?' allfull':'')+(dPast?' past':'')+'" id="bkd-'+d+'"><div class="bk-db'+(w===0?' sun':w===6?' sat':'')+'">'+
+        return '<div class="bk-dc'+(sel&&!dPast?' sel':'')+(allFull?' allfull':'')+(dPast?' past':'')+'" id="bkd-'+d+'"><div class="bk-db'+(w===0?' sun':w===6?' sat':'')+(hN?' hol':'')+'">'+
           '<div class="m">'+(isEn?BK_M[dt.getMonth()]:(dt.getMonth()+1)+'월')+'</div><div class="d">'+dt.getDate()+'</div><div class="w">'+(isEn?BK_WS.en[w]:BK_W.ko[w])+'</div></div>'+
-          '<div class="bk-dr"><div class="bk-rel">'+(dPast?'':bkRel(d,isEn)+' · ')+cnt+'</div>'+
+          '<div class="bk-dr">'+(hN?'<div class="bk-htag">🇲🇾 '+(isEn?'Public holiday · ':'공휴일 · ')+bkEsc(hN)+'</div>':'')+'<div class="bk-rel">'+(dPast?'':bkRel(d,isEn)+' · ')+cnt+'</div>'+
           (times.length?'<div class="bk-ts">'+times.map(t=>bkPast(d,t)
               ?'<button type="button" class="bk-t past" disabled>'+bkTimeHtml(t,isEn)+'<span class="fl">'+(isEn?'PASSED':'지남')+'</span></button>'
               :bkIsFull(d,t)
