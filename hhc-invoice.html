@@ -4059,11 +4059,25 @@ function pkSgList(){
   var P=M.promoOk&&pkSgPromo();
   if(P){
     var mon=parseInt(String(P._id||P.from||'').slice(5,7),10)||'',nm=mon+'월 프로모션 할인',half=M.pkg;
-    (P.items||[]).forEach(function(r){
+    // 품목 ↔ 행사 맞추기 (2026-11-29 대표님 지정)
+    //  · 매장용 에어컨은 행사 품목이 「매장」을 말할 때만 (홈페이지 요금표 행사 = 가정용)
+    //  · % 할인 행사는 제품이 행사에 있으면 그 제품의 모든 세척 방식에 적용 — 반분해세척처럼 행사 목록에 없는 방식도
+    //    (같은 방식이 따로 등록돼 있으면 그 줄을 따름 · 특가/금액 할인은 방식이 맞아야 함)
+    //  · 「추가」 품목은 제외 — 단 세탁기·쇼파·실외기 추가비용은 같은 제품의 % 행사에 포함
+    var _PI=(P.items||[]).map(function(r){return r;});
+    var _famOk=function(r,l,t,ad){if(/매장/.test(String(l.cat||'')+String(l.subcat||''))&&!/매장/.test(String(r.it||'')))return false;
+      // 추가비용은 제품 종류만 봄 (쇼파 [I형]/[L형] · 세탁기 드럼/통돌이 구분 없이)
+      return pkSgFam(ad?String(r.it||'').replace(/\s*[\(\[][^\)\]]*[\)\]]\s*/g,' ').trim():r.it,t);};
+    var _strict=function(l,t){for(var i=0;i<_PI.length;i++){var r=_PI[i];if((parseFloat(r.val)||0)>0&&_famOk(r,l,t)&&pkSgMeth(r.m,t))return i;}return -1;};
+    var _famPct=function(l,t,ad){for(var i=0;i<_PI.length;i++){var r=_PI[i];if(r.kind==='pct'&&(parseFloat(r.val)||0)>0&&_famOk(r,l,t,ad))return i;}return -1;};
+    _PI.forEach(function(r,ri){
       var v=parseFloat(r.val)||0,q0=Math.max(1,parseInt(r.q,10)||1);if(!(v>0))return;
       var hit=L.filter(function(l){var t=pkSgTxt(l),ad=/추가/.test(pkSgNm(l)),adOk=ad&&IV_ADD_OK.test(t);
-        // 「추가」 품목은 제외 — 단 세탁기·쇼파·실외기 추가비용은 같은 제품 행사에 포함(세척 방식은 보지 않음) (2026-11-29)
-        return (!ad||adOk)&&pkSgFam(r.it,t)&&(adOk||pkSgMeth(r.m,t));});
+        if(ad&&!adOk)return false;
+        if(!_famOk(r,l,t,ad))return false;
+        if(!ad&&pkSgMeth(r.m,t))return true;
+        // 방식이 안 맞거나 추가비용 → 이 제품의 첫 % 행사 줄 하나에만 (중복 할인 방지)
+        return r.kind==='pct'&&(ad||_strict(l,t)<0)&&_famPct(l,t,ad)===ri;});
       if(!hit.length)return;
       var q=hit.reduce(function(s,l){return s+(parseFloat(l.qty)||1);},0),_sv0=hit[0].svcId&&services.find(function(x){return x.id===hit[0].svcId;}),un=String((_sv0&&_sv0.unit)||'');
       var lbl=String(r.label_ko||'').trim()||(String(r.it||'').replace(/\s*[\(\[][^\)\]]*[\)\]]\s*/g,' ').trim()+(r.m&&r.m!=='기본가'?' '+r.m:''));
