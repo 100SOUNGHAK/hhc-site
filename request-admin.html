@@ -832,7 +832,7 @@ html.sa body:has(.app-body.active){padding-left:200px}
 </script>
 <script type="module">
 import{initializeApp}from'https://www.gstatic.com/firebasejs/10.12.0/firebase-app.js';
-import { getFirestore, collection, doc, addDoc, updateDoc, deleteDoc, onSnapshot, getDocs, query, where, initializeFirestore, persistentLocalCache, persistentMultipleTabManager } from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js';
+import { getFirestore, collection, doc, addDoc, updateDoc, deleteDoc, onSnapshot, getDocs, getDoc, query, where, initializeFirestore, persistentLocalCache, persistentMultipleTabManager } from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js';
 // ⚡ 빠른 열기 : 데이터베이스 내용을 이 기기 안에 저장해 둡니다(IndexedDB).
 //    다음부터는 저장된 내용으로 화면을 먼저 그리고, 서버에서는 바뀐 부분만 받아 옵니다.
 //    (관리자 앱의 여러 화면이 같은 저장소를 함께 쓰므로 multi-tab 모드 · 저장소를 못 쓰는 환경에서는 예전 방식으로 동작)
@@ -2190,6 +2190,8 @@ document.getElementById('req-list').addEventListener('click',async e=>{
         }
       }catch(_e){}
     }
+    const _bkId=String((allRequests.find(x=>x.__id===id)||{}).converted_booking_id||'');   // 이미 예약으로 넘긴 의뢰면 그 예약 번호 (2026-11-30)
+    const _bkText=editPicked.map(p=>{const c=pkCatOf(p.catId);return (p.free?(p.text||'').trim():(c?c.ko:''))+'('+p.qty+'대/'+(p.free?'기타서비스':pkItemTitle(p))+')';}).join(', ');   // 예약관리와 같은 품목 글 모양
     showLoading(true);
     try{
       // 품목도 고객용과 동일한 카탈로그 선택기로 편집되므로, 구조화 데이터(items_struct)를 정확하게 저장하여
@@ -2202,6 +2204,18 @@ document.getElementById('req-list').addEventListener('click',async e=>{
       // (2026-11-27) 저장 중에 목록이 다시 그려지며 수정 창이 그대로 남던 문제 — 저장 후 화면을 바로 닫아 줍니다
       //  (남은 창에서 다시 「저장」을 누르면 비워 둔 품목으로 덮어써 품목이 지워졌습니다)
       renderList();
+      // 📅 (2026-11-30) 이미 예약으로 넘긴 의뢰 — 의뢰서만 바뀌고 예약·일정 품목은 그대로 남던 문제
+      //  → 저장 뒤 「예약에도 반영할까요?」를 묻고, 누르면 예약 품목과 확정 일정(캘린더) 품목을 함께 바꿉니다
+      if(_bkId&&itemsStruct.length){
+        showLoading(false);
+        showConfirmModal('이 의뢰는 이미 예약으로 넘어갔습니다.\n바꾼 품목을 예약(일정)에도 반영할까요?\n\n새 품목: '+_bkText,async()=>{
+          showLoading(true);
+          try{await rqSyncBooking(_bkId,_bkText,JSON.stringify(itemsStruct));showToast('✓ 예약 · 일정 품목도 바꿨습니다');}
+          catch(err){console.error(err);showToast('예약 반영 실패 — 예약관리에서 품목을 직접 고쳐 주세요');}
+          showLoading(false);
+        },{title:'📅 예약에도 반영',ok:'예약에도 반영',color:'var(--teal)'});
+        return;
+      }
     }catch(err){console.error(err);showToast('저장 실패');}
     showLoading(false);
     return;
@@ -2386,6 +2400,25 @@ function showCompleteModal(r,msg,onComplete){
   ov.onclick=e=>{if(e.target===ov)ov.classList.remove('open');};
 }
 
+// 📅 의뢰서 품목 → 이미 만든 예약 + 확정 일정(캘린더 자동 등록분)에 반영 (2026-11-30)
+//  · 예약: 품목 글(booking_items) · 품목 구조(booking_items_struct · prefill_items_struct)만 바꿈 — 날짜·상태·메모는 그대로
+//  · 확정 일정: 예약 번호(booking_id)로 연결된 일정의 제목 · 메모 · 품목 글에서 옛 품목 글만 새 글로 바꿈
+async function rqSyncBooking(bkId,txt,struct){
+  const ref=doc(db,'bookings',bkId);
+  const snap=await getDoc(ref);
+  if(!snap.exists())throw new Error('예약 없음');
+  const old=String((snap.data()||{}).booking_items||'');
+  await updateDoc(ref,{booking_items:txt,booking_items_struct:struct,prefill_items_struct:struct});
+  try{
+    const ss=await getDocs(query(collection(db,'schedules'),where('booking_id','==',bkId)));
+    await Promise.all(ss.docs.map(d=>{
+      const s=d.data()||{},rp=v=>{v=String(v||'');return old&&v.indexOf(old)>=0?v.split(old).join(txt):v;};
+      const up={items:txt,memo:rp(s.memo),title:rp(s.title)};
+      if(!old&&up.title.indexOf(txt)<0)up.title=(String(s.customer_name||s.title||'고객'))+' — '+txt;
+      return updateDoc(doc(db,'schedules',d.id),up).catch(()=>{});
+    }));
+  }catch(e){console.warn('일정 품목 반영 실패:',e&&e.message);}
+}
 function showConfirmModal(msg,onOk,opt){
   opt=opt||{};
   const ov=document.getElementById('modal-ov');
