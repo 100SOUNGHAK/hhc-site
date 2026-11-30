@@ -272,19 +272,19 @@ export async function onRequestPost(context){
       const id = String(q.get('id') || '').slice(0, 60);
       const p = await getDoc(env, 'site_photos', id);
       if (!p) return json({ ok: true, gone: true });
-      if (!who.admin && p.bk !== bk) return fail('not-yours', 403);
+      // 2026-11-30: 다른 직원이 올린 사진도 지울 수 있게 (예전: 본인 사진만)
       await Promise.all([stgDel(env, p.path), stgDel(env, p.tpath)]).catch(() => {});
       await deleteDoc(env, 'site_photos', id);
       return json({ ok: true });
     }
-    if (op === 'cat'){                                   // 📷 구분 바꾸기 — 본인 사진만 (2026-11-26)
+    if (op === 'cat'){                                   // 📷 구분 바꾸기 — 2026-11-30부터 같은 일정의 모든 직원 사진
       const id = String(q.get('id') || '').slice(0, 60), cat = String(q.get('cat') || '');
       if (SITE_CATS.indexOf(cat) < 0) return fail('bad-input');
       const p = await getDoc(env, 'site_photos', id);
       if (!p) return fail('gone', 404);
-      if (!who.admin && p.bk !== bk) return fail('not-yours', 403);
+      // 2026-11-30: 다른 직원이 올린 사진도 옮길 수 있게 (예전: 본인 사진만)
       if (p.imported_at) return fail('imported', 409);   // 이미 보고서에 가져간 사진은 그대로
-      await patchDoc(env, 'site_photos', id, { cat });
+      await patchDoc(env, 'site_photos', id, { cat, cat_by: who.name, cat_at: new Date().toISOString() });
       return json({ ok: true, cat });
     }
     if (op === 'track'){                                 // 📍 출발·도착 위치 한 번 기록 (2026-11-28)
