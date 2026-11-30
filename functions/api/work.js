@@ -36,6 +36,7 @@
 //      POST /api/work?k={열쇠}&op=track  (JSON {job,date,kind:'dep'|'arr',lat,lng,acc,dist})
 //      · 버튼을 누를 때만 한 번 기록(계속 따라다니지 않음). 직원이 위치 허용을 안 하면 기록 없음(왓츠앱은 그대로)
 //      · dist = 직원 휴대폰이 계산한 「방문 위치까지 거리(m)」 (방문 위치가 없으면 -1)
+//      · t = 누른 시각(ms) · lag = 누른 뒤 몇 초 뒤의 위치인지 (2026-11-30: 왓츠앱에서 돌아온 뒤 보내는 경우)
 //      자료: work_track/{자동ID} {date,job,kind,lat,lng,acc,dist,by,bk,at,del} — 90일 뒤 자동 삭제
 //      관리자 &raw=1 응답에 track:{작업ID:[{kind,lat,lng,acc,dist,by,at}]} 로 내려감 (직원 화면에는 안 보냄)
 //  · 속도 (2026-11-17): 열쇠 확인과 그날 일정 조회를 동시에, 의뢰 위치·고객 위치 조회도 동시에.
@@ -224,7 +225,7 @@ function trackByJob(rows){
   const m = {};
   for (const t of (rows || [])){
     if (!t || !t.job || (t.kind !== 'dep' && t.kind !== 'arr')) continue;
-    (m[t.job] = m[t.job] || []).push({ kind: t.kind, lat: +t.lat, lng: +t.lng, acc: +t.acc || 0, dist: (t.dist === undefined || t.dist === null) ? -1 : +t.dist, by: String(t.by || ''), at: String(t.at || '') });
+    (m[t.job] = m[t.job] || []).push({ kind: t.kind, lat: +t.lat, lng: +t.lng, acc: +t.acc || 0, dist: (t.dist === undefined || t.dist === null) ? -1 : +t.dist, lag: +t.lag || 0, by: String(t.by || ''), at: String(t.at || '') });
   }
   for (const k in m) m[k].sort((a, b) => a.at.localeCompare(b.at));
   return m;
@@ -296,8 +297,12 @@ export async function onRequestPost(context){
       const tdy = ymd(myNow());
       if (!who.admin && date !== tdy && date !== addDays(tdy, -1) && date !== addDays(tdy, 1)) return fail('bad-date', 403);
       const dist = isFinite(+b.dist) && +b.dist >= 0 ? Math.round(+b.dist) : -1;
-      const rec = { date, job, kind, lat: +lat.toFixed(6), lng: +lng.toFixed(6), acc: Math.max(0, Math.round(+b.acc || 0)), dist,
-        by: who.name, bk, at: new Date().toISOString(), del: addDays(tdy, TRACK_DAYS) };
+      // 2026-11-30: 누른 시각(t)을 따로 받음 — 왓츠앱에서 돌아온 뒤에 보내도 누른 시각으로 기록. lag = 누른 뒤 몇 초 뒤 위치인지
+      const nowMs = Date.now(), tc = +b.t;
+      const atMs = isFinite(tc) && tc > nowMs - 26 * 3600e3 && tc < nowMs + 5 * 60e3 ? tc : nowMs;
+      const lag = isFinite(+b.lag) && +b.lag > 0 ? Math.min(86400, Math.round(+b.lag)) : 0;
+      const rec = { date, job, kind, lat: +lat.toFixed(6), lng: +lng.toFixed(6), acc: Math.max(0, Math.round(+b.acc || 0)), dist, lag,
+        by: who.name, bk, at: new Date(atMs).toISOString(), sent: new Date(nowMs).toISOString(), del: addDays(tdy, TRACK_DAYS) };
       await createDoc(env, 'work_track', rec);
       return json({ ok: true });
     }
