@@ -50,6 +50,9 @@ const TYPES = [
   [/^\/thanks(\.html)?$/i, 'thanks',   // 🙏 작업 완료 감사 · 청구 안내장 (2026-11-25)
     '작업 완료 감사 안내 | Happy Home Care', 'Thank You | Happy Home Care',
     '서비스 이용 감사합니다 · 청구 금액 · 인보이스 · 보고서 확인', 'Thank you · your bill, invoice & report'],
+  [/^\/pickup(\.html)?$/i, 'pickup',   // 🧺 커튼 전문수거세탁 안내장 (2026-11-30)
+    '커튼 전문수거세탁 안내 | Happy Home Care', 'Curtain Pick-up Laundry | Happy Home Care',
+    '맡겨 주셔서 감사합니다 · 수거 후 3~5 영업일 · 최소 청구금액 안내', 'Thank you · 3–5 business days · minimum charge'],
   [/^\/points(\.html)?$/i, 'points',
     '해피포인트 · Happy Point | Happy Home Care', 'Happy Point | Happy Home Care',
     '이용할수록 쌓이는 해피포인트', 'Earn points every time you use our service'],
