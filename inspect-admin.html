@@ -6458,7 +6458,7 @@ window.saveReport=async function(){
       highlightMissing(isInstall,isWasher,!data.client,!data.date,isFabric);
       btn.disabled=false;btn.textContent=btnLabel;return;
     }
-    if(vres.soft.length){
+    if(vres.soft.length&&!window.__m47ok){   /* 2026-11-30 m47 「저장 전 빠진 것 점검」에서 이미 보여 줬으면 다시 묻지 않음 */
       if(!(await inspAsk('저장 전에 확인해 주세요',vres.soft,'그래도 저장','다시 확인'))){
         btn.disabled=false;btn.textContent=btnLabel;return;
       }
@@ -7372,6 +7372,7 @@ window.loadIntoWasherForm=function(data){
 // ═══════════════════════════════════════════
 // 입력 검증
 // ═══════════════════════════════════════════
+window.__m47soft=function(){try{return validateBeforeSave(collectData(),false,false).soft;}catch(e){return [];}};   /* 2026-11-30 m47 이 같은 목록에 함께 보여 줌 */
 function validateBeforeSave(data,isInstall,isWasher){
   var hard=[],soft=[];
   if(!data.client||!data.client.trim())hard.push('고객명');
@@ -14397,6 +14398,116 @@ body.m45f #m45-back{display:flex}
   setInterval(function(){var vl=$('view-list');if(vl&&vl.style.display!=='none'){if(Date.now()-at>60000)load(true);else{build();render();}}},15000);
   (function first(n){if(window.__m38site&&window.__m38site.all7){setTimeout(function(){load(true);},1500);return;}if(n<80)setTimeout(function(){first(n+1);},300);})(0);
   window.__m46={load:load,list:function(){return LIST;}};
+})();
+</script>
+
+<style id="m47-css">
+/* ── m47 저장 전 빠진 것 점검 (2026-11-30) — 점검보고서 · 출장점검/수리 ── */
+.m47-ov{position:fixed;inset:0;z-index:9600;background:rgba(8,20,45,.48);display:none;align-items:flex-end;justify-content:center}
+.m47-ov.on{display:flex}
+.m47-sh{width:100%;max-width:560px;max-height:86vh;overflow:auto;background:#fff;border-radius:18px 18px 0 0;font-family:inherit;animation:m47up .22s cubic-bezier(.22,.61,.36,1)}
+@keyframes m47up{from{transform:translateY(30px);opacity:.6}to{transform:none;opacity:1}}
+.m47-sh header{padding:16px 16px 8px}.m47-sh header b{display:block;font-size:17px;font-weight:900;color:#14192A}
+.m47-sh header small{display:block;font-size:12.5px;color:#5A6478;margin-top:3px;line-height:1.5}
+.m47-grp{margin:4px 14px 2px;font-size:12px;font-weight:900}.m47-grp.r{color:#DC2626}.m47-grp.g{color:#5A6478}
+.m47-it{display:flex;align-items:center;gap:10px;width:calc(100% - 28px);margin:6px 14px;padding:12px;border-radius:12px;border:1px solid #E4E9F2;background:#fff;text-align:left;font-family:inherit;cursor:pointer}
+.m47-it.r{border-color:#F5C2C2;background:#FFF7F7}
+.m47-it i{flex:0 0 34px;height:34px;border-radius:10px;background:#F6F8FC;display:flex;align-items:center;justify-content:center;font-style:normal;font-size:17px}
+.m47-it.r i{background:#FDE2E2}
+.m47-it b{display:block;font-size:14px;font-weight:800;color:#14192A}.m47-it small{display:block;font-size:12px;color:#5A6478;margin-top:2px;line-height:1.45}
+.m47-it em{margin-left:auto;flex:0 0 auto;font-style:normal;font-size:15px;font-weight:900;color:#0E2350}
+.m47-ft{position:sticky;bottom:0;display:flex;gap:8px;padding:12px 14px calc(12px + env(safe-area-inset-bottom));background:#fff;border-top:1px solid #E4E9F2}
+.m47-ft button{flex:1;height:50px;border-radius:12px;border:1px solid #E4E9F2;background:#fff;font-family:inherit;font-size:14.5px;font-weight:800;color:#0E2350;cursor:pointer}
+.m47-ft button.pr{flex:1.4;background:#0E2350;border-color:#0E2350;color:#fff;box-shadow:0 2px 0 #06132E}
+.m47-ft button.dim{color:#5A6478}
+.m47-hl{outline:3px solid #C9A44C!important;outline-offset:3px;border-radius:12px;transition:outline-color .3s}
+@media (prefers-reduced-motion:reduce){.m47-sh{animation:none}}
+</style>
+<script id="m47-js">
+/* ── m47 저장 전 빠진 것 점검 (2026-11-30, 대표님 결정 · 미리보기 「저장 전 빠진 것 점검」 그대로)
+   · 「저장」을 누를 때 한 번만. 빠진 것이 없으면 창 없이 바로 저장
+   · 🔴 꼭 확인: 확인 전 에어컨 · 온도 사진 없음 · 온도 숫자 없음 · 주의/정비인데 비고 없음 · 종합 판정 없음 · 최종 의견 없음 · 전화 없음
+   · 회색 참고: 세척 전·후 수가 다름 · 작업과정 사진 없음
+   · 「그래도 저장」 = 막지 않음(확인 전 에어컨은 지금처럼 「이상 없음」으로 → m42 알림이 다시 뜨지 않음)
+   · 저장 자료 그대로. 되돌리기: 이 블록(m47-css · m47-js) 삭제 */
+(function(){
+  function $(id){return document.getElementById(id);}
+  function esc(s){return String(s==null?'':s).replace(/[&<>"]/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c];});}
+  function RT(){try{return reportType;}catch(e){return '';}}
+  function on(){return RT()==='inspect'||RT()==='dispatch';}
+  var ov=document.createElement('div');ov.className='m47-ov';ov.innerHTML='<div class="m47-sh" id="m47-sh" role="dialog" aria-modal="true"></div>';document.body.appendChild(ov);
+  var pass=false,LAST=null;
+
+  function cuList(){return [].slice.call(document.querySelectorAll('#cool-units .cu-item'));}
+  function cnt(sel){return document.querySelectorAll(sel).length;}
+  function checks(){
+    var R=[],G=[];
+    var Q=window.__m42&&window.__m42.unconf?window.__m42.unconf():[];
+    if(Q.length)R.push({ic:'❄️',t:(Q.length===1?Q[0].label+(Q[0].loc?' '+Q[0].loc:''):'에어컨 '+Q.length+'대')+' — 아직 확인 전',d:(Q.length>1?Q.map(function(u){return u.label;}).join(' · ')+' — ':'')+'현황판에서 「✓ 이상 없음」 또는 문제 표시 (그대로 저장하면 「이상 없음」)',ac:Q[0].label});
+    cuList().forEach(function(w){
+      var l=w._cuLbl?w._cuLbl():'',lc=w._cuLoc?w._cuLoc():'',d=w._getCuData?w._getCuData():{};
+      var img=w.querySelector('.photo-row[id^="cu-photos-"] .ph-item');
+      if(d.result==='na')return;   /* 측정불가로 표시한 에어컨은 뺌 */
+      if(!img)R.push({ic:'🌡️',t:l+(lc?' '+lc:'')+' — 온도 사진 없음',d:'고객 보고서에 온도가 빈칸으로 나갑니다',el:w.id});
+      else if(!(d.a&&d.b))R.push({ic:'🔢',t:l+(lc?' '+lc:'')+' — 온도 숫자 없음',d:'사진은 있는데 흡입 · 토출 온도가 비어 있습니다',el:w.id});
+    });
+    document.querySelectorAll('#result-rows .rcard').forEach(function(c,i){
+      var st=c._statusSel?c._statusSel.value:'ok';if(st!=='warn'&&st!=='bad')return;
+      var nt=c._getNoteInp?String(c._getNoteInp().value||'').trim():'x';if(nt)return;
+      var nm=c._nameInp?c._nameInp.value:'점검 항목',us=c._acPick&&c._acPick.get?c._acPick.get():[];
+      if(!c.id)c.id='m47-rc-'+i;
+      R.push({ic:'✏️',t:(us.length?us.join(',')+' ':'')+'「'+nm+'」 '+(st==='bad'?'정비':'주의')+' — 비고 없음',d:'고객이 무엇이 문제인지 알 수 없습니다',ac:us[0]||'',el:c.id});
+    });
+    if($('ev-row')&&!document.querySelector('#ev-row .ev-btn.sel'))R.push({ic:'⚖️',t:'종합 판정 없음',d:'「✨ 판정 · 의견 완성」으로 한 번에 넣을 수 있습니다',el:'ev-row',fin:1});
+    if($('f-opinion')&&!$('f-opinion').value.trim())R.push({ic:'📝',t:'최종 의견 없음',d:'「✨ 판정 · 의견 완성」으로 한 번에 넣을 수 있습니다',el:'f-opinion',fin:1});
+    var ph=String((($('f-phone')||{}).value)||'').replace(/\D/g,'');
+    if(ph.length<6)R.push({ic:'📞',t:'고객 전화번호 없음',d:'보고서 링크를 보낼 수 없고, 고객 마이페이지에 연결되지 않습니다',el:'f-phone'});
+    /* 예전 저장 확인(저압 · 온도차 낮음 · 권장 정비 등) — 같은 목록에 「꼭 확인」으로. 종합판정 · 빈 항목은 위와 겹쳐 뺌 */
+    (window.__m47soft?window.__m47soft():[]).forEach(function(t){if(/종합판정이 선택되지|최종 의견이 비어|비고\)이 비어|비고가 비어/.test(t))return;R.push({ic:'⚠️',t:t,d:'예전 저장 확인 항목',el:/저압/.test(t)?'msr-rows':(/온도차|냉방/.test(t)?'cool-units':'result-rows')});});
+    var nb=cnt('#clean-before-photos .ph-item'),na=cnt('#clean-after-photos .ph-item');
+    if(nb!==na)G.push({ic:'🧽',t:'세척 전 '+nb+'장 · 후 '+na+'장 — 짝이 안 맞음',d:'짝 없는 사진은 고객 화면에서 혼자 보입니다',el:nb>na?'clean-after-photos':'clean-before-photos'});
+    if(!cnt('#work-photos .ph-item'))G.push({ic:'📷',t:'작업과정 사진 없음',d:'없어도 저장됩니다',el:'work-photos'});
+    return {R:R,G:G};
+  }
+  function item(x,i,cls){return '<button type="button" class="m47-it '+cls+'" data-i="'+i+'"><i>'+x.ic+'</i><div><b>'+esc(x.t)+'</b><small>'+esc(x.d)+'</small></div><em>›</em></button>';}
+  function open(C){
+    LAST=C.R.concat(C.G);var r=C.R.length,h='<header><b>'+(r?'저장 전에 확인해 주세요 · '+r+'건':'거의 다 됐어요')+'</b><small>'+(r?'빨간 것은 고객 보고서에 빈칸이나 오해로 남을 수 있는 것, 회색은 참고입니다. 누르면 그 칸으로 갑니다.':'참고할 것만 있습니다 — 그대로 저장해도 됩니다.')+'</small></header>';
+    if(r)h+='<div class="m47-grp r">꼭 확인</div>'+C.R.map(function(x,i){return item(x,i,'r');}).join('');
+    if(C.G.length)h+='<div class="m47-grp g">참고</div>'+C.G.map(function(x,i){return item(x,r+i,'');}).join('');
+    h+='<div class="m47-ft"><button type="button" data-a="any" class="'+(r?'dim':'pr')+'">'+(r?'그래도 저장':'💾 그대로 저장')+'</button>'+(r?'<button type="button" class="pr" data-a="first">첫 번째부터 고치기</button>':'<button type="button" data-a="x">닫기</button>')+'</div>';
+    $('m47-sh').innerHTML=h;$('m47-sh').scrollTop=0;ov.classList.add('on');document.body.style.overflow='hidden';
+  }
+  function close(){ov.classList.remove('on');document.body.style.overflow='';}
+  function goEl(id){
+    var el=$(id);if(!el)return;
+    var ph=window.__m45&&window.__m45.ph?window.__m45.ph():null;
+    if(ph&&ph!=='full'&&!el.closest('#m42')&&!el.closest('#m45'))window.__m45.set('full');
+    setTimeout(function(){try{if(window.__m36reveal)window.__m36reveal(el);}catch(e){}
+      setTimeout(function(){var hh=(document.querySelector('.hdr')||{}).offsetHeight||0;window.scrollTo({top:el.getBoundingClientRect().top+window.pageYOffset-hh-70,behavior:'smooth'});
+        el.classList.add('m47-hl');setTimeout(function(){el.classList.remove('m47-hl');},1900);},150);},60);
+  }
+  function go(x){
+    close();
+    var ph=window.__m45&&window.__m45.ph?window.__m45.ph():null;
+    if(x.fin&&ph==='review'){window.scrollTo({top:0,behavior:'smooth'});try{toast('아래 「✨ 판정 · 의견 완성」을 눌러 주세요');}catch(e){}return;}
+    if(x.ac&&window.__m42&&window.__m42.open&&(ph==='review'||!x.el)){window.__m42.open(x.ac);return;}
+    if(x.el)goEl(x.el);
+  }
+  ov.addEventListener('click',function(e){
+    if(e.target===ov){close();return;}
+    var b=e.target.closest('[data-i]');if(b){go(LAST[+b.getAttribute('data-i')]);return;}
+    var a=e.target.closest('[data-a]');if(!a)return;var k=a.getAttribute('data-a');
+    if(k==='x')close();
+    else if(k==='first'){go(LAST[0]);}
+    else if(k==='any'){close();if(window.__m42&&window.__m42.unconf&&window.__m42.unconf().length&&window.__m42.allOk)window.__m42.allOk();pass=true;window.saveReport();}
+  });
+
+  (function wrap(n){var sv=window.saveReport;if(typeof sv!=='function'||sv.__m47){if(n<80)setTimeout(function(){wrap(n+1);},300);return;}
+    var w=function(){
+      if(on()&&!pass){var C=checks();if(C.R.length||C.G.length){open(C);return;}}
+      pass=false;window.__m47ok=on();var r=sv.apply(this,arguments);Promise.resolve(r).then(function(){window.__m47ok=false;},function(){window.__m47ok=false;});return r;};
+    w.__m47=true;window.saveReport=w;})(0);
+  window.__m47={checks:checks};
 })();
 </script>
 
