@@ -53,6 +53,9 @@ const TYPES = [
   [/^\/pickup(\.html)?$/i, 'pickup',   // 🧺 커튼 전문수거세탁 안내장 (2026-11-30)
     '커튼 전문수거세탁 안내 | Happy Home Care', 'Curtain Pick-up Laundry | Happy Home Care',
     '맡겨 주셔서 감사합니다 · 수거 후 3~5 영업일 · 최소 청구금액 안내', 'Thank you · 3–5 business days · minimum charge'],
+  [/^\/ac-setup(\.html)?$/i, 'acset',   // ❄️ 에어컨 설치 전 안내장 (설치 후 s=post 는 아래 metaFor 에서 acdone) (2026-11-30)
+    '에어컨 구매 · 설치 안내 | Happy Home Care', 'Air-con Purchase & Installation | Happy Home Care',
+    '구입비용 · 진행 순서 · 견적서 · 인보이스 · 보증 안내', 'Purchase cost · next steps · quotation · invoice · warranty'],
   [/^\/items(\.html)?$/i, 'items',   // 🧾 의뢰 품목 · 수량 변경 안내장 (2026-11-30)
     '의뢰 품목 · 수량 변경 안내 | Happy Home Care', 'Service Items Updated | Happy Home Care',
     '요청하신 대로 품목 · 수량을 변경했습니다 · 바뀐 내용 확인', 'Your items & quantities have been updated as requested'],
@@ -152,6 +155,11 @@ async function metaFor(env, origin, target){
                 : ['change', '예약 일정 변경 안내 | Happy Home Care', 'Booking Rescheduled | Happy Home Care', '예약 일정이 변경되었습니다 · 바뀐 일정과 보증금 정산을 확인하세요', 'Your booking has been rescheduled · see the new date'];
     return { title: en ? C[2] : C[1], desc: en ? C[4] : C[3], image: `${SITE}/og-${C[0]}${en ? '-en' : ''}.jpg`, w: '1200', h: '630' };
   }
+  // ❄️ 에어컨 설치 후 안내(s=post) — 「설치 완료」 그림 (2026-11-30)
+  if (/^\/ac-setup(\.html)?$/i.test(t.pathname) && t.searchParams.get('s') === 'post')
+    return { title: en ? 'Air-con Installation Completed | Happy Home Care' : '에어컨 설치 완료 안내 | Happy Home Care',
+      desc: en ? 'Installation invoice · report · warranty' : '설치 인보이스 · 설치 보고서 · 보증 안내를 확인하세요',
+      image: `${SITE}/og-acdone${en ? '-en' : ''}.jpg`, w: '1200', h: '630' };
   for (const [re, img, tk, te, dk, de] of TYPES) {
     if (re.test(t.pathname)) return { title: en ? te : tk, desc: en ? de : dk,
       image: `${SITE}/og-${img}${en ? '-en' : ''}.jpg`, w: '1200', h: '630' };   // 영어 발송은 영어 그림(og-*-en.jpg)

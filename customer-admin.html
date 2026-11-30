@@ -2137,7 +2137,7 @@ const CA_KK_IMG={basic:'og-my.jpg',bill:'og-invoice.jpg',rebill:'og-invoice.jpg'
   bk:'og-booking.jpg',bkc:'og-confirmed.jpg',revisit:'og-booking.jpg',rq:'og-received.jpg',mmv:'og-confirmed.jpg',install:'og-app.jpg',
   rqf:'og-reqform.jpg',care3:'og-care.jpg',care6:'og-care.jpg',wp:'og-permit.jpg',evi:'og-voucher.jpg',pti:'og-points.jpg',
   pacc:'og-pay.jpg',vfee:'og-visitfee.jpg',ipr:'og-received-repair.jpg',ipv:'og-confirmed.jpg',fee:'og-fees.jpg',   // 점검 접수·점검 방문·추가비용 (2026-11-21)
-  mvo:'og-move.jpg',mem:'og-mem.jpg',rsc:'og-change.jpg',chg:'og-change.jpg',itm:'og-items.jpg',jnt:'og-joint.jpg',trf:'og-contract.jpg',rfr:'og-refer.jpg',tk:'og-thanks.jpg',cpk:'og-pickup.jpg'};   // 🧺 커튼 수거세탁 (2026-11-30)   // 🙏 작업 완료 감사 · 청구 (2026-11-25)
+  mvo:'og-move.jpg',mem:'og-mem.jpg',rsc:'og-change.jpg',chg:'og-change.jpg',itm:'og-items.jpg',jnt:'og-joint.jpg',trf:'og-contract.jpg',rfr:'og-refer.jpg',tk:'og-thanks.jpg',cpk:'og-pickup.jpg',acs:'og-acset.jpg'};   // 🧺 커튼 수거세탁 (2026-11-30)   // 🙏 작업 완료 감사 · 청구 (2026-11-25)
 // 카드 제목 = 문구의 첫 *굵은 글씨* 줄(없으면 인사 다음 첫 줄) · 설명 = 그 아래 안내 줄(주소·서명 제외)
 function caKkAuto(m){
   const lead=x=>String(x||'').replace(/\*([^*\n]+)\*/g,'$1').replace(/^[\s -⯿☀-➿️‍\u{1F000}-\u{1FAFF}·•:\-–—]+/u,'').replace(/\s+/g,' ').trim();
@@ -2154,7 +2154,7 @@ function caKkAuto(m){
 // 영어 발송은 영어 그림 — og-*-en.jpg (안내장 그림 멤버십·공동계약·이사 안내도 영어판 있음) (2026-11-21)
 // 💎 적립 안내는 적립 이름(문구)에 따라 — 불편 보상 · 지인 추천 보상 · 리뷰 감사 (2026-11-21)
 function caPtKind(m){const s=String(m||'');return /사과|불편|apolog/i.test(s)?'sorry':/추천|referr/i.test(s)?'referral':/리뷰|review/i.test(s)?'review':'';}
-const CA_KK_EN=/^og-(pt-sorry|pt-referral|pt-review|quote|invoice|contract|booking|my|voucher|pay|permit|visitfee|points|svcreport|received|paid|care|app|repair|reqform|confirmed|moveout|joint|membership|mem|move|fees|aftwork|received-repair|thanks|change|cancel|pickup|items)\.(jpg|png)$/;
+const CA_KK_EN=/^og-(pt-sorry|pt-referral|pt-review|quote|invoice|contract|booking|my|voucher|pay|permit|visitfee|points|svcreport|received|paid|care|app|repair|reqform|confirmed|moveout|joint|membership|mem|move|fees|aftwork|received-repair|thanks|change|cancel|pickup|items|acset|acdone)\.(jpg|png)$/;
 function caKkImg(tpl,m,en,hint){   // hint = 적립 안내의 적립 이름 (그림 고르기에만 씀)
   let f=CA_KK_IMG[tpl]||((typeof GDS!=='undefined'&&GDS[tpl])?'og-ac-guides.jpg':'');
   const pk=tpl==='cmp'?caPtKind(m+' '+String(hint||'')):'';
@@ -6075,11 +6075,35 @@ window.caSendModal=async function(idx,opt){   // opt = {tpl:'cmp',amt,memo} — 
     payDate:_td.getFullYear()+'-'+_p2(_td.getMonth()+1)+'-'+_p2(_td.getDate()),
     careDate:careLastAc(e),
     cpkDate:'',cpkBk:null,   // 🧺 커튼 수거일 — 아래에서 예약 확정일로 채움 (2026-11-30)
+    acs:null,   // ❄️ 에어컨 설치 안내 — 아래 acsInit() 에서 채움 (2026-11-30)
     cmpAmt:(opt&&opt.amt)||'',cmpMemo:(opt&&opt.memo)||'',chg:null,itm:0};   // 💎 적립 안내 — 포인트 「적립 추가」에서 넘어온 금액 · 이름
   // 🧺 커튼 수거세탁 — 재설치 예상일은 이 고객의 「예약 확정일」(= 수거 방문일) 기준 (2026-11-30)
   //   커튼 · 수거가 들어간 확정 예약을 먼저, 없으면 가장 가까운 확정 예약, 그것도 없으면 오늘
   {const _cb=BKC.find(x=>x.booking_date&&/커튼|수거|curtain|pick/i.test(String(x.booking_items||'')+' '+String(x.booking_items_struct||'')+' '+String(x.booking_memo||'')))||BKC.find(x=>x.booking_date)||null;
    state.cpkBk=_cb;state.cpkDate=_cb?String(_cb.booking_date).slice(0,10):_tdy;}
+
+  // ❄️ 에어컨 설치 안내 (2026-11-30) — 설치 전 / 설치 후 · 문서 자동 선택
+  //   구매 인보이스 = 품목에 「에어컨 구매 · 구입 · 구매비용 · 판매 · purchase」 · 설치 인보이스 = 「설치 · install」
+  //   설치 보고서 = 점검보고서 중 종류 install · 견적서 = 최근 작성
+  //   설치 보고서 · 설치 인보이스가 구매 인보이스보다 뒤에 있으면 「설치 후」, 아니면 「설치 전」
+  const ACS_BUY=/에어컨\s*(구매|구입|판매)|구매\s*비용|구입\s*비용|purchase|unit\s*price/i,ACS_INS=/설치|install/i;
+  function acsTxt(x){return ((x&&x.items)||[]).map(li=>String((li||{}).name||'')+' '+String((li||{}).name_ko||'')+' '+String((li||{}).cat||'')+' '+String((li||{}).subcat||'')).join(' ');}
+  const ACS_PI=IVS.filter(x=>ACS_BUY.test(acsTxt(x))),ACS_II=IVS.filter(x=>ACS_INS.test(acsTxt(x))&&!ACS_BUY.test(acsTxt(x))),ACS_R=IPS.filter(r=>r&&r.type==='install');
+  function acsInit(){
+    if(state.acs)return state.acs;
+    const pi=ACS_PI[0]||null,ii=ACS_II[0]||null,r=ACS_R[0]||null;
+    const pd=pi?String(pi.date||''):'',post=!!((r&&String(r.date||'')>=pd)||(ii&&String(ii.date||'')>=pd&&ii!==pi&&(r||!pi)));
+    state.acs={st:post?'post':'pre',amt:'',q:QTS.length?0:-1,pi:pi?IVS.indexOf(pi):(IVS.length?-1:-1),ii:ii?IVS.indexOf(ii):-1,r:r?IPS.indexOf(r):-1};
+    return state.acs;
+  }
+  function acsAmt(){const a=acsInit();if(String(a.amt).trim()!==''&&parseFloat(a.amt)>0)return parseFloat(a.amt);
+    const pi=a.pi>=0?IVS[a.pi]:null;if(pi){const t=invTotal(pi),p=(typeof invPaid==='function'?invPaid(pi):0)||0;return t-p>0.005?t-p:t;}
+    const q=a.q>=0?QTS[a.q]:null;return q?qtTotal(q):0;}
+  function acsLink(){const a=acsInit(),q=new URLSearchParams();q.set('s',a.st);if(mid)q.set('c',mid);if(e.name)q.set('n',String(e.name).trim());
+    if(a.st==='pre'){if(a.q>=0&&QTS[a.q])q.set('q',QTS[a.q].__id);if(a.pi>=0&&IVS[a.pi])q.set('pi',String(IVS[a.pi].__id||IVS[a.pi].id));
+      if(String(a.amt).trim()!==''&&parseFloat(a.amt)>0)q.set('amt',String(Math.round(parseFloat(a.amt)*100)/100));}
+    else{if(a.ii>=0&&IVS[a.ii])q.set('ii',String(IVS[a.ii].__id||IVS[a.ii].id));if(a.r>=0&&IPS[a.r])q.set('r',IPS[a.r].__id);}
+    if(state.en)q.set('lang','en');return BASE+'/ac-setup?'+q.toString();}
   // 발송 메시지 종류를 항상 모두 표시합니다.
   //  need:true 인 항목은 해당 자료(예약·상품권·점검보고서 등)가 있어야 발송할 수 있어
   //  0건이면 흐리게 표시하고 선택을 막습니다.
@@ -6118,7 +6142,8 @@ window.caSendModal=async function(idx,opt){   // opt = {tpl:'cmp',amt,memo} — 
     {t:'fee',     lb:'💡 추가비용 안내', n:0, need:false},
     {t:'vfee',    lb:'🧰 출장점검/진단 안내', n:0, need:false},
     {t:'mvo',     lb:'🚚 이사 나갈 때 안내', n:0, need:false},
-    {t:'cpk',     lb:'🧺 커튼 수거세탁 안내', n:0, need:false},   // 수거 감사 · 3~5 영업일 · 최소 청구금액 안내장(/pickup) (2026-11-30)   // 이사전용 상품 안내장(/moveout) + 그림 (2026-11-16)
+    {t:'cpk',     lb:'🧺 커튼 수거세탁 안내', n:0, need:false},
+    {t:'acs',     lb:'❄️ 에어컨 설치 안내', n:0, need:false},   // 설치 전(구입비용 · 결제 후 진행 · 영수증) / 설치 후(완료 · 인보이스 · 보고서) + 보증 안내장(/ac-setup) (2026-11-30)   // 수거 감사 · 3~5 영업일 · 최소 청구금액 안내장(/pickup) (2026-11-30)   // 이사전용 상품 안내장(/moveout) + 그림 (2026-11-16)
     {t:'wp',     lb:'🪪 워크퍼밋 등록', n:0, need:false},
     {t:'nc',      lb:'💼 전자명함',      n:0, need:false},
     {t:'rev',     lb:'⭐ 리뷰 이벤트',   n:0, need:false},
@@ -6136,7 +6161,7 @@ window.caSendModal=async function(idx,opt){   // opt = {tpl:'cmp',amt,memo} — 
   // 발송 종류를 성격별로 묶어 한눈에 찾을 수 있게 합니다.
   const TGRP=[
     {g:'📄 문서 보내기', ts:['ins','ct','qt','cpg','cpd']},
-    {g:'💰 청구 · 결제',  ts:['tk','pacc']},   // 2026-11-25 청구 안내 · 청구 재요청 · 결제 확인 · 작업후 안내는 「🙏 작업완료 감사·청구」로 합침 (코드는 남겨 둠)
+    {g:'💰 청구 · 결제',  ts:['tk','acs','pacc']},   // ❄️ 에어컨 설치 안내 — 설치 전 결제 · 설치 후 완료 (2026-11-30)   // 2026-11-25 청구 안내 · 청구 재요청 · 결제 확인 · 작업후 안내는 「🙏 작업완료 감사·청구」로 합침 (코드는 남겨 둠)
     {g:'📅 예약 · 의뢰',  ts:['bk','bkc','rsc','chg','itm','rq','ipr','ipv','mmv','rqf','revisit']},
     {g:'🌿 정기관리 알림', ts:['care3','care6']},
     {g:'📢 안내 · 소개',  ts:['nc','rev','basic','mem','jnt','trf','evi','pti','rfr','fee','vfee','mvo','cpk','wp','install']},
@@ -6164,7 +6189,7 @@ window.caSendModal=async function(idx,opt){   // opt = {tpl:'cmp',amt,memo} — 
     ipr:'출장점검 접수 완료 안내',ipv:'점검 방문 일정 안내',mmv:'수리요청 출장방문 안내',rqf:'의뢰서 작성 요청',revisit:'다시 방문 · 예약 권유',
     care3:'3개월 정기관리 시기 알림',care6:'6개월 정기관리 시기 알림',nc:'전자명함 보내기',rev:'리뷰 이벤트 참여 안내',
     basic:'마이페이지 링크만 보내기',mem:'멤버십 패키지 소개',jnt:'가족 · 이웃과 함께 가입 (골드 이상)',trf:'귀국 · 이주 시 잔액 양도 · 상품권 신청',evi:'전자상품권 상품 소개',rfr:'친구 소개하면 해피포인트 적립',pti:'해피포인트 적립 소개',
-    fee:'최소청구 · 주차 · 보증금 안내',vfee:'우리 집 출장점검비 확인',mvo:'이사 나갈 때 서비스 2가지',cpk:'수거 감사 · 소요기간 · 최소 청구금액',wp:'작업방문등록 정보 전달',
+    fee:'최소청구 · 주차 · 보증금 안내',vfee:'우리 집 출장점검비 확인',mvo:'이사 나갈 때 서비스 2가지',cpk:'수거 감사 · 소요기간 · 최소 청구금액',acs:'설치 전 결제 · 설치 후 완료 · 보증 안내',wp:'작업방문등록 정보 전달',
     install:'마이페이지 앱 설치 방법',cmp:'방금 적립한 포인트 안내',gd_all:'안내장 7종 — 고객이 골라 봄'};
   const tSplit=function(lb){const m=String(lb).match(/^(\S+)\s+(.*)$/);return m?[m[1],m[2]]:['',String(lb)];};
   const tDesc=function(t){return TDESC[t]||(t.indexOf('gd_')===0?'에어컨 안내장 그림 + 링크':'');};
@@ -6216,6 +6241,7 @@ window.caSendModal=async function(idx,opt){   // opt = {tpl:'cmp',amt,memo} — 
           '<div class="sm-opt" id="cs-care"><span>마지막 관리일 <small style="font-weight:700">(안내장에 표시)</small></span>'+
             '<input type="date" id="cs-caredate"></div>'+
           '<div class="sm-cmp" id="cs-cmp"><div style="min-width:0"><div class="k">💎 방금 적립한 내역</div><div class="m" id="cs-cmpm"></div></div><div class="v" id="cs-cmpv"></div></div>'+
+          '<div id="cs-acs" style="display:none;margin-top:8px;padding:10px 11px;border-radius:11px;background:var(--bg);border:1px solid var(--bdr)"></div>'+   // ❄️ 에어컨 설치 안내 — 설치 전/후 · 문서 고르기 (2026-11-30)
           '<div id="cs-itm" style="display:none;margin-top:8px;padding:10px 11px;border-radius:11px;background:var(--bg);border:1px solid var(--bdr)"></div>'+   // 🧾 품목 변경 안내 — 의뢰 · 예약 고르기 (2026-11-30)
           '<div id="cs-chg" style="display:none;margin-top:8px;padding:10px 11px;border-radius:11px;background:var(--bg);border:1px solid var(--bdr)"></div>'+   // 📨 변경 · 취소 안내장 선택 (2026-11-28)
           '<div class="sm-opt" id="cs-pay"><span>결제 완료일</span>'+
@@ -6464,6 +6490,7 @@ window.caSendModal=async function(idx,opt){   // opt = {tpl:'cmp',amt,memo} — 
     // 🚚 이사 나갈 때 안내 — 이사전용 상품 안내장(/moveout). 그림(guide-moveout)도 함께 나갑니다 (2026-11-16)
     if(state.tpl==='mvo')return BASE+'/moveout'+(state.en?'?lang=en':'');
     // 🧺 커튼 수거세탁 안내 — 수거일(d=) 기준 재설치 예상일 · 고객 이름(n=) · 마이페이지(c=) (2026-11-30)
+    if(state.tpl==='acs')return acsLink();   // ❄️ 에어컨 설치 안내 (2026-11-30)
     if(state.tpl==='cpk'){const q=new URLSearchParams();if(/^\d{4}-\d{2}-\d{2}$/.test(state.cpkDate||''))q.set('d',state.cpkDate);if(e.name)q.set('n',String(e.name).trim());if(mid)q.set('c',mid);if(isPkg(e))q.set('m','1');if(state.en)q.set('lang','en');   // m=1 패키지 회원 → 최소 청구금액 면제
       return BASE+'/pickup?'+q.toString();}
     // 🧰 출장점검/진단 안내 — 출장점검 비용 확인하기 안내장(/visit-fee). 고객 주소가 있으면 지도에서 먼저 찾아 줌(a=)
@@ -6679,6 +6706,9 @@ window.caSendModal=async function(idx,opt){   // opt = {tpl:'cmp',amt,memo} — 
     }
     if(state.tpl==='mvo'){
       return '\n\n'+(en?'🚚 MOVING OUT':'🚚 이사 나갈 때 안내')+'\n🔗 '+dLink()+'\n\nHappy Home Care 📞 +60 17-247 2774';
+    }
+    if(state.tpl==='acs'){
+      return '\n\n'+(acsInit().st==='post'?(en?'❄️ INSTALLATION COMPLETED':'❄️ 설치 완료 안내 보기'):(en?'❄️ PURCHASE & INSTALLATION':'❄️ 구매 · 설치 안내 보기'))+'\n🔗 '+dLink()+'\n\nHappy Home Care 📞 +60 17-247 2774';
     }
     if(state.tpl==='cpk'){
       return '\n\n'+(en?'🧺 PICK-UP LAUNDRY GUIDE':'🧺 수거세탁 안내 보기')+'\n🔗 '+dLink()+'\n\nHappy Home Care 📞 +60 17-247 2774';
@@ -7177,6 +7207,16 @@ window.caSendModal=async function(idx,opt){   // opt = {tpl:'cmp',amt,memo} — 
         ?(hi+'🧰 *On-site inspection / diagnosis*\n\n👉 Enter your address at the link to see the visit fee\n      for your home — you can request a visit there too.'+sLk('📍 Check my fee'))
         :(hi+'🧰 *출장점검 · 진단 안내*\n\n👉 링크에서 주소를 넣으면 우리 집 출장점검 비용이\n      바로 나옵니다. 그 화면에서 신청까지 됩니다.'+sLk('📍 우리 집 비용 확인'));
     }
+    if(state.tpl==='acs'){
+      // ❄️ 에어컨 설치 안내 — 설치 전: 구입비용 · 결제 후 구매 의뢰 → 인수 후 설치 일정 · 영수증 부탁 / 설치 후: 완료 · 인보이스 · 보고서 · 보증 (2026-11-30)
+      const a=acsInit(),amt=acsAmt(),am=amt>0.005?fmtRM(amt):'';
+      if(a.st==='post')return en
+        ?(hi+'❄️ *Your air-con installation is complete*\nThank you for trusting Happy Home Care.\n\n🧾 Installation invoice · 📄 installation report\n🛡️ Product & installation warranty (1-year free check-up)\n\n👉 Please check them at the link.'+sLk('❄️ View installation details'))
+        :(hi+'❄️ *에어컨 설치가 완료되었습니다*\n믿고 맡겨 주셔서 감사합니다.\n\n🧾 설치 인보이스 · 📄 설치 보고서\n🛡️ 제품 및 설치 보증 안내 (1년 무상 점검)\n\n👉 링크에서 확인해 주세요.'+sLk('❄️ 설치 완료 안내 보기'));
+      return en
+        ?(hi+'❄️ *Air-con purchase & installation*\n'+(am?'💳 Purchase cost: *'+am+'*\n':'')+'📝 Once payment is made we place the purchase order,\n      and we will let you know the installation date\n      as soon as the unit is received.\n🧾 After payment, please send us the receipt.\n\n👉 Quotation · invoice · warranty at the link.'+sLk('❄️ View purchase guide'))
+        :(hi+'❄️ *에어컨 구매 · 설치 안내*\n'+(am?'💳 에어컨 구입비용 *'+am+'*\n':'')+'📝 결제 후 구매 의뢰를 진행하고,\n      에어컨 인수 후 설치 일정을 안내드립니다.\n🧾 결제 후 영수증을 보내 주세요.\n\n👉 견적서 · 인보이스 · 보증 안내는 링크에서 확인하세요.'+sLk('❄️ 구매 · 설치 안내 보기'));
+    }
     if(state.tpl==='cpk'){
       // 🧺 커튼 전문수거세탁 — 의뢰 감사 · 3~5 영업일 · 최소 청구금액 (2026-11-30)
       return en
@@ -7325,7 +7365,7 @@ window.caSendModal=async function(idx,opt){   // opt = {tpl:'cmp',amt,memo} — 
     // 💼 전자명함도 명함 주소를 보내므로 마이페이지 노출 항목과 무관합니다.
     // ⭐ 리뷰 이벤트도 홈페이지 주소를 보내므로 마찬가지입니다.
     // 💡 추가비용 안내도 안내장 주소(/fees.html)를 보내므로 마찬가지입니다.
-    const _isMem=(state.tpl==='itm'||state.tpl==='rsc'||state.tpl==='chg'||state.tpl==='mem'||state.tpl==='jnt'||state.tpl==='trf'||state.tpl==='rfr'||state.tpl==='evi'||state.tpl==='pti'||state.tpl==='fee'||state.tpl==='pacc'||state.tpl==='vfee'||state.tpl==='mvo'||state.tpl==='cpk'||state.tpl==='nc'||state.tpl==='rev'||!!GDS[state.tpl]);
+    const _isMem=(state.tpl==='itm'||state.tpl==='rsc'||state.tpl==='chg'||state.tpl==='mem'||state.tpl==='jnt'||state.tpl==='trf'||state.tpl==='rfr'||state.tpl==='evi'||state.tpl==='pti'||state.tpl==='fee'||state.tpl==='pacc'||state.tpl==='vfee'||state.tpl==='mvo'||state.tpl==='cpk'||state.tpl==='acs'||state.tpl==='nc'||state.tpl==='rev'||!!GDS[state.tpl]);
     const os=mk.querySelector('#cs-optsec');
     if(os)os.style.display=_isMem?'none':'';
     const w=mk.querySelector('#cs-warn');
@@ -7333,7 +7373,7 @@ window.caSendModal=async function(idx,opt){   // opt = {tpl:'cmp',amt,memo} — 
     mk.querySelector('#cs-link').textContent=link();
     const pw=mk.querySelector('#cs-pay');
     if(pw)pw.style.display=(state.tpl==='pay')?'flex':'none';
-    cmpPaint();chgPaint();itmPaint();
+    cmpPaint();chgPaint();itmPaint();acsPaint();
     const _isCareT=(state.tpl==='care3'||state.tpl==='care6');
     {const pkw=mk.querySelector('#cs-cpk');if(pkw)pkw.style.display=state.tpl==='cpk'?'flex':'none';   // 🧺 수거일 칸
      const pkh=mk.querySelector('#cs-cpkh'),b=state.cpkBk;
@@ -7543,6 +7583,31 @@ window.caSendModal=async function(idx,opt){   // opt = {tpl:'cmp',amt,memo} — 
         '<div style="margin-top:6px;font-size:12px;color:var(--ink3)">이 고객의 의뢰 · 예약이 없습니다.</div>')+
       (x&&!(x.d.prev_items&&x.d.prev_items.at)?'<div style="margin-top:7px;font-size:11.5px;font-weight:700;color:var(--warn);background:var(--warn-bg);border-radius:9px;padding:7px 9px">⚠ 바뀌기 전 품목 기록이 없습니다. 예약관리 · 의뢰관리 ✏️ 에서 품목을 바꾸면 기록됩니다 — 지금 보내면 현재 품목만 보입니다.</div>':'');
     const sel=w.querySelector('#cs-itm-pick');if(sel)sel.onchange=()=>{state.itm=parseInt(sel.value,10)||0;paint();};
+  }
+  // ❄️ 에어컨 설치 안내 칸 (2026-11-30) — 설치 전/후 · 금액 · 견적서 · 구매 인보이스 / 설치 인보이스 · 설치 보고서
+  function acsPaint(){
+    const w=mk.querySelector('#cs-acs');if(!w)return;
+    const on=state.tpl==='acs';w.style.display=on?'block':'none';if(!on)return;
+    const ae=document.activeElement;if(ae&&w.contains(ae)&&ae.tagName==='INPUT')return;   // 금액 입력 중에는 다시 그리지 않음
+    const a=acsInit(),post=a.st==='post';
+    const L=t=>'<div style="font-size:11px;font-weight:800;color:var(--ink3);margin-top:9px">'+t+'</div>';
+    const S=(id,arr,cur,lb,none)=>arr.length?'<select data-ak="'+id+'" style="width:100%;margin-top:4px;min-height:36px;border-radius:9px;border:1.5px solid var(--bdr);font:inherit;font-size:13px;padding:0 8px"><option value="-1"'+(cur<0?' selected':'')+'>— 넣지 않음 —</option>'+arr.map((x,i)=>'<option value="'+i+'"'+(i===cur?' selected':'')+'>'+esc(lb(x))+'</option>').join('')+'</select>':'<div style="margin-top:4px;font-size:12px;color:var(--ink3)">'+none+'</div>';
+    const ivLb=x=>(x.id||x.__id)+' · '+(x.date||'')+' · '+fmtRM(invTotal(x))+(invItemLine(x)?' · '+invItemLine(x):'')+(ACS_BUY.test(acsTxt(x))?' 🛒':ACS_INS.test(acsTxt(x))?' 🔩':'');
+    const seg='<div style="display:grid;grid-template-columns:1fr 1fr;gap:5px;margin-top:6px">'+[['pre','🛒 설치 전 (구매 · 결제)'],['post','✅ 설치 후 (완료)']].map(([v,t])=>'<button type="button" data-ast="'+v+'" style="min-height:38px;border-radius:9px;font:inherit;font-size:12.5px;font-weight:900;cursor:pointer;border:1.5px solid '+(a.st===v?'var(--pri);background:var(--pri);color:#fff':'var(--bdr);background:#fff;color:var(--ink2)')+'">'+t+'</button>').join('')+'</div>';
+    const am=acsAmt();
+    w.innerHTML='<div style="font-size:12.5px;font-weight:900;color:var(--pri)">❄️ 에어컨 설치 안내</div>'+seg+
+      (post
+        ?L('🧾 설치 인보이스 <span style="font-weight:700">(🔩 = 설치 품목 · 자동 선택)</span>')+S('ii',IVS,a.ii,ivLb,'인보이스가 없습니다')+
+         L('📄 설치 보고서 <span style="font-weight:700">(점검보고서 중 「설치」)</span>')+S('r',ACS_R.length?IPS:[],a.r,x=>(x.type==='install'?'🔩 ':'')+(x.date||'')+' · '+(x.client||x.__id)+(x.type!=='install'?' ('+(x.type||'점검')+')':''),'설치 보고서가 없습니다')+
+         '<div style="margin-top:7px;font-size:11.5px;color:var(--ink3)">1년 무상 점검 기간은 설치 보고서 날짜(없으면 설치 인보이스 날짜)부터 계산합니다.</div>'
+        :L('💳 에어컨 구입비용 <span style="font-weight:700">(비우면 구매 인보이스 남은 금액 → 견적서 합계)</span>')+
+         '<input type="number" inputmode="decimal" step="0.01" min="0" data-aamt="1" placeholder="'+(am>0.005?fmtRM(am).replace(/^RM\s*/,''):'금액')+'" value="'+esc(a.amt||'')+'" style="width:100%;margin-top:4px;min-height:36px;border-radius:9px;border:1.5px solid var(--bdr);font:inherit;font-size:14px;padding:0 10px">'+
+         L('📋 견적서')+S('q',QTS,a.q,x=>(x.qno||'견적')+' · '+(x.issueDate||'')+' · '+fmtRM(qtTotal(x))+(x.subject?' · '+x.subject:''),'견적서가 없습니다')+
+         L('🧾 에어컨 구매 인보이스 <span style="font-weight:700">(🛒 = 구매 품목 · 자동 선택)</span>')+S('pi',IVS,a.pi,ivLb,'인보이스가 없습니다')+
+         '<div style="margin-top:7px;font-size:11.5px;color:var(--ink3)">안내장 금액: <b style="color:var(--ink)">'+(am>0.005?fmtRM(am):'— (견적서 · 인보이스에서 확인)')+'</b> · 결제 계좌 · 영수증 보내기 · 보증 안내 포함</div>');
+    w.querySelectorAll('[data-ast]').forEach(b=>b.onclick=()=>{a.st=b.getAttribute('data-ast');paint();});
+    w.querySelectorAll('select[data-ak]').forEach(sl=>sl.onchange=()=>{a[sl.getAttribute('data-ak')]=parseInt(sl.value,10);paint();});
+    const ai=w.querySelector('[data-aamt]');if(ai){ai.oninput=()=>{a.amt=ai.value;};ai.onchange=()=>{a.amt=ai.value;paint();};}
   }
   // 📨 변경 · 취소 안내장 선택 칸 (2026-11-28) — 예약 · 무엇을 · 누구 사정 · 기존 일정 · 보증금 → 고객 화면 요약
   function chgPaint(){
@@ -7800,6 +7865,9 @@ window.caSendModal=async function(idx,opt){   // opt = {tpl:'cmp',amt,memo} — 
       :(state.tpl==='vfee')
       ?{t:(en?'[Happy Home Care] On-site Inspection / Diagnosis':'[Happy Home Care] 출장점검/진단 안내'),
         btn:(en?'Check my fee':'우리 집 비용 확인하기')}
+      :(state.tpl==='acs')
+      ?(acsInit().st==='post'?{t:(en?'[Happy Home Care] Air-con Installation Completed':'[해피홈케어] 에어컨 설치 완료 안내'),btn:(en?'View installation details':'설치 완료 안내 보기')}
+        :{t:(en?'[Happy Home Care] Air-con Purchase & Installation':'[해피홈케어] 에어컨 구매 · 설치 안내'),btn:(en?'View purchase guide':'구매 · 설치 안내 보기')})
       :(state.tpl==='cpk')
       ?{t:(en?'[Happy Home Care] Curtain Pick-up Laundry':'[Happy Home Care] 커튼 전문수거세탁 안내'),
         btn:(en?'View pick-up guide':'수거세탁 안내 보기')}
@@ -7831,6 +7899,7 @@ window.caSendModal=async function(idx,opt){   // opt = {tpl:'cmp',amt,memo} — 
         d:(en?'From the card · request a service · see services & prices · save contact'
              :'명함에서 바로 · 의뢰(예약) 신청 · 서비스·가격 확인 · 연락처 저장')}
       :caKkImg(state.tpl,msg(),en,state.cmpMemo);
+    if(state.tpl==='acs'&&kkImg&&acsInit().st==='post')kkImg.u='https://happyhomecare.com.my/og-acdone'+(en?'-en':'')+'.jpg';   // ❄️ 설치 완료 그림 (2026-11-30)
     if(state.tpl==='tk'&&kkImg){const _d=tkKkDesc(en);if(_d){kkImg.d=_d;kkImg.t=tkKkTitle(en);}const _s=tkSt();if(_s)kkImg.u='https://happyhomecare.com.my/og-tk-'+_s+(en?'-en':'')+'.jpg';}   // 🙏 작업완료 감사 — 카드 본문은 지정 문구로
     // 📅 예약 신청·확정 카드는 날짜 그림으로 (2026-11-21)
     {const _bd=caBkDate(state.tpl);if(kkImg&&_bd&&(state.tpl==='bk'||state.tpl==='bkc')){kkImg.u='https://happyhomecare.com.my/og-'+(state.tpl==='bkc'?'dc':'db')+'/'+_bd+(en?'-en':'')+'.jpg';}}   // 적립 안내는 적립 이름도 함께 보고 그림을 고릅니다   // 🖼 그 밖의 종류도 그림 카드 (2026-11-20) · 영어는 영어 그림
@@ -7865,6 +7934,7 @@ window.caSendModal=async function(idx,opt){   // opt = {tpl:'cmp',amt,memo} — 
       :state.tpl==='vfee'?'🔗 출장점검/진단 안내 주소가 복사되었습니다'
       :state.tpl==='mvo'?'🔗 이사 나갈 때 안내장 주소가 복사되었습니다'
       :state.tpl==='cpk'?'🔗 커튼 수거세탁 안내장 주소가 복사되었습니다'
+      :state.tpl==='acs'?'🔗 에어컨 설치 안내장 주소가 복사되었습니다'
       :state.tpl==='nc'?'🔗 전자명함 주소가 복사되었습니다'
       :GDS[state.tpl]?(GDS[state.tpl].all?'🔗 안내장 전체(고객 선택) 주소가 복사되었습니다':'🔗 안내장 주소가 복사되었습니다')
       :state.tpl==='chg'?'🔗 변경 · 취소 안내장 주소가 복사되었습니다'
