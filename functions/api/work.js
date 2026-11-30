@@ -311,7 +311,14 @@ export async function onRequestPost(context){
     if (!job || !/^[A-Za-z0-9_-]+$/.test(job) || SITE_CATS.indexOf(cat) < 0 || !/^\d{4}-\d{2}-\d{2}$/.test(date)) return fail('bad-input');
     // 직원은 지금 화면에 보이는 날 또는 그 전날 · 📅 어제~내일 (2026-11-25: 날짜 고르기와 같은 범위)
     const auto = pickDay(), tdy = ymd(myNow());
-    if (!who.admin && date !== auto.date && date !== addDays(auto.date, -1) && date !== tdy && date !== addDays(tdy, -1) && date !== addDays(tdy, 1)) return fail('bad-date', 403);
+    // 2026-11-30: 인터넷이 안 돼 휴대폰에 보관했다가 늦게 올라오는 사진 — 3일 전 일정까지 받음
+    if (!who.admin && date !== auto.date && date !== addDays(auto.date, -1) && !(date >= addDays(tdy, -3) && date <= addDays(tdy, 1))) return fail('bad-date', 403);
+    // 같은 사진 두 번 저장 막기 — 올라갔는데 답을 못 받아 휴대폰이 다시 보낸 경우 (휴대폰이 붙인 사진 번호 cid)
+    const cid = /^u[a-z0-9]{4,24}$/.test(String(q.get('cid') || '')) ? String(q.get('cid')) : '';
+    if (cid){
+      const hit = await queryEq(env, 'site_photos', 'cid', cid, 1).catch(() => []);
+      if (hit && hit[0] && hit[0].job === job) return json({ ok: true, again: true, photo: siteOut(hit[0], bk) });
+    }
     const fd = await request.formData();
     const f = fd.get('f'), t = fd.get('t');
     if (!f || typeof f === 'string' || !IMG_OK.test(f.type || '') || f.size > 6 * 1048576) return fail('bad-photo');
@@ -326,7 +333,7 @@ export async function onRequestPost(context){
     }
     const taken = parseInt(fd.get('taken'), 10) || 0;
     const rec = { date, job, cat, url, path: dir + '.jpg', t: turl, tpath, w: Math.max(0, parseInt(fd.get('w'), 10) || 0), h: Math.max(0, parseInt(fd.get('h'), 10) || 0),
-      by: who.name, bk, at: new Date().toISOString(), taken: taken > 0 ? new Date(taken).toISOString() : '', del: addDays(ymd(myNow()), KEEP_DAYS),
+      by: who.name, bk, cid, at: new Date().toISOString(), taken: taken > 0 ? new Date(taken).toISOString() : '', del: addDays(ymd(myNow()), KEEP_DAYS),
       cname: info.cname.slice(0, 120), cphone: info.cphone.slice(0, 40), place: info.place.slice(0, 120), unit: info.unit.slice(0, 40) };
     const d = await createDoc(env, 'site_photos', rec);
     if (context.waitUntil) context.waitUntil(cleanup(env).catch(() => {}));
