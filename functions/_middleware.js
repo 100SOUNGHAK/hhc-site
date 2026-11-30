@@ -18,6 +18,7 @@ const EN = {
   'visit-fee': ['og-visitfee-en.jpg',  'On-site check fee | Happy Home Care', 'Enter your address to see your on-site check fee'],
   'calc':      ['og-calc-en.jpg',      'Quick price calculator | Happy Home Care', 'Pick your items and see the estimate instantly'],
   'moveout':   ['og-move-en.jpg',   'Moving out — 2 services you need | Happy Home Care', 'Air-con · curtains before you hand over the keys'],
+  'aircon-ways': ['og-acw-en.jpg', '4 ways to clean your air-con | Happy Home Care', 'Basic · chemical · steam · full overhaul compared'],   // ❄️ (2026-11-30)
   'curtain-ways': ['og-cur3-en.jpg', '3 ways to clean your curtains | Happy Home Care', 'Pick-up laundry · on-site steam · quick steam compared'],   // 🧺 (2026-11-30)
   'visit-pm':  ['og-pmvisit-en.jpg', 'Visit time — our apologies | Happy Home Care', 'No morning slot available · visit around 3:30 PM'],
 };
