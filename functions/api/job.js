@@ -21,6 +21,8 @@ function safeReq(r){
     remarks: typeof r.remarks === 'string' ? r.remarks.slice(0, 1000) : '',
     converted: r.converted_to_booking === true,
     notes: Array.isArray(r.cust_notes) ? r.cust_notes.slice(-20) : [],   // ✏️ 고객이 남긴 요청 사항 (2026-11-25)
+    // 🧾 관리자가 품목을 바꾸기 전 품목 — 품목 · 수량 변경 안내장(/items) 비교용 (2026-11-30)
+    prev_items: (r.prev_items && typeof r.prev_items.items === 'string') ? { items: r.prev_items.items.slice(0, 8000), at: String(r.prev_items.at || '') } : null,
   };
 }
 

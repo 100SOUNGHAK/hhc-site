@@ -340,12 +340,23 @@ function visitKk(k,en,dateStr,timeS){
   if(k==='today')return {t:en?'We\'re visiting today':'오늘 방문합니다',d:((en?D.tEn:D.tKo)?(en?D.tEn:D.tKo)+'\n':'')+(en?'See you shortly!':'잠시 후 뵙겠습니다.')};
   return {t:en?'Your scheduled visit':'예약 방문 안내',d:(w?w+'\n':'')+(en?'Please register our visit (Work Permit) in advance.':'작업방문등록 미리 부탁드립니다.')};
 }
+// 🧾 의뢰 품목 · 수량 변경 완료 안내 (2026-11-30) — 예약관리 · 의뢰관리 저장 직후 · 고객관리 발송 「🧾 품목 · 수량 변경 안내」 공통
+//   o.name · o.en · o.lines(바뀐 뒤 품목 줄 — 아이콘 포함, 영어 발송이면 영어) · o.link(/items 안내장 짧은 주소)
+function itm(o){
+  var en=!!o.en,nm=o.name||'',il=String(o.lines||'').trim();
+  return en
+    ?(sHi(en,nm)+'\n\n🧾 *Service items updated*\nAs you requested, we have updated your items & quantities.'+(il?'\n'+il:'')+
+      '\n\n👉 Please open the link to see what changed.\n\n'+lk('🧾 View changes',o.link)+'\n'+SIG)
+    :(sHi(en,nm)+'\n\n🧾 *의뢰 품목 · 수량 변경 완료*\n요청하신 대로 품목 · 수량을 변경했습니다.'+(il?'\n'+il:'')+
+      '\n\n👉 링크에서 바뀐 내용을 확인해 주세요.\n\n'+lk('🧾 변경 내용 보기',o.link)+'\n'+SIG);
+}
+function itmKk(en){return {t:en?'Service items updated':'의뢰 품목 · 수량 변경 완료',d:en?'As you requested, we have updated your items & quantities.':'요청하신 대로 품목 · 수량을 변경했습니다.'};}
 window.HHCMsg={
   BASE:BASE,SIG:SIG,ITEM_EN:ITEM_EN,
   toEn:toEn,trItemsEn:trItemsEn,sEnIt:sEnIt,rqIcon:rqIcon,rqItemLines2:rqItemLines2,
   bkcWhen:bkcWhen,sHi:sHi,wpLink:wpLink,myLink:myLink,
   noBold:noBold,whenOf:whenOf,lk:lk,
-  rq:rq,rqKk:rqKk,bkqKk:bkqKk,bkc:bkc,bkcKk:bkcKk,
+  rq:rq,rqKk:rqKk,bkqKk:bkqKk,bkc:bkc,bkcKk:bkcKk,itm:itm,itmKk:itmKk,
   vDT:vDT,visitMsg:visitMsg,visitTail:visitTail,visitGoUrl:visitGoUrl,visitKk:visitKk,VISIT_VI:VISIT_VI
 };
 })();

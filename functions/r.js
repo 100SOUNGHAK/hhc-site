@@ -53,6 +53,9 @@ const TYPES = [
   [/^\/pickup(\.html)?$/i, 'pickup',   // 🧺 커튼 전문수거세탁 안내장 (2026-11-30)
     '커튼 전문수거세탁 안내 | Happy Home Care', 'Curtain Pick-up Laundry | Happy Home Care',
     '맡겨 주셔서 감사합니다 · 수거 후 3~5 영업일 · 최소 청구금액 안내', 'Thank you · 3–5 business days · minimum charge'],
+  [/^\/items(\.html)?$/i, 'items',   // 🧾 의뢰 품목 · 수량 변경 안내장 (2026-11-30)
+    '의뢰 품목 · 수량 변경 안내 | Happy Home Care', 'Service Items Updated | Happy Home Care',
+    '요청하신 대로 품목 · 수량을 변경했습니다 · 바뀐 내용 확인', 'Your items & quantities have been updated as requested'],
   [/^\/points(\.html)?$/i, 'points',
     '해피포인트 · Happy Point | Happy Home Care', 'Happy Point | Happy Home Care',
     '이용할수록 쌓이는 해피포인트', 'Earn points every time you use our service'],

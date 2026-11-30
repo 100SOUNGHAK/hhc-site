@@ -1054,7 +1054,7 @@ html.sa body:has(.app-body.active){padding-left:200px}
 </head>
 <body>
 <script>if(self===top)document.documentElement.classList.add('sa');</script>
-<script src="/hhc-sendmsg.js?v=20261125b"></script><!-- hhc-sendmsg.js 를 고치면 v= 숫자도 바꿉니다 (예전 파일이 남아 있지 않게) -->
+<script src="/hhc-sendmsg.js?v=20261130a"></script><!-- hhc-sendmsg.js 를 고치면 v= 숫자도 바꿉니다 (예전 파일이 남아 있지 않게) -->
 <script src="/hhc-loc.js" defer></script>
 <script type="module" src="/hhc-locsync.js?v=20261117d"></script><!-- 📍 고객 위치 연동 · 변경 승인 (2026-11-17) -->
 <!-- ══ 좌측 고정 메뉴 (독립 실행 + 로그인 후에만 표시 — 관리자 허브 안에서는 자동 숨김) ══ -->
@@ -3411,6 +3411,7 @@ function renderList(){
         <div class="sep"></div>
         ${b.status==='confirmed'&&!isDoneBooking(b)?`<button onclick="reschedBooking('${b.__id}')"><i>🔁</i>일정 취소 · 새 일정 안내</button>`:''}
         <button onclick="bkChgOpen('${b.__id}')"><i>📨</i>변경 · 취소 안내장</button>
+        <button onclick="bkItmSend('${b.__id}')"><i>🧾</i>품목 · 수량 변경 안내</button>
         ${b.status!=='waiting'?`<button onclick="toWaitingBooking('${b.__id}')"><i>⏳</i>대기중으로 변경</button><div class="sep"></div>`:''}
         <button class="dgr" onclick="deleteBooking('${b.__id}')"><i>🗑</i>예약 삭제</button>
       </div>
@@ -3901,7 +3902,10 @@ window.saveEditList=async function(id){
     // 🗓 확정 예약의 날짜·시간을 바로 바꾸면 원래 일정을 prev_slot 에 남깁니다 → 📨 변경 안내장 「기존 일정」 자동 (2026-11-28)
     {const _p0=allBookings.find(x=>x.__id===id);
      if(!nxMulti&&_p0&&_p0.status==='confirmed'&&_p0.booking_date&&(String(bdate||'')!==String(_p0.booking_date||'')||String(btime||'')!==String(_p0.booking_time||'')))
-       updated.prev_slot={date:_p0.booking_date,time:_p0.booking_time||'',at:new Date().toISOString()};}
+       updated.prev_slot={date:_p0.booking_date,time:_p0.booking_time||'',at:new Date().toISOString()};
+     // 🧾 품목 · 수량을 바꾸면 바뀌기 전 품목을 prev_items 에 남깁니다 → 품목 변경 안내장(/items) 비교 (2026-11-30)
+     if(_p0&&String(_p0.booking_items||'').trim()&&String(bitems||'').trim()!==String(_p0.booking_items||'').trim())
+       updated.prev_items={text:String(_p0.booking_items||''),at:new Date().toISOString()};}
     await updateDoc(doc(db,'bookings',id),updated);
     if(window.HHCC_upsert)HHCC_upsert(name,phone,{addr:addr||''});
     // 이미 확정된 예약이면 일정 미러도 함께 갱신 — 그렇지 않으면 예약일 변경 시
@@ -3923,7 +3927,13 @@ window.saveEditList=async function(id){
     if(updated.prev_slot&&existing){
       Object.assign(existing,updated);
       const _ps=updated.prev_slot,_md=d=>{const x=new Date(d+'T00:00:00');return (x.getMonth()+1)+'월 '+x.getDate()+'일('+'일월화수목금토'[x.getDay()]+')';};
+      if(updated.prev_items)showToast('🧾 품목도 바뀌었습니다 — 품목 변경 안내는 ⋮ 「🧾 품목 · 수량 변경 안내」로 보낼 수 있습니다');
       showModal('일정 변경 안내',`확정 일정을 바꿨습니다.\n${_md(_ps.date)} ${String(_ps.time||'').split('|')[0]} → ${_md(bdate)} ${String(btime||'').split('|')[0]}\n\n지금 고객에게 「📨 일정 변경 안내장」을 보낼까요?\n(기존 일정은 자동으로 들어갑니다)`,true,()=>window.bkChgOpen(id));
+    }
+    // 🧾 품목 · 수량만 바꿨으면 바로 「품목 · 수량 변경 안내」를 보낼지 묻습니다 (2026-11-30)
+    else if(updated.prev_items&&existing){
+      Object.assign(existing,updated);
+      showModal('품목 · 수량 변경 안내',`품목 · 수량을 바꿨습니다.\n\n지금 고객에게 「🧾 품목 · 수량 변경 완료」 안내를 보낼까요?\n(확인을 누르면 WhatsApp 이 열립니다 · 바뀐 내용은 안내장에서 비교해 보여 줍니다)`,true,()=>window.bkItmSend(id));
     }
     // ✅ 고객과 통화 등으로 일정을 정한 경우 — 그 날짜·시간으로 바로 확정할 수 있게 묻습니다
     if(!nxMulti&&bdate&&existing&&existing.status!=='confirmed'){
@@ -5017,6 +5027,24 @@ async function bkChgMsg(b){
 // 🗑 예약 삭제 → 취소 안내장 자동 (2026-11-28) — 고객이 아직 기다리는 예약(대기 · 신청 · 방문 전 확정)이면
 //   삭제 전에 「❌ 예약 취소 안내장」 창이 먼저 열립니다. WhatsApp/복사를 누르면 안내가 나가고 예약이 자동으로 삭제됩니다.
 //   「안내 없이 삭제」도 있습니다. 방문이 끝난 예약 · 일정이 없는 예약은 예전처럼 바로 삭제 확인만.
+// 🧾 품목 · 수량 변경 완료 안내 보내기 (2026-11-30) — 안내장 /items?j=b:예약ID (바뀌기 전 품목 prev_items 와 비교)
+async function bkItmMsg(b){
+  const en=(b.customer_lang||'ko')==='en',nm=b.customer_name||(en?'Customer':'고객');
+  let cid='';try{const list=(typeof hccLoad==='function')?await hccLoad():[];const pn=hccPN(b.customer_phone),nn=hccNN(b.customer_name);let m=null;if(pn)m=list.find(c=>hccPN(c.phone)===pn)||null;if(!m&&nn)m=list.find(c=>hccNameHit(c,nn))||null;if(m&&m._docId)cid=m._docId;}catch(e){}
+  let u=BASE_URL+'items?j=b:'+encodeURIComponent(b.__id)+(cid?'&c='+encodeURIComponent(cid):'')+(en?'&lang=en':'');
+  try{u=await hhcShortUrl(u);}catch(e){}
+  return HHCMsg.itm({name:nm,en:en,lines:bkItemLinesMsg(b.booking_items,en),link:u});
+}
+window.bkItmSend=async function(id){
+  const b=allBookings.find(x=>x.__id===id);if(!b)return;
+  document.querySelectorAll('details.rmore[open]').forEach(d=>d.removeAttribute('open'));
+  const w=window.open('about:blank','_blank');
+  const m=await bkItmMsg(b);
+  try{await navigator.clipboard.writeText(m);}catch(e){}
+  const u='https://wa.me/?text='+encodeURIComponent(m);
+  if(w&&!w.closed){try{w.location.href=u;}catch(e){window.open(u,'_blank');}}else window.open(u,'_blank');
+  showToast('✓ 품목 변경 안내 — WhatsApp 을 열었습니다 (카카오톡은 복사된 문구를 붙여넣기)');
+};
 async function bkDoDelete(id,b){
   showLoading(true);
   try{
