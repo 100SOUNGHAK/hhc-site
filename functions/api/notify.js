@@ -40,7 +40,7 @@ export async function onRequestPost(context){
 }
 
 // ── 🔔 방문 안내 보낼 차례 (2026-11-25) — 캘린더 Worker cron 이 부름 · 「내일 일정 단체방」(밤 11시)은 없앰 ──
-//    am (오전 8시) : 내일 방문 · 오늘 방문     pm (오후 5시) : 방문 7일 전(4~7일 남음) · 3일 전(2~3일 남음)
+//    am (오전 8시) : 내일 방문 · 오늘 방문     pm (오후 5시) : 방문 7일 전(5~7일 남음) · 4일 전(2~4일 남음, 칸 이름은 d3 그대로)
 //    · 확정(confirmed) 예약만 · 이미 보낸 단계(visit_sent.tmr|today|d7|d3)는 빼고 셈 · 0명이면 보내지 않음
 //    · 누르면 총괄 고객관리 「🔔 방문 안내 보낼 고객」 목록이 그 탭으로 열림 (customer-admin.html?vl=)
 //    · 세는 규칙은 customer-admin.html caVisitDue() 와 같음
@@ -60,12 +60,12 @@ async function visitPush(env,slot,test){
     if(tm)parts.push('🌙 내일 방문 '+tm+'명');if(td)parts.push('☀️ 오늘 방문 '+td+'명');
     tab=tm?'tm':'td';
   }else{
-    const [d7,d3]=await Promise.all([cnt([4,5,6,7],'d7','d3'),cnt([2,3],'d3')]);
-    if(d7)parts.push('📅 7일 전 '+d7+'명');if(d3)parts.push('📅 3일 전 '+d3+'명');
+    const [d7,d3]=await Promise.all([cnt([5,6,7],'d7','d3'),cnt([2,3,4],'d3')]);
+    if(d7)parts.push('📅 7일 전 '+d7+'명');if(d3)parts.push('📅 4일 전 '+d3+'명');
     tab=d7?'d7':'d3';
   }
   if(!parts.length&&!test)return json({ok:true,skipped:'nobody',slot});
-  if(!parts.length)parts.push(slot==='am'?'내일 · 오늘 보낼 고객 0명':'7일 전 · 3일 전 보낼 고객 0명');
+  if(!parts.length)parts.push(slot==='am'?'내일 · 오늘 보낼 고객 0명':'7일 전 · 4일 전 보낼 고객 0명');
   const r=await sendAdminPush(env,'request',{title:(test?'🧪 [시험] ':'')+'🔔 방문 안내 보낼 차례',body:parts.join(' · ')+' — 눌러서 차례로 보내세요',url:'/customer-admin.html?vl='+tab,tab:'customers'});
   return json(Object.assign({slot,parts},r),r.ok?200:500);
 }

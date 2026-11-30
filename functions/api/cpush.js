@@ -167,7 +167,7 @@ const AUTO_MSG={
          en:(x)=>({title:'🗓️ Visit tomorrow',body:'Happy Home Care will visit tomorrow, '+dLabel(x.date,'en')+(x.time?', '+x.time.replace(/^Around/,'around'):'')+'. Please confirm that the work permit (visit registration) has been arranged.'})},
   due:  {ko:(x)=>({title:'🧾 결제 기한 안내',body:'인보이스 '+x.id+'의 결제 기한이 내일 '+dLabel(x.date,'ko')+'입니다. 눌러서 결제 금액과 방법을 확인해 주세요.'}),
          en:(x)=>({title:'🧾 Payment due tomorrow',body:'Invoice '+x.id+' is due tomorrow ('+dLabel(x.date,'en')+'). Tap to see the amount and how to pay.'})},
-  // 🔔 방문 안내 (2026-11-25) — 7일 전 · 3일 전(오후 5시) · 당일(오전 8시) · 내일은 위 visit(오전 8시)
+  // 🔔 방문 안내 (2026-11-25) — 7일 전 · 4일 전(오후 5시) · 당일(오전 8시) · 내일은 위 visit(오전 8시)
   vd7:  {ko:(x)=>({title:'📅 방문 예정 안내',body:dLabel(x.date,'ko')+(x.time?' '+x.time:'')+' 해피홈케어가 방문합니다. 작업방문등록(Work Permit)을 미리 부탁드립니다.'}),
          en:(x)=>({title:'📅 Upcoming visit',body:'Happy Home Care will visit on '+dLabel(x.date,'en')+(x.time?', '+x.time.replace(/^Around/,'around'):'')+'. Please arrange the work permit (visit registration) in advance.'})},
   vd3:  {ko:(x)=>({title:'📅 방문 예정 안내',body:dLabel(x.date,'ko')+(x.time?' '+x.time:'')+' 방문 예정입니다. 작업방문등록(Work Permit) 확인 부탁드립니다.'}),
@@ -180,7 +180,7 @@ const AUTO_MSG={
 // slot (2026-11-25) — Worker 가 시간마다 다른 slot 으로 부릅니다
 //   am8 : 오전 8시 — 내일 방문(visit) · 오늘 방문(vtoday)
 //   am9 : 오전 9시 — 결제 기한 하루 전(due) · 기한 지남(over)   (slot 없이 부르면 am9 — 예전 호출 호환)
-//   pm5 : 오후 5시 — 방문 7일 전(vd7: 4~7일 남음) · 3일 전(vd3: 2~3일 남음)
+//   pm5 : 오후 5시 — 방문 7일 전(vd7: 5~7일 남음) · 4일 전(vd3: 2~4일 남음)
 const SLOT_H={am8:[7,10],am9:[8,11],pm5:[16,19]};
 async function autoPush(env,dry,slot){
   const priv=env.VAPID_PRIVATE_KEY;
@@ -233,7 +233,7 @@ async function autoPush(env,dry,slot){
     jobs.push({key:'auto-bk-'+x.__id+'-'+tmr+'-'+c,c,kind:'visit',f:'bk',bk:x,vk:'tmr',d:{date:tmr,timeRaw:x.booking_time}})));
   bkT.filter(x=>x.status==='confirmed').forEach(x=>owners(x.customer_name,x.customer_phone,x).forEach(c=>
     jobs.push({key:'auto-vtd-'+x.__id+'-'+today+'-'+c,c,kind:'vtoday',f:'bk',bk:x,vk:'today',d:{date:today,timeRaw:x.booking_time}})));
-  bkFar.filter(x=>x.status==='confirmed').forEach(x=>{const k=x._dl>=4?'vd7':'vd3';owners(x.customer_name,x.customer_phone,x).forEach(c=>
+  bkFar.filter(x=>x.status==='confirmed').forEach(x=>{const k=x._dl>=5?'vd7':'vd3';owners(x.customer_name,x.customer_phone,x).forEach(c=>
     jobs.push({key:'auto-'+k+'-'+x.__id+'-'+x.booking_date+'-'+c,c,kind:k,f:'bk',bk:x,vk:k==='vd7'?'d7':'d3',d:{date:x.booking_date,timeRaw:x.booking_time}}));});
   ivT.filter(unpaid).forEach(x=>owners(x.customer&&x.customer.name,x.customer&&x.customer.phone,x).forEach(c=>
     jobs.push({key:'auto-due-'+x.__id+'-'+c,c,kind:'due',f:'py',d:{date:tmr,id:x.id||x.__id}})));

@@ -7,7 +7,7 @@ const SCOPES = 'https://www.googleapis.com/auth/calendar.readonly https://www.go
 const TOKEN_URL = 'https://oauth2.googleapis.com/token';
 const SITE = 'https://happyhomecare.com.my';
 const AM8_CRON = '0 0 * * *';         // UTC 00:00 = 말레이시아 08:00 — 🔔 방문 안내(내일 · 오늘) 관리자 알림 + 고객 자동 앱 알림 (2026-11-25)
-const PM5_CRON = '0 9 * * *';         // UTC 09:00 = 말레이시아 17:00 — 🔔 방문 안내(7일 전 · 3일 전) 관리자 알림 + 고객 자동 앱 알림
+const PM5_CRON = '0 9 * * *';         // UTC 09:00 = 말레이시아 17:00 — 🔔 방문 안내(7일 전 · 4일 전) 관리자 알림 + 고객 자동 앱 알림
 const CUST_CRON = '0 1 * * *';        // UTC 01:00 = 말레이시아 09:00 — 고객 자동 앱 알림 (wrangler.toml crons 와 같은 글자여야 함)
 
 function b64url(bytes) {
@@ -298,7 +298,7 @@ export default {
   },
 
   async scheduled(event, env, ctx) {
-    // 🔔 방문 안내 (2026-11-25) — 오전 8시: 내일 · 오늘 / 오후 5시: 7일 전 · 3일 전
+    // 🔔 방문 안내 (2026-11-25) — 오전 8시: 내일 · 오늘 / 오후 5시: 7일 전 · 4일 전
     //   ① 고객 자동 앱 알림(/api/cpush op:auto slot) ② 관리자 「보낼 차례」 알림(/api/notify type:visit)
     //   (예전 밤 11시 「내일 일정 단체방」 알림은 2026-11-25 대표님 요청으로 없앰)
     if (event.cron === AM8_CRON || event.cron === PM5_CRON) {
