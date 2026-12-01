@@ -859,14 +859,14 @@ var ST_T={
   en:{dp:'Depart',ar:'Arrived',et:'ETA',etS:'to boss',etT:'Arrival time (ETA)',calc:'Finding your location…',route:'Checking Google Maps…',
       min:'min',arr:'Arrive around',send:'Send on WhatsApp',re:'Calculate again',
       eGeo:'Location is off. Allow location for this app and try again.',eNo:'No address for this job. Ask the office to add the location.',
-      eNet:'Could not get the travel time. Check the internet and try again.',sub:'Sends to the office WhatsApp',
+      eNet:'Could not get the travel time. Check the internet and try again.',sub:'Sends to the office WhatsApp',dpT:'Depart · ETA',dpSend:'Send departure',dpNo:'Send without ETA',
       gT:'Allow location?',gP:'When you tap Depart or Arrived, your location and time are saved to this job for the office. Nothing is recorded at other times.',gY:'Allow',gN:'Not now',
       gW:'Checking location…',gGo:'Open WhatsApp',gOk:'✓ Location is on. From now on, your location is saved each time you tap Depart or Arrived.',
       wT:'Location not saved',wD:'Location is blocked for this app. Turn on Location in phone settings (Chrome / Safari → Location → Allow), then tap again.',wF:'Could not get your location. Turn on GPS and open this screen again.'},
   ko:{dp:'출발',ar:'도착',et:'도착예상',etS:'대표에게',etT:'도착 예상 시간',calc:'지금 위치 확인 중…',route:'구글맵 소요시간 확인 중…',
       min:'분',arr:'예상 도착',send:'왓츠앱으로 보내기',re:'다시 계산',
       eGeo:'위치 사용이 꺼져 있습니다. 이 앱의 위치 사용을 허용한 뒤 다시 눌러 주세요.',eNo:'이 일정에 주소가 없습니다. 관리자에게 위치 등록을 요청해 주세요.',
-      eNet:'소요시간을 받지 못했습니다. 인터넷을 확인한 뒤 다시 눌러 주세요.',sub:'회사 왓츠앱으로 보냅니다',
+      eNet:'소요시간을 받지 못했습니다. 인터넷을 확인한 뒤 다시 눌러 주세요.',sub:'회사 왓츠앱으로 보냅니다',dpT:'출발 알림 · 도착 예상',dpSend:'출발 알림 보내기',dpNo:'도착 예상 없이 보내기',
       gT:'위치 기록을 허용할까요?',gP:'「출발」·「도착」을 누를 때만 그 순간의 위치와 시각이 이 일정에 저장되어 사무실에 전달됩니다. 다른 때에는 기록하지 않습니다.',gY:'허용',gN:'나중에',
       gW:'위치 확인 중…',gGo:'왓츠앱 열기',gOk:'✓ 위치가 켜졌습니다. 이제부터 「출발」·「도착」을 누를 때마다 위치가 저장됩니다.',
       wT:'위치가 저장되지 않았습니다',wD:'이 앱의 위치 사용이 막혀 있습니다. 휴대폰 설정에서 위치를 허용(크롬/사파리 → 위치 → 허용)한 뒤 다시 눌러 주세요.',wF:'위치를 받지 못했습니다. GPS를 켜고 이 화면을 다시 열어 주세요.'}
@@ -892,7 +892,8 @@ function stHead(j){
   return (who?'👷 '+who+'\n':'')+'🏠 '+pl+(j.unit?' '+j.unit:'')+(j.time_s?'\n⏰ 예약 '+j.time_s+(j.time_e?' ~ '+j.time_e:''):'');
 }
 function stMsg(kind,j,now,x){
-  if(kind==='dep')return '🚗 *출발 · Departed*\n'+stHead(j)+'\n🕘 출발 '+stHM(now);
+  if(kind==='dep')return '🚗 *출발 · Departed*\n'+stHead(j)+'\n🕘 출발 '+stHM(now)+
+    (x?'\n⏱ *도착 예상 '+stHM(x.at+x.min*60000)+'*\n🚗 약 '+x.min+'분'+(x.km?' ('+x.km+' km)':'')+' · 구글맵 교통 반영':'');   // 2026-12-01 도착 예상 함께
   if(kind==='arr')return '📍 *도착 · Arrived*\n'+stHead(j)+'\n🕘 도착 '+stHM(now);
   return '⏱ *도착 예상 · ETA*\n'+stHead(j)+'\n🚗 약 '+x.min+'분'+(x.km?' ('+x.km+' km)':'')+' · 교통 반영\n🕘 예상 도착 '+stHM(now+x.min*60000)+
     '\n📍 지금 위치 https://maps.google.com/?q='+x.lat.toFixed(6)+','+x.lng.toFixed(6);
@@ -914,6 +915,8 @@ function stClick(e){
 function stGo(j,k,track){
   var now=Date.now();
   if(track&&geoOn())tkAdd(j,k,now);   // 왓츠앱보다 먼저 — 화면이 숨겨지기 전에 기록 요청을 보냄
+  // 🚗 출발 (2026-12-01): 바로 왓츠앱을 열지 않고 구글맵 소요시간을 계산하는 창 → 「출발 알림 보내기」로 도착 예상까지 함께 보냄
+  if(k==='dep'){stSet(j,k,now);stRedraw();depOpen(j,now);return;}
   stOpenWa(stMsg(k,j,now));   // 누른 그 순간 바로 열어야 휴대폰이 막지 않음
   stSet(j,k,now);stRedraw();
 }
@@ -1025,6 +1028,7 @@ function etaDest(j){
   return q?'&daddr='+encodeURIComponent(q.slice(0,200)):'';
 }
 function etaGeo(){return new Promise(function(res,rej){
+  var g=typeof geoFresh==='function'&&geoFresh();if(g){res({lat:g.lat,lng:g.lng});return;}   // 미리 받아 둔 위치(2분 이내)면 바로
   if(!navigator.geolocation){rej(new Error('geo'));return;}
   navigator.geolocation.getCurrentPosition(function(p){res({lat:p.coords.latitude,lng:p.coords.longitude});},function(){rej(new Error('geo'));},
     {enableHighAccuracy:true,timeout:15000,maximumAge:60000});});}
@@ -1032,11 +1036,15 @@ function etaShow(state,info){
   var t=stT(),r=document.getElementById('wk-eta-r'),go=document.getElementById('wk-eta-go'),re=document.getElementById('wk-eta-re');
   r.className='wk-eta-r'+(state==='ok'?'':state==='err'?' er':' ld');
   go.innerHTML='<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2a10 10 0 0 0-8.6 15.1L2 22l5-1.3A10 10 0 1 0 12 2Zm0 18.2c-1.5 0-3-.4-4.3-1.2l-.3-.2-3 .8.8-2.9-.2-.3A8.2 8.2 0 1 1 12 20.2Zm4.5-6.1c-.2-.1-1.5-.7-1.7-.8-.2-.1-.4-.1-.6.1l-.8 1c-.1.2-.3.2-.5.1a6.7 6.7 0 0 1-3.3-2.9c-.2-.4.2-.4.7-1.3.1-.2 0-.3 0-.4l-.8-1.8c-.2-.5-.4-.4-.6-.4h-.5a1 1 0 0 0-.7.3 3 3 0 0 0-.9 2.2 5.2 5.2 0 0 0 1.1 2.7 11.8 11.8 0 0 0 4.5 4c1.7.7 2.3.8 3.2.6.5-.1 1.5-.6 1.7-1.2.2-.6.2-1.1.2-1.2-.1-.1-.3-.2-.5-.3Z"/></svg>'+t.send;
-  go.disabled=state!=='ok';
+  if(ETA.mode==='dep'){   // 출발 알림: 계산이 안 돼도 「도착 예상 없이 보내기」 가능
+    go.lastChild.textContent=state==='ok'?t.dpSend:state==='err'?t.dpNo:t.dpSend;
+    go.disabled=state==='load';
+  }else go.disabled=state!=='ok';
   re.textContent=t.re;re.hidden=state==='load';
   if(state==='load'){r.innerHTML='<div class="m">'+esc(info)+'</div>';return;}
   if(state==='err'){r.innerHTML='<div class="s">'+esc(info)+'</div>';return;}
-  r.innerHTML='<div class="m">'+info.min+'<small>'+t.min+'</small></div><div class="s">'+(info.km?info.km+' km · ':'')+t.arr+' <b>'+stHM(info.at+info.min*60000)+'</b></div>';
+  r.innerHTML='<div class="m">'+info.min+'<small>'+t.min+'</small></div><div class="s">'+(info.km?info.km+' km · ':'')+t.arr+' <b>'+stHM(info.at+info.min*60000)+'</b></div>'+
+    (ETA.mode==='dep'?'<div class="s">🚗 '+t.dp+' '+stHM(ETA.t0)+'</div>':'');
 }
 async function etaCalc(){
   var t=stT(),j=ETA.j,my=++ETA.run;ETA.x=null;
@@ -1052,9 +1060,15 @@ async function etaCalc(){
     ETA.x={min:d.minutes,km:d.km,lat:pt.lat,lng:pt.lng,at:Date.now()};etaShow('ok',ETA.x);
   }catch(e){if(my===ETA.run)etaShow('err',t.eNet);}
 }
+function depOpen(j,t0){
+  var t=stT(),ov=document.getElementById('wk-eta');ETA.j=j;ETA.mode='dep';ETA.t0=t0;
+  document.getElementById('wk-eta-t').textContent=t.dpT;document.querySelector('#wk-eta .wk-eta-h i').textContent='🚗';
+  document.getElementById('wk-eta-p').textContent=placeOf(j)+(j.unit?' '+j.unit:'')+' · '+t.sub;
+  ov.classList.add('on');ov.setAttribute('aria-hidden','false');etaCalc();
+}
 function etaOpen(j){
-  var t=stT(),ov=document.getElementById('wk-eta');ETA.j=j;
-  document.getElementById('wk-eta-t').textContent=t.etT;
+  var t=stT(),ov=document.getElementById('wk-eta');ETA.j=j;ETA.mode='eta';
+  document.getElementById('wk-eta-t').textContent=t.etT;document.querySelector('#wk-eta .wk-eta-h i').textContent='⏱';
   document.getElementById('wk-eta-p').textContent=placeOf(j)+(j.unit?' '+j.unit:'')+' · '+t.sub;
   ov.classList.add('on');ov.setAttribute('aria-hidden','false');etaCalc();
 }
@@ -1062,6 +1076,7 @@ function etaClose(){var ov=document.getElementById('wk-eta');ov.classList.remove
 document.getElementById('wk-eta').addEventListener('click',function(e){if(e.target.id==='wk-eta'||e.target.id==='wk-eta-x')etaClose();});
 document.getElementById('wk-eta-re').addEventListener('click',etaCalc);
 document.getElementById('wk-eta-go').addEventListener('click',function(){
+  if(ETA.mode==='dep'&&ETA.j){var jd=ETA.j;stOpenWa(stMsg('dep',jd,ETA.t0,ETA.x));etaClose();stRedraw();return;}   // 🚗 출발 + 도착 예상
   if(!ETA.x||!ETA.j)return;var j=ETA.j,x=ETA.x;
   stOpenWa(stMsg('eta',j,x.at,x));
   var m=stLoad(),key=stKey(j);m[key]=Object.assign({},m[key]||{},{eta:Date.now(),etm:x.min});try{localStorage.setItem('hhc_work_st',JSON.stringify(m));}catch(e){}
