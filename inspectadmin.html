@@ -12504,7 +12504,9 @@ window.__m38site={check,importNow,
   /* m44 초안 만들기용 (2026-11-29): 직원 사진 있는 일정 목록 · 일정 지정 */
   jobs:async wide=>useJobs(await siteOf(fv(2)||myToday(),!!wide)),pick:j=>{PICK=j;check();},
   /* 2026-11-30 m46 목록 「보고서 쓸 고객」: 오늘 기준 최근 7일 · 모든 사진(걸러내지 않음) */
-  all7:async()=>siteOf(myToday(),true)};
+  all7:async()=>siteOf(myToday(),true),
+  /* 2026-12-01 일정 상세 「📋 보고서 작성」: 그 날짜 전후 사진 그대로 */
+  day:async d=>siteOf(d||myToday(),false)};
 /* ══ 2026-11-28 저장 안 한 · 삭제한 보고서의 직원 사진 → 다시 「새 사진」 (신규 작성 때처럼 가져오기)
    되돌리기: 이 블록 + 위 PEND · isNew 줄 · importNow/되돌리기의 imported_pending · newReport/loadIntoForm 의 dropPend() 를 지우면 예전 방식 */
 function allPh(){const L=[];Object.values(CACHE).forEach(c=>c.v.forEach(j=>j.ph.forEach(p=>L.push(p))));SHOWN.forEach(j=>j.ph.forEach(p=>L.push(p)));return L;}
@@ -14477,6 +14479,40 @@ body.m45f #m45-back{display:flex}
     var w=async function(){var r=await sv.apply(this,arguments);setTimeout(function(){at=0;load(true);},2500);return r;};w.__m46=true;window.saveReport=w;})(0);
   setInterval(function(){var vl=$('view-list');if(vl&&vl.style.display!=='none'){if(Date.now()-at>60000)load(true);else{build();render();}}},15000);
   (function first(n){if(window.__m38site&&window.__m38site.all7){setTimeout(function(){load(true);},1500);return;}if(n<80)setTimeout(function(){first(n+1);},300);})(0);
+  /* ── 2026-12-01 일정 상세 「📋 보고서 작성」으로 열림: ?rjob=일정ID,bk_예약ID&rdate=&rname=&rphone=&rtype= ──
+     · 점검(에어컨): 직원 새 사진 있음 → 저장 보고서가 있으면 「사진 추가」, 없으면 「⚡ 초안」 / 사진 없음 → 고객 정보만 채운 새 보고서
+     · 다른 종류(커튼 · 세탁기 · 후드 · 설치): 그 보고서 종류로 바꾸고 고객 정보만 채움(직원 기타 사진은 그 화면의 「직원 사진」 줄) */
+  (function fromUrl(){
+    var Q=new URLSearchParams(location.search),jobs=String(Q.get('rjob')||'').split(',').filter(Boolean);if(!jobs.length)return;
+    var date=Q.get('rdate')||'',name=Q.get('rname')||'',phone=Q.get('rphone')||'',typ=Q.get('rtype')||'inspect';
+    try{Q.delete('rjob');Q.delete('rdate');Q.delete('rname');Q.delete('rphone');Q.delete('rtype');history.replaceState(null,'',location.pathname+(Q.toString()?'?'+Q.toString():'')+location.hash);}catch(e){}
+    var F={inspect:['f-client','f-phone','f-date'],dispatch:['f-client','f-phone','f-date'],install:['if-client','if-phone','if-date'],washer:['w-client','w-phone','w-date'],hood:['w-client','w-phone','w-date'],fabric:['fb-client','fb-phone','fb-date']};
+    function fill(){var f=F[typ]||F.inspect;[[f[0],name],[f[1],phone],[f[2],date]].forEach(function(x){var el=$(x[0]);if(el&&x[1]){el.value=x[1];el.dispatchEvent(new Event('input',{bubbles:true}));el.dispatchEvent(new Event('change',{bubbles:true}));}});}
+    async function go(){
+      var S=window.__m38site;
+      if(!S||!S.day||typeof window.newReport!=='function'||typeof window.switchView!=='function'){setTimeout(go,400);return;}
+      try{if(!reps().length&&typeof window.loadList==='function')await window.loadList();}catch(e){}
+      window.switchView('form');
+      var rt='';try{rt=reportType;}catch(e){}
+      if(typ!=='inspect'){
+        if(rt!==typ&&typeof window.switchReportType==='function'){window.switchReportType(typ);await wait(400);}
+        window.newReport();await wait(600);fill();toastM('📋 새 보고서 — 고객 정보를 채웠습니다');return;
+      }
+      var raw=[];try{raw=await S.day(date);}catch(e){}
+      var mine=raw.filter(function(j){return jobs.indexOf(j.job)>=0;});
+      if(!mine.length&&name){var R0=reps();mine=raw.filter(function(j){return j.date===date&&sameCust({client:name,phone:phone},j);});}
+      RAW=RAW.concat(mine.filter(function(j){return !RAW.some(function(x){return x.key===j.key;});}));build();render();
+      var x=mine.map(function(j){return find(j.key);}).filter(Boolean)[0];
+      if(x){if(x.rep)addTo(x.rep._id,x);else startNew(x);return;}
+      /* 새 사진이 없음 — 이미 보고서에 넣은 사진이면 그 보고서 열기 */
+      var done=null;mine.some(function(j){var p=j.ph.find(function(p){return p.imported_to&&!p.imported_pending;});if(p){done=p.imported_to;return true;}return false;});
+      if(done&&reps().some(function(r){return r._id===done;})){window.editReport(done);toastM('📋 이 일정의 보고서를 열었습니다');return;}
+      if(rt!=='inspect'&&typeof window.switchReportType==='function'){window.switchReportType('inspect');await wait(400);}
+      window.newReport();await wait(700);fill();
+      toastM('📋 직원 사진이 아직 없습니다 — 고객 정보만 채운 새 보고서입니다');
+    }
+    setTimeout(go,1200);
+  })();
   window.__m46={load:load,list:function(){return LIST;}};
 })();
 </script>
