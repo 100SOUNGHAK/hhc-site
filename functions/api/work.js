@@ -36,6 +36,7 @@
 //      POST /api/work?k={열쇠}&op=track  (JSON {job,date,kind:'dep'|'arr',lat,lng,acc,dist})
 //      · 버튼을 누를 때만 한 번 기록(계속 따라다니지 않음). 직원이 위치 허용을 안 하면 기록 없음(왓츠앱은 그대로)
 //      · dist = 직원 휴대폰이 계산한 「방문 위치까지 거리(m)」 (방문 위치가 없으면 -1)
+//      · kind='eta' (2026-12-01): 직원이 왓츠앱으로 보낸 도착 예정 {eta(ms),min,km} → 관리자 일정표에 「도착 예정 · N분 남음」
 //      · t = 누른 시각(ms) · lag = 누른 뒤 몇 초 뒤의 위치인지 (2026-11-30: 왓츠앱에서 돌아온 뒤 보내는 경우)
 //      자료: work_track/{자동ID} {date,job,kind,lat,lng,acc,dist,by,bk,at,del} — 90일 뒤 자동 삭제
 //      관리자 &raw=1 응답에 track:{작업ID:[{kind,lat,lng,acc,dist,by,at}]} 로 내려감 (직원 화면에는 안 보냄)
@@ -224,8 +225,10 @@ async function cleanup(env){
 function trackByJob(rows){
   const m = {};
   for (const t of (rows || [])){
-    if (!t || !t.job || (t.kind !== 'dep' && t.kind !== 'arr')) continue;
-    (m[t.job] = m[t.job] || []).push({ kind: t.kind, lat: +t.lat, lng: +t.lng, acc: +t.acc || 0, dist: (t.dist === undefined || t.dist === null) ? -1 : +t.dist, lag: +t.lag || 0, by: String(t.by || ''), at: String(t.at || '') });
+    if (!t || !t.job || (t.kind !== 'dep' && t.kind !== 'arr' && t.kind !== 'eta')) continue;
+    const o = { kind: t.kind, lat: +t.lat, lng: +t.lng, acc: +t.acc || 0, dist: (t.dist === undefined || t.dist === null) ? -1 : +t.dist, lag: +t.lag || 0, by: String(t.by || ''), at: String(t.at || '') };
+    if (t.kind === 'eta'){ o.eta = String(t.eta || ''); o.min = +t.min || 0; o.km = +t.km || 0; }   // ⏱ 도착 예정 (2026-12-01)
+    (m[t.job] = m[t.job] || []).push(o);
   }
   for (const k in m) m[k].sort((a, b) => a.at.localeCompare(b.at));
   return m;
@@ -292,7 +295,7 @@ export async function onRequestPost(context){
       if (!b) return fail('bad-input');
       const job = String(b.job || '').slice(0, 80), date = String(b.date || ''), kind = String(b.kind || '');
       const lat = +b.lat, lng = +b.lng;
-      if (!job || !/^[A-Za-z0-9_-]+$/.test(job) || (kind !== 'dep' && kind !== 'arr') || !/^\d{4}-\d{2}-\d{2}$/.test(date)) return fail('bad-input');
+      if (!job || !/^[A-Za-z0-9_-]+$/.test(job) || (kind !== 'dep' && kind !== 'arr' && kind !== 'eta') || !/^\d{4}-\d{2}-\d{2}$/.test(date)) return fail('bad-input');
       if (!isFinite(lat) || !isFinite(lng) || Math.abs(lat) > 90 || Math.abs(lng) > 180) return fail('bad-loc');
       const tdy = ymd(myNow());
       if (!who.admin && date !== tdy && date !== addDays(tdy, -1) && date !== addDays(tdy, 1)) return fail('bad-date', 403);
@@ -303,6 +306,11 @@ export async function onRequestPost(context){
       const lag = isFinite(+b.lag) && +b.lag > 0 ? Math.min(86400, Math.round(+b.lag)) : 0;
       const rec = { date, job, kind, lat: +lat.toFixed(6), lng: +lng.toFixed(6), acc: Math.max(0, Math.round(+b.acc || 0)), dist, lag,
         by: who.name, bk, at: new Date(atMs).toISOString(), sent: new Date(nowMs).toISOString(), del: addDays(tdy, TRACK_DAYS) };
+      if (kind === 'eta'){   // ⏱ 직원이 보낸 도착 예정 (출발 알림·도착예상 버튼) — 2026-12-01
+        const em = +b.eta, mn = Math.round(+b.min || 0);
+        if (!isFinite(em) || em < nowMs - 6 * 3600e3 || em > nowMs + 12 * 3600e3 || mn <= 0 || mn > 600) return fail('bad-eta');
+        rec.eta = new Date(em).toISOString(); rec.min = mn; rec.km = Math.max(0, Math.round((+b.km || 0) * 10) / 10);
+      }
       await createDoc(env, 'work_track', rec);
       return json({ ok: true });
     }
