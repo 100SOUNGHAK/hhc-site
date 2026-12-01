@@ -296,6 +296,9 @@ body.gx-on{padding-bottom:calc(96px + env(safe-area-inset-bottom))}
 .vd-nav em{font-style:normal;font-size:12px;font-weight:700;color:#98A1B4;min-width:38px;text-align:center;font-variant-numeric:tabular-nums}
 .vd-nav button{width:32px;height:32px;border-radius:50%;border:none;background:#F1F4F9;color:#3A4458;font-size:19px;line-height:32px;padding:0}
 .vd-nav button:disabled{opacity:.35}
+.vd-lang{display:inline-flex;background:#E6EAF2;border-radius:16px;padding:3px;margin-right:4px}
+.vd-nav .vd-lang button{width:auto;height:26px;line-height:26px;border-radius:13px;padding:0 10px;font-size:11.5px;font-weight:800;background:none;color:#6B7487}
+.vd-nav .vd-lang button.on{background:#fff;color:var(--pnavy);box-shadow:0 1px 3px rgba(11,24,51,.14)}
 .vd-bd{flex:1;padding:14px 14px 18px;background:#F4F6FA}
 .vd-hero{background:linear-gradient(140deg,#0B1633 0%,#16234A 70%,#1b2f5e 100%);color:#fff;border-radius:16px;padding:16px;box-shadow:var(--e2);position:relative;overflow:hidden}
 .vd-hero::after{content:"";position:absolute;right:-50px;top:-60px;width:180px;height:180px;border-radius:50%;background:radial-gradient(circle,rgba(201,164,76,.22),transparent 65%);pointer-events:none}
@@ -652,11 +655,12 @@ body.gx-on{padding-bottom:calc(96px + env(safe-area-inset-bottom))}
 </div>
 <div class="toast" id="toast"></div>
 
-<div id="view-modal" class="xsh hidden" onclick="if(event.target===this)closeView()">
+<div id="view-modal" data-noi18n class="xsh hidden" onclick="if(event.target===this)closeView()">
   <div class="xsh-in vd">
     <div class="xsh-hd">
-      <span>청구서 상세</span>
+      <span id="vd-ttl">청구서 상세</span>
       <span class="vd-nav">
+        <span class="vd-lang"><button id="vd-l-ko" onclick="setVdLang('ko')">한글</button><button id="vd-l-en" onclick="setVdLang('en')">EN</button></span>
         <button id="vd-prev" onclick="stepView(-1)" aria-label="이전">‹</button>
         <em id="vd-pos"></em>
         <button id="vd-next" onclick="stepView(1)" aria-label="다음">›</button>
@@ -673,10 +677,10 @@ body.gx-on{padding-bottom:calc(96px + env(safe-area-inset-bottom))}
       <div id="vd-doc" class="hidden"><div class="vd-docbox"><div id="view-body"></div></div></div>
     </div>
     <div class="vd-ft">
-      <button class="vd-b vd-wa" onclick="sendWA(currentViewId)"><i>💬</i><span>왓츠앱</span></button>
-      <button class="vd-b" onclick="downloadPDF(currentViewId)"><i>📄</i><span>PDF</span></button>
-      <button class="vd-b" onclick="downloadImage(currentViewId)"><i>🖼</i><span>이미지</span></button>
-      <button class="vd-b" onclick="printClaim(currentViewId)"><i>🖨</i><span>인쇄</span></button>
+      <button class="vd-b vd-wa" onclick="sendWA(currentViewId,vdLang)"><i>💬</i><span>왓츠앱</span></button>
+      <button class="vd-b" onclick="downloadPDF(currentViewId,vdLang)"><i>📄</i><span>PDF</span></button>
+      <button class="vd-b" onclick="downloadImage(currentViewId,vdLang)"><i>🖼</i><span>이미지</span></button>
+      <button class="vd-b" onclick="printClaim(currentViewId,vdLang)"><i>🖨</i><span>인쇄</span></button>
       <button class="vd-b" onclick="openEditClaim(currentViewId)"><i>✏️</i><span>수정</span></button>
       <button class="vd-b vd-del" onclick="delClaimFromView()"><i>🗑</i><span>삭제</span></button>
     </div>
@@ -1663,8 +1667,10 @@ function _i18nPattern(t){
   m=t.match(/^(\d{4})년$/);if(m)return m[1];
   return null;
 }
+function _i18nSkip(n){var p=n&&(n.nodeType===3?n.parentNode:n);return !!(p&&p.closest&&p.closest('[data-noi18n]'));}
 function _i18nNode(n){
   var raw=n.nodeValue;if(!raw)return;
+  if(_i18nSkip(n))return;
   var t=raw.trim();if(!t||!/[가-힣]/.test(t))return;
   var en=I18N_MAP[t]||_i18nPattern(t);
   if(en===null||en===undefined)return;
@@ -1676,6 +1682,7 @@ function _i18nWalk(root){
   var walker=document.createTreeWalker(root,NodeFilter.SHOW_TEXT,{acceptNode:function(nd){
     var p=nd.parentNode;
     if(p&&(p.nodeName==='SCRIPT'||p.nodeName==='STYLE'))return NodeFilter.FILTER_REJECT;
+    if(_i18nSkip(nd))return NodeFilter.FILTER_REJECT;
     return NodeFilter.FILTER_ACCEPT;
   }});
   var nodes=[];while(walker.nextNode())nodes.push(walker.currentNode);
@@ -1719,10 +1726,10 @@ function applyI18n(l){
 }
 
 var _trCache={};
-function tr(text){
+function tr(text,lang){
   return new Promise(function(resolve){
     if(!text){resolve('');return;}
-    if(curLang!=='en'){resolve(text);return;}
+    if((lang||curLang)!=='en'){resolve(text);return;}
     if(_trCache[text]){resolve(_trCache[text]);return;}
     fetch('https://translate.googleapis.com/translate_a/single?client=gtx&sl=ko&tl=en&dt=t&q='+encodeURIComponent(text))
       .then(function(r){return r.json();})
@@ -1733,12 +1740,12 @@ function tr(text){
   });
 }
 
-async function buildClaimText(id){
+async function buildClaimText(id,lang){
   var d=getClaimData(id);
   if(!d)return'';
-  var isEn=curLang==='en';
+  var isEn=(lang||curLang)==='en';
   var title=d.title||(isEn?'(No title)':'(제목 없음)');
-  if(isEn)title=await tr(title);
+  if(isEn)title=await tr(title,'en');
   var lines=[];
   lines.push((isEn?'Expense Claim: ':'비용청구서: ')+title);
   if(d.periodStart&&d.periodEnd)lines.push((isEn?'Claim Period: ':'청구대상기간: ')+d.periodStart+' ~ '+d.periodEnd);
@@ -1747,7 +1754,7 @@ async function buildClaimText(id){
   for(var i=0;i<d.items.length;i++){
     var it=d.items[i];
     var cat=isEn?(CATS_EN[it.cat]||it.cat):it.cat;
-    var note=it.note?await tr(it.note):'';
+    var note=it.note?(isEn?await tr(it.note,'en'):it.note):'';
     lines.push('- '+mdFromDate(it.date)+' '+cat+' - '+fmtAmt(it.amount)+(note?' ('+note+')':''));
   }
   lines.push('');
@@ -1759,8 +1766,8 @@ async function buildClaimText(id){
   return lines.join('\n');
 }
 
-async function sendWA(id){
-  var msg=await buildClaimText(id);
+async function sendWA(id,lang){
+  var msg=await buildClaimText(id,lang);
   if(!msg)return;
   window.open('https://api.whatsapp.com/send?text='+encodeURIComponent(msg),'_blank');
 }
@@ -1769,15 +1776,15 @@ window.sendWA=sendWA;
 async function buildClaimBodyHTML(id,opts){
   var d=getClaimData(id);
   if(!d)return'';
-  var isEn=curLang==='en';
+  var isEn=((opts&&opts.lang)||curLang)==='en';
   var title=d.title||(isEn?'(No title)':'(제목 없음)');
-  if(isEn)title=await tr(title);
+  if(isEn)title=await tr(title,'en');
   var esc=function(t){return String(t==null?'':t).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');};
   var rows=[];
   for(var i=0;i<d.items.length;i++){
     var it=d.items[i];
     var cat=isEn?(CATS_EN[it.cat]||it.cat):it.cat;
-    var note=it.note?await tr(it.note):'';
+    var note=it.note?(isEn?await tr(it.note,'en'):it.note):'';
     var nph=(d.withPhotos&&it.photos&&it.photos.length)?it.photos.length:0;
     rows.push('<tr'+(i%2?'':' style="background:rgba(243,237,224,.4)"')+'>'
       +'<td style="padding:10px 6px 10px 10px;font-size:11.5px;font-weight:700;color:#8390AC;border-bottom:1px solid #EEF1F7;font-variant-numeric:tabular-nums">'+(i+1)+'</td>'
@@ -1844,7 +1851,7 @@ function buildReceiptAppendix(d,isEn,id){
 }
 
 window.viewClaim=async function(id){
-  currentViewId=id;
+  currentViewId=id;vdLang=curLang;vdStatic();
   for(var t=0;t<15&&!claims.find(function(x){return x._id===id;});t++)await new Promise(function(r){setTimeout(r,200);});
   // 이전/다음 이동 순서: 청구 이력에서 열면 화면 목록 순서, 그 외에는 청구일 최신순
   var inList=hlOrder.indexOf(id)>=0&&!$('tab-list').classList.contains('hidden');
@@ -1855,7 +1862,21 @@ window.viewClaim=async function(id){
   renderViewDetail();
 };
 // ═══ 청구서 상세 (2026-11-20) ═══
-var hlOrder=[],viewOrder=[],viewSeg='items';
+var hlOrder=[],viewOrder=[],viewSeg='items',vdLang='ko';
+// 청구서 상세 팝업 전용 한글/EN 전환 (화면 전체 언어와 따로) — 인쇄·PDF·이미지·왓츠앱도 이 언어로
+function vdStatic(){
+  var en=vdLang==='en';
+  $('vd-l-ko').classList.toggle('on',!en);$('vd-l-en').classList.toggle('on',en);
+  $('vd-ttl').textContent=en?'Claim Details':'청구서 상세';
+  $('vd-s-items').textContent=en?'Items':'항목 내역';
+  $('vd-s-doc').textContent=en?'Document':'청구서 문서';
+  var lb=en?['WhatsApp','PDF','Image','Print','Edit','Delete']:['왓츠앱','PDF','이미지','인쇄','수정','삭제'];
+  [].slice.call(document.querySelectorAll('#view-modal .vd-ft .vd-b span')).forEach(function(s,i){if(lb[i])s.textContent=lb[i];});
+}
+window.setVdLang=function(l){
+  if(vdLang===l)return;
+  vdLang=l;vdStatic();renderViewDetail();
+};
 window.closeView=function(){$('view-modal').classList.add('hidden');document.body.style.overflow='';};
 window.stepView=function(d){
   var i=viewOrder.indexOf(currentViewId)+d;
@@ -1872,7 +1893,10 @@ window.setViewSeg=function(seg,silent){
 async function renderViewDoc(){
   var body=$('view-body');if(!currentViewId)return;
   body.style.transform='';
-  body.innerHTML=await buildClaimBodyHTML(currentViewId);
+  var want=currentViewId+'|'+vdLang;body._want=want;
+  var html=await buildClaimBodyHTML(currentViewId,{lang:vdLang});
+  if(body._want!==want)return;
+  body.innerHTML=html;
   fitViewDoc();
   [].slice.call(body.querySelectorAll('img')).forEach(function(im){if(!im.complete)im.addEventListener('load',fitViewDoc);});
 }
@@ -1884,6 +1908,12 @@ function fitViewDoc(){
 }
 window.addEventListener('resize',function(){if(!$('view-modal').classList.contains('hidden'))fitViewDoc();});
 function renderViewDetail(){
+  // 팝업 언어로 그리기 (catLabel·xiRow 가 쓰는 curLang 을 잠시 바꿨다가 되돌림)
+  var _sv=curLang;curLang=vdLang;
+  try{_renderViewDetail();}finally{curLang=_sv;}
+  if(viewSeg==='doc')renderViewDoc();
+}
+function _renderViewDetail(){
   var c=claims.find(function(x){return x._id===currentViewId;});
   var isEn=curLang==='en';
   var pos=viewOrder.indexOf(currentViewId);
@@ -1923,7 +1953,6 @@ function renderViewDetail(){
     h+='<div class="vd-card"><div class="vd-ch">'+(isEn?'Deposit account':'입금 계좌')+'</div><div class="vd-bank"><b>'+escH(c.bankInfo.bankName)+' · '+escH(c.bankInfo.accountNum)+'</b><br>'+escH(c.bankInfo.accountName)+'</div></div>';
   }
   $('vd-items').innerHTML=h;
-  if(viewSeg==='doc')renderViewDoc();
 }
 window.openPvClaimItem=function(cid,ix){
   var c=claims.find(function(x){return x._id===cid;});if(!c)return;
@@ -1955,9 +1984,9 @@ async function loadImgLibs(){
   }
 }
 
-async function renderClaimCanvas(id){
+async function renderClaimCanvas(id,lang){
   await loadImgLibs();
-  var html=await buildClaimBodyHTML(id,{noReceipts:true});
+  var html=await buildClaimBodyHTML(id,{noReceipts:true,lang:lang});
   var container=document.createElement('div');
   container.style.cssText='position:fixed;left:-9999px;top:0;width:740px;background:#fff;padding:26px;z-index:-1';
   container.innerHTML=html;
@@ -1968,10 +1997,10 @@ async function renderClaimCanvas(id){
   return canvas;
 }
 
-window.downloadImage=async function(id){
+window.downloadImage=async function(id,lang){
   showToast('이미지 생성 중...');
   try{
-    var canvas=await renderClaimCanvas(id);
+    var canvas=await renderClaimCanvas(id,lang);
     var d=getClaimData(id);
     var a=document.createElement('a');
     a.href=canvas.toDataURL('image/png');
@@ -1989,10 +2018,10 @@ window.downloadImage=async function(id){
   }catch(e){console.error(e);showToast('이미지 생성 실패');}
 };
 
-window.downloadPDF=async function(id){
+window.downloadPDF=async function(id,lang){
   showToast('PDF 생성 중...');
   try{
-    var canvas=await renderClaimCanvas(id);
+    var canvas=await renderClaimCanvas(id,lang);
     var jsPDF=window.jspdf.jsPDF;
     var pdf=new jsPDF({orientation:'portrait',unit:'mm',format:'a4'});
     var imgData=canvas.toDataURL('image/jpeg',0.92);
@@ -2025,15 +2054,16 @@ window.downloadPDF=async function(id){
   }catch(e){console.error(e);showToast('PDF 생성 실패');}
 };
 
-async function printClaim(id){
-  var bodyHtml=await buildClaimBodyHTML(id);
+async function printClaim(id,lang){
+  var w=window.open('','_blank','width=820,height=1000');
+  var bodyHtml=await buildClaimBodyHTML(id,{lang:lang});
   var fitJs='<scr'+'ipt>window.onload=function(){setTimeout(function(){try{var el=document.querySelector("#pgroot .xcl");if(el){el.style.zoom="";var usable=(297-24)*96/25.4*0.96;var h=el.getBoundingClientRect().height;if(h>usable){el.style.zoom=String(usable/h);}}}catch(e){}setTimeout(function(){window.print();},80);},350);};window.onafterprint=function(){window.close();};<\/scr'+'ipt>';
   var html='<!DOCTYPE html><html><head><meta charset="UTF-8"><title>Expense Claim</title>'
     +'<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/static/pretendard.min.css">'
     +'<link href="https://fonts.googleapis.com/css2?family=Noto+Serif+KR:wght@600;700&display=swap" rel="stylesheet">'
     +'<style>*{box-sizing:border-box;margin:0;padding:0}body{background:#fff;padding:20px}#pgroot{max-width:740px;margin:0 auto}@page{size:A4 portrait;margin:12mm}@media print{body{padding:0;-webkit-print-color-adjust:exact;print-color-adjust:exact}.xcl table,.xcl tr{break-inside:avoid}}</style>'
     +'</head><body><div id="pgroot">'+bodyHtml+'</div>'+fitJs+'</body></html>';
-  var w=window.open('','_blank','width=820,height=1000');
+  if(!w){showToast('팝업 차단을 풀어 주세요');return;}
   w.document.write(html);
   w.document.close();
 }
