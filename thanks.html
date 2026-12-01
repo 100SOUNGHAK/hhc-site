@@ -12,7 +12,7 @@
        · 작업이 끝난 뒤 고객에게 보내는 안내장 — 감사 인사 · 청구 내용 · 인보이스/보고서 바로 보기 · MY PAGE
        · 주소: /thanks?i=인보이스 문서ID&c=고객 번호[&r=종류:보고서ID,…][&lang=en]   (미리보기: ?demo=1 · &paid=1 · &nr=1)
          - i= : GET /api/doc?t=invoice&id= (인보이스 화면과 같은 창구) — 새 서버 코드 없음
-         - r= : 관리자 발송 창이 「확정된」 연결 보고서만 골라 붙임. 없으면 인보이스에 연결된 보고서(insp) 전부
+         - 보고서: 열 때마다 /api/doc 의 insp(연결) + inspDay(같은 날 · 같은 고객) 중 「확정」된 것만 (2026-12-01). r= 는 예전 서버용
          - c= : 있으면 「🏠 MY PAGE」 버튼 (/my.html?c= · 영문 /my-en.html?c=)
        · 화면: 감사 인사 + 결제하실 금액 → 인보이스 · 보고서 바로 보기 → 결제 계좌(남은 금액 있을 때, 복사) → 마이페이지 설명 · 홈 화면 설치(→ my.html?f=ap)
        · 계좌: 인보이스에 고른 입금 계좌(bankInfo) → 없으면 /api/pay 첫 계좌 → 없으면 MAYBANK 기본값(pay.html 과 같음)
@@ -501,8 +501,11 @@ button{font:inherit;border:0;background:none;color:inherit;cursor:pointer}
         var _t=j.doc._t||{},_cr=parseFloat(_t.credit!=null?_t.credit:j.doc.creditUse)||0;
         if(_cr>0.005&&CTID)fetch('/api/doc?t=contract&id='+encodeURIComponent(CTID),{cache:'no-store'}).then(function(r){return r.ok?r.json():null;})
           .then(function(c){if(c&&c.ok&&c.doc){S.ct=ctBal(c.doc);render();}}).catch(function(){});
-        var api=(j.insp||[]).map(function(x){return {type:x.type||'inspect',_id:x._id,date:x.date||''};});
-        if(q.get('r')==='-')S.rp=[];   // 연결 보고서가 아직 확정 전 — 보고서 칸 없이
+        /* 📑 보고서 (2026-12-01) — 열 때마다 서버에서 새로 확인: 인보이스에 연결된 보고서 + 같은 날 작성된 이 고객의 보고서 중
+           「확정」(hidden 아님)된 것만. 발송 뒤에 확정해도 다음에 열면 보임. hidden 표시가 없는 예전 서버 응답이면 예전 방식(r=) */
+        var api=(j.insp||[]).concat(j.inspDay||[]).map(function(x){return {type:x.type||'inspect',_id:x._id,date:x.date||'',hidden:x.hidden};});
+        if(api.some(function(x){return typeof x.hidden==='boolean';})||Array.isArray(j.inspDay))S.rp=api.filter(function(x){return x.hidden!==true;});
+        else if(q.get('r')==='-')S.rp=[];
         else if(RQ.length){S.rp=RQ.map(function(r){var a=api.filter(function(x){return x._id===r._id;})[0];return a||r;});}
         else S.rp=api;
         S.rp.sort(function(a,z){return String(z.date||'').localeCompare(String(a.date||''));});

@@ -11,7 +11,7 @@
 //
 // 접근 방식은 지금과 같다: 문서ID 를 아는 사람(= 링크를 받은 고객)이 연다. 전체 목록은 어떤 경우에도 돌려주지 않는다.
 // ─────────────────────────────────────────────────────────────────────────────
-import { getDoc, queryEq, queryIn, listAll, json, fail, rateLimited } from './_lib/fs.js';
+import { getDoc, queryEq, queryIn, listAll, json, fail, rateLimited, nn, pn } from './_lib/fs.js';
 
 const TYPES = {
   invoice:    { coll: 'invoices' },
@@ -42,7 +42,23 @@ export async function loadDoc(env, t, id){
       queryEq(env, 'inspections', 'invoice_id', invId, 50).catch(() => []),
     ]);
     out.issuer = issuer || null; out.images = images || null; out.catalog = catalog || null; out.services = services || [];
-    out.insp = (insps || []).map(x => ({ _id: x.__id, type: x.type || 'inspect', client: x.client || '', date: x.date || '' }));
+    out.insp = (insps || []).map(x => ({ _id: x.__id, type: x.type || 'inspect', client: x.client || '', date: x.date || '', hidden: x.cust_hidden === true }));
+    // 📑 같은 날 작성된 이 고객의 보고서 (2026-12-01) — 작업완료 감사·청구 안내장(/thanks)용.
+    //   인보이스에 연결 안 된 보고서 중 작업일(인보이스 날짜)이 같고 전화번호 또는 이름이 같은 것. 다른 인보이스에 연결된 것은 제외.
+    //   hidden(확정 전) 표시를 함께 보내 안내장이 열 때마다 「확정」된 것만 보여 줌 → 발송 뒤에 확정해도 보임.
+    out.inspDay = [];
+    try {
+      const wd = String(d.date || '').slice(0, 10), c = d.customer || {};
+      const cp = pn(c.phone), cn = nn(c.name);
+      if (/^\d{4}-\d{2}-\d{2}$/.test(wd) && (cp || cn)) {
+        const rows = await queryEq(env, 'inspections', 'date', wd, 50).catch(() => []);
+        const linked = new Set((insps || []).map(x => x.__id));
+        out.inspDay = rows
+          .filter(x => !linked.has(x.__id) && !x.invoice_id)
+          .filter(x => (cp && pn(x.phone) === cp) || (cn && nn(x.client) === cn))
+          .map(x => ({ _id: x.__id, type: x.type || 'inspect', date: x.date || '', hidden: x.cust_hidden === true }));
+      }
+    } catch (e) {}
   }
   if (t === 'contract') {
     // 계약서 화면: 이용내역의 인보이스에 연결된 점검보고서 → 「점검보고서 보기」 버튼용 (inv_id → [{id,type,date}])

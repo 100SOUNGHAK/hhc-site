@@ -6448,11 +6448,29 @@ window.caSendModal=async function(idx,opt){   // opt = {tpl:'cmp',amt,memo} — 
     if(mid)q.set('c',mid);if(state.en)q.set('lang','en');
     return BASE+'/change?'+q.toString().replace(/%3A/g,':');
   }
+  // 📑 작업완료 감사 · 청구 안내장에 붙일 보고서 (2026-12-01 보완)
+  //   ① 이 인보이스에 연결된 보고서(invoice_id)
+  //   ② 연결된 보고서가 없으면 → 이 고객의 보고서 중 작업일(인보이스 날짜)과 같은 날 작성된 것만
+  //   마이페이지에 「✅ 확정」(공개)된 것만 pub 으로 보냄. lk 는 확정 전 포함(확정 전이면 r=- 로 보고서 칸 없이)
+  function tkReps(x){
+    if(!x)return {lk:[],pub:[]};
+    const iid=String(x.id||x.__id||''),keys=[iid,String(x.__id||'')].filter(Boolean);
+    const all=(D.inspections||[]).filter(r=>r&&r.__id);
+    let lk=all.filter(r=>r.invoice_id&&keys.indexOf(String(r.invoice_id))>=0);
+    const wd=String(x.date||'').slice(0,10);
+    if(!lk.length&&/^\d{4}-\d{2}-\d{2}$/.test(wd)){
+      const gap=r=>{const d=String(r.date||'').slice(0,10);return /^\d{4}-\d{2}-\d{2}$/.test(d)?Math.abs((Date.parse(d)-Date.parse(wd))/864e5):99;};
+      const free=all.filter(r=>!r.invoice_id||keys.indexOf(String(r.invoice_id))>=0||!(D.invoices||[]).some(v=>String(v.id)===String(r.invoice_id)||String(v.__id)===String(r.invoice_id)));   // 다른 인보이스에 연결된 보고서는 제외
+      const same=free.filter(r=>gap(r)===0);
+      lk=same;   // 같은 날 작성된 보고서만 (2026-12-01 대표님 지정)
+    }
+    lk=lk.slice().sort((a,b)=>String(b.date||'').localeCompare(String(a.date||''))).slice(0,8);
+    return {lk,pub:lk.filter(r=>r.cust_hidden!==true)};
+  }
   function tkLink(){
     const x=curCoupon();if(!x)return BASE+'/my.html?c='+encodeURIComponent(mid);
-    const iid=String(x.id||x.__id||''),keys=[iid,String(x.__id||'')].filter(Boolean);
-    const lk=(D.inspections||[]).filter(r=>r&&r.invoice_id&&keys.indexOf(String(r.invoice_id))>=0);
-    const pub=lk.filter(r=>r.cust_hidden!==true);
+    const iid=String(x.id||x.__id||'');
+    const {lk,pub}=tkReps(x);
     const q=new URLSearchParams();q.set('i',String(x.__id||iid));if(mid)q.set('c',mid);
     {const _c=tkCr(x)>0.005?tkCt(x):null;if(_c&&_c.__id)q.set('k',_c.__id);}   // 💰 남은 적립금 표시용 계약서
     if(lk.length)q.set('r',pub.length?pub.map(r=>(r.type||'inspect')+':'+r.__id).join(','):'-');
@@ -6831,7 +6849,7 @@ window.caSendModal=async function(idx,opt){   // opt = {tpl:'cmp',amt,memo} — 
   function tkKkDesc(en){
     const x=curCoupon();if(!x)return '';
     const due=invDue(x),tot=invTotal(x),paid=(x.status==='paid')||due<=0.005,cr=tkCr(x),od=tkOd(x);
-    const rp=(D.inspections||[]).some(r=>r&&r.invoice_id&&(String(r.invoice_id)===String(x.id||'')||String(r.invoice_id)===String(x.__id||''))&&r.cust_hidden!==true);
+    const rp=tkReps(x).pub.length>0;
     const my=en?'📱 Check them anytime on MY PAGE':'📱 마이페이지에서 언제든 확인하세요';
     if(cr>0.005&&tot<=0.005){const c=tkCt(x),rem=c?ctBal(c).remain:null;
       return (rem!=null?(en?'💰 Remaining credit ':'💰 남은 적립금 ')+sRM(rem)+'\n':'')+
@@ -6850,7 +6868,7 @@ window.caSendModal=async function(idx,opt){   // opt = {tpl:'cmp',amt,memo} — 
     const cr=tkCr(x),byCr=cr>0.005&&tot<=0.005,ctx=cr>0.005?tkCt(x):null,rem=ctx?ctBal(ctx).remain:null;   // 💰 적립금 차감 · 남은 적립금
     const td=String(x.date||'').slice(0,10)===_tdy,od=tkOd(x);   // 오늘 작업 · 기한 지남
     const wd=/^\d{4}-\d{2}-\d{2}$/.test(String(x.date||'').slice(0,10))?sDay(String(x.date).slice(0,10),en):'';
-    const rp=(D.inspections||[]).some(r=>r&&r.invoice_id&&(String(r.invoice_id)===String(x.id||'')||String(r.invoice_id)===String(x.__id||''))&&r.cust_hidden!==true);
+    const rp=tkReps(x).pub.length>0;
     // 💬 2026-11-25 카드형 — 왓츠앱은 링크 위에 그림 · 제목 · 설명(카카오톡 카드와 같은 문구)을 붙여 보여 줍니다.
     //    본문은 인사 + 링크 한 줄만 (같은 문구가 두 번 보이지 않게). 그림을 누르면 안내장이 열립니다.
     const lb=en?('📑 Invoice'+(paid?'':' · Bank details')+(rp?' · Report':'')+(cr>0.005?' · Usage':''))
