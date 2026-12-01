@@ -526,6 +526,8 @@ body{background:#EBEFF6}
 .sx-rpb{display:flex;align-items:center;justify-content:center;gap:7px;width:100%;margin-top:8px;font:inherit;font-size:14px;font-weight:800;color:#0E2350;background:#fff;padding:12px 0;border-radius:14px;border:0;box-shadow:inset 0 0 0 1.5px #0E2350;cursor:pointer;transition:transform .12s}
 .sx-rpb small{font-size:11.5px;font-weight:600;color:#5A6478}
 .sx-rpb:active{transform:translateY(2px)}
+.sx-rpb.ok{color:#0A6B4A;box-shadow:inset 0 0 0 1.5px #0E9B63}
+.sx-rpb.ok small{color:#0A6B4A}
 .sx-ivb.ok{background:#fff;color:#0A6B4A;box-shadow:inset 0 0 0 1.5px #0E9B63}
 .sx-ivb small{font-size:11.5px;font-weight:700;opacity:.8}
 .sx-dh .ss .iv{color:#8A5A00;font-weight:800}
@@ -1159,6 +1161,7 @@ let RAW_SCH=[];            // 모든 일정 원본 (숨김 처리된 미러 포�
 let BK_ALL={};             // 예약 전체 : id → {date,name,status}
 let MEMO_IDS=new Set();    // 메모(수리요청) 문서 id
 let SX_INV=null;           // 🧾 날짜 → 인보이스 [{doc,id,name,phone,hid,total}] (2026-11-29)
+let SX_REP=null;           // 📋 날짜 → 보고서 [{doc,type,name,phone,hid}] (2026-12-01)
 let bkReady=false,mmReady=false;
 let orphanIds=[];
 let translCache={};// 번역 캐시
@@ -1441,6 +1444,14 @@ async function initApp(){
           (m[ds]=m[ds]||[]).push({doc:d.id,id:x.id||'',name:String((x.customer&&x.customer.name)||'').trim(),phone:String((x.customer&&x.customer.phone)||''),hid:x.cust_hidden===true,total:x.total||0});});
         SX_INV=m;refresh();
       },()=>{SX_INV={};});}catch(e){SX_INV={};}
+
+    // 📋 보고서 상태 (2026-12-01) — 최근 45일 · 일정 상세 「📋 보고서 보기 · 확정」 표시용
+    try{const d1=new Date(myNow().getTime()-45*864e5),f1=myDateStr(d1);
+      onSnapshot(query(collection(db,'inspections'),where('date','>=',f1)),snap=>{
+        const m={};snap.docs.forEach(d=>{const x=d.data()||{};const ds=String(x.date||'').slice(0,10);if(!ds)return;
+          (m[ds]=m[ds]||[]).push({doc:d.id,type:String(x.type||'inspect'),name:String(x.client||'').trim(),phone:String(x.phone||''),hid:x.cust_hidden===true});});
+        SX_REP=m;const dt=document.getElementById('sx-det');if(dt&&dt.classList.contains('on')&&typeof sxRepRefresh==='function')sxRepRefresh();
+      },()=>{SX_REP={};});}catch(e){SX_REP={};}
 
     // 메모장(수리요청) — 자동 등록된 「🛠 수리」 일정의 원본 확인용
     onSnapshot(collection(db,'memos'),snap=>{
@@ -2077,11 +2088,25 @@ function sxInvBtn(s,ds){
 function sxRepKind(s){const t=String((s.title||'')+' '+(s.memo||'')+' '+(s.booking_items||''));
   if(/에어컨|aircon|\bAC\b/i.test(t))return 'inspect';if(/커튼|쇼파|소파|매트리스|curtain|sofa|mattress/i.test(t))return 'fabric';
   if(/세탁기|건조기|washer|dryer/i.test(t))return 'washer';if(/후드|hood/i.test(t))return 'hood';if(/설치|install/i.test(t))return 'install';return 'inspect';}
+function sxRepOf(s,ds){
+  if(!SX_REP||!sxInvCan(s))return null;
+  const L=SX_REP[ds]||[];if(!L.length)return null;
+  const k=sxRepKind(s),ok=t=>k==='inspect'?(t==='inspect'||t==='dispatch'):t===k;
+  const ph=sxPh(s.customer_phone),nm=sxNorm(schName(s)||s.customer_name||'');
+  const hit=L.filter(x=>ok(x.type)&&((ph&&sxPh(x.phone)===ph)||(nm&&sxNorm(x.name)===nm)));
+  if(!hit.length)return null;
+  return hit.find(x=>!x.hid)||hit[0];
+}
 function sxRepBtn(s,ds){
   if(!sxInvCan(s))return '';
   const k=sxRepKind(s),L={inspect:['점검보고서','inspection report'],fabric:['작업 보고서','work report'],washer:['세탁기 보고서','washer report'],hood:['주방후드 보고서','hood report'],install:['설치보고서','installation report']}[k];
-  return '<button class="sx-rpb" onclick="sxRepGo(\''+s._id+'\',\''+ds+'\')">📋 '+sxT(L[0]+' 작성','Write '+L[1])+' <small>'+sxT('직원 사진으로 초안','draft from staff photos')+'</small></button>';
+  const v=sxRepOf(s,ds);
+  if(v)return '<button class="sx-rpb ok" data-rp="'+s._id+'" onclick="sxRepGo(\''+s._id+'\',\''+ds+'\')">📋 '+sxT(L[0]+' 보기','Open '+L[1])+' <small>'+(v.hid?sxT('확정 전','draft'):sxT('✓ 확정','✓ issued'))+'</small></button>';
+  return '<button class="sx-rpb" data-rp="'+s._id+'" onclick="sxRepGo(\''+s._id+'\',\''+ds+'\')">📋 '+sxT(L[0]+' 작성','Write '+L[1])+' <small>'+sxT('직원 사진으로 초안','draft from staff photos')+'</small></button>';
 }
+/* 상세 창이 열려 있을 때 보고서 상태가 바뀌면 버튼만 다시 그림 */
+function sxRepRefresh(){const b=document.querySelector('#sx-det .sx-rpb[data-rp]');if(!b)return;const s=sxFind(b.getAttribute('data-rp'));if(!s)return;
+  const m=(b.getAttribute('onclick')||'').match(/'([^']+)'\)$/);const ds=m?m[1]:'';if(!ds)return;const t=document.createElement('div');t.innerHTML=sxRepBtn(s,ds);if(t.firstChild)b.replaceWith(t.firstChild);}
 window.sxRepGo=function(id,ds){
   const s=sxFind(id);if(!s)return;
   const jobs=[s._id];[s.real_booking_id,s.booking_id].forEach(b=>{if(b&&jobs.indexOf('bk_'+b)<0)jobs.push('bk_'+b);});
