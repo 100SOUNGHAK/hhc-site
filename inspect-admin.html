@@ -14334,6 +14334,8 @@ body.m45f #m45-back{display:flex}
   var RAW=[],LIST=[],noPrev={},showHid=false,loading=false,at=0,busyKey='';
   function isAC(j){return j.ph.some(function(p){return p.cat==='temp'||p.cat==='before'||p.cat==='after';});}
   function newPh(j){return j.ph.filter(function(p){return !(p.imported_at&&!p.imported_pending);});}
+  /* 2026-12-01 한 번도 어느 보고서에도 넣지 않은 사진만 — 저장 보고서가 이미 있을 때의 「새 사진」 (다른 날 저장해 「작성 중」 표시가 남은 사진은 이미 들어간 것으로 봄) */
+  function freshPh(j){return j.ph.filter(function(p){return !p.imported_at;});}
   function sameCust(r,j){var p=PH(j.cphone),n=NN(j.cname);
     if(p&&PH(r.phone)===p)return true;
     var c=NN(r.client);if(!c||c.length<3)return false;
@@ -14349,9 +14351,10 @@ body.m45f #m45-back{display:flex}
       if(!rep)rep=R.filter(function(r){return sameCust(r,j)&&String(r.date||'')>=j.date;}).sort(function(a,b){return String(a.date).localeCompare(String(b.date));})[0]||null;
       var prev=rep?null:R.filter(function(r){return sameCust(r,j)&&String(r.date||'')<j.date&&((r.equipments||[]).length||(r.results||[]).length);})
         .sort(function(a,b){return String(b.date||'').localeCompare(String(a.date||''));})[0]||null;
+      if(rep){nw=freshPh(j);if(!nw.length)return null;}   /* 저장 보고서가 있으면 정말 새로 올린 사진만 · 없으면 목록에서 뺌 */
       var c={temp:0,before:0,after:0,etc:0};nw.forEach(function(p){if(c[p.cat]!=null)c[p.cat]++;});
       var by=[];j.ph.forEach(function(p){if(p.by&&by.indexOf(p.by)<0)by.push(p.by);});
-      return {j:j,key:j.key,nw:nw,c:c,by:by,rep:rep,prev:prev,pend:nw.some(function(p){return p.imported_pending;})};
+      return {j:j,key:j.key,nw:nw,c:c,by:by,rep:rep,prev:prev,pend:!rep&&nw.some(function(p){return p.imported_pending;})};
     }).filter(Boolean).sort(function(a,b){return b.j.date.localeCompare(a.j.date);});
   }
   function vis(){var H=hid();return LIST.filter(function(x){return showHid?H[x.key]:!H[x.key];});}
@@ -14501,10 +14504,20 @@ body.m45f #m45-back{display:flex}
         .sort(function(a,b){return String(b.updatedAt||b.createdAt||'').localeCompare(String(a.updatedAt||a.createdAt||''));})[0]||null;
       if(saved){
         var raw0=[];if(typ==='inspect'){try{raw0=await S.day(date);}catch(e){}}
-        var mj=raw0.filter(function(j){return jobs.indexOf(j.job)>=0;}),nw0=[];mj.forEach(function(j){newPh(j).forEach(function(p){nw0.push(p);});});
-        if(nw0.length){var j0=mj.find(function(j){return newPh(j).length;});var c0={temp:0,before:0,after:0,etc:0};newPh(j0).forEach(function(p){if(c0[p.cat]!=null)c0[p.cat]++;});
-          addTo(saved._id,{j:j0,key:j0.key,nw:newPh(j0),c:c0,by:[],rep:saved,prev:null});return;}
-        window.editReport(saved._id);toastM('📋 이미 저장된 보고서를 열었습니다 ('+(saved.date||'')+')');return;
+        var mj=raw0.filter(function(j){return jobs.indexOf(j.job)>=0;});
+        var j0=mj.find(function(j){return freshPh(j).length;}),nf=j0?freshPh(j0):[];
+        window.editReport(saved._id);
+        for(var i0=0;i0<40;i0++){await wait(250);var e0=null;try{e0=currentEditId;}catch(_){}if(e0===saved._id)break;}
+        await wait(500);
+        if(window.__m45&&window.__m45.set)window.__m45.set('review');
+        toastM('📋 이미 저장된 보고서를 열었습니다 ('+(saved.date||'')+')');
+        /* 저장 뒤 직원이 새로 올린 사진(어느 보고서에도 안 넣은 것)이 있을 때만 — 묻고 넣음 */
+        if(nf.length&&window.inspAsk){
+          var cc={temp:0,before:0,after:0,etc:0};nf.forEach(function(p){if(cc[p.cat]!=null)cc[p.cat]++;});
+          var ok0=await window.inspAsk('새 직원 사진 '+nf.length+'장이 있어요',['이 보고서를 저장한 뒤 직원이 올린 사진입니다: '+phTxt(cc),'「넣기」를 누르면 이 사진만 보고서에 추가합니다(지금 사진은 그대로).','필요 없으면 「나중에」 — 「직원 사진」 줄에서 언제든 넣을 수 있습니다.'],'넣기','나중에');
+          if(ok0){var S2=window.__m38site;try{if(S2.pick)S2.pick(j0);await S2.importNow([Object.assign({},j0,{ph:nf})]);}catch(_){}}
+        }
+        return;
       }
       if(typ!=='inspect'){
         if(rt!==typ&&typeof window.switchReportType==='function'){window.switchReportType(typ);await wait(400);}
