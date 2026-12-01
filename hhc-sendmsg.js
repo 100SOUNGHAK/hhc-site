@@ -297,6 +297,16 @@ function visitMsg(k,name,lang,dateStr,timeS,x){
     if(en)return 'Hello, '+name+' 😊\n\n⏰ *Early visit request*\nWould it be okay if we visit a little earlier than your scheduled time?\n⏱ We can arrive in about '+M+' min.\n\n🙏 Please let us know.';
     return '안녕하세요, '+name+' 고객님 😊\n\n⏰ *이른 방문 문의*\n혹시 예약된 방문 시간보다 조금 일찍 방문드려도 괜찮으실까요?\n⏱ 현재 약 '+M+'분 후 도착 가능합니다.\n\n🙏 편하실 때 답장 부탁드립니다.';
   }
+  // ⏰ 이른 방문 (지정) (2026-12-01) — 원래 예약 시간보다 이른 「지정 시간」에 가도 되는지 묻는 문구 · x.at = 'HH:MM'
+  //    어려우면 원래 시간에 맞춰 간다는 말을 함께 넣어 고객이 부담 없이 답하게 합니다
+  if(k==='earlyAt'){
+    var D0=vDT(dateStr,timeS),D1=vDT(dateStr,x.at||'');
+    var td=new Date(Date.now()+8*36e5).toISOString().slice(0,10),isT=String(dateStr||'')===td;
+    var o=en?D0.tEn:D0.tKo,nw=(en?D1.tEn:D1.tKo)||(en?'around 00:00':'00시 00분 전후');
+    var dy=isT?(en?'today':'오늘'):(en?D0.dEn:D0.dKo);
+    if(en)return 'Hello, '+name+' 😊\n\n⏰ *Early visit request*\nYour visit is booked for '+[dy,o].filter(Boolean).join(' ')+'.\nWould it be okay if we come a little earlier,\n*'+nw+'*?\n\n👉 Just reply to let us know.\n      If it doesn\'t suit you, we\'ll come at your original time. 🙏';
+    return '안녕하세요, '+name+' 고객님 😊\n\n⏰ *이른 방문 문의*\n'+[dy,o].filter(Boolean).join(' ')+' 예약보다 조금 이른\n*'+nw+'*에 방문드려도 괜찮으실까요?\n\n👉 가능하시면 답장 한 번만 부탁드립니다.\n      어려우시면 원래 예약 시간에 맞춰 방문드리겠습니다. 🙏';
+  }
   if(k==='arrive'){
     if(en)return 'Hello, '+name+' 😊\n\n🏢 *We\'ve arrived at the guardhouse*\n📝 We\'ll come up right after the entry check-in.\n\n🙏 Thank you for waiting a moment.';
     return '안녕하세요, '+name+' 고객님 😊\n\n🏢 *가드하우스에 도착했습니다*\n📝 출입 수속 후 곧 방문드리겠습니다.\n\n🙏 잠시만 기다려 주세요.';
@@ -325,7 +335,7 @@ function visitTail(url,en,lb){
 }
 // 진행 안내장 주소 — 예약 ID 가 열쇠 · vi= 는 링크 미리보기 그림 (functions/api/_lib/vimg.js)
 //   k → vi : pre=pd(+vd) · tomorrow=tm · today=td · move/early=mv(+mn) · delayT=dt(+mn) · delayW=dw(+mn) · arrive=ar
-var VISIT_VI={pre:'pd',tomorrow:'tm',today:'td',move:'mv',early:'mv',delayT:'dt',delayW:'dw',arrive:'ar'};
+var VISIT_VI={pre:'pd',tomorrow:'tm',today:'td',move:'mv',early:'mv',earlyAt:'ea',delayT:'dt',delayW:'dw',arrive:'ar'};
 function visitGoUrl(bkId,cid,en,k,dateStr,mins){
   var vi=VISIT_VI[k]||'1',u=BASE+'/go?j=b:'+encodeURIComponent(bkId)+(cid?'&c='+encodeURIComponent(cid):'')+(en?'&lang=en':'')+'&vi='+vi;
   var md=(/^\d{4}-(\d{2})-(\d{2})/.exec(String(dateStr||''))||[]).slice(1).join('');

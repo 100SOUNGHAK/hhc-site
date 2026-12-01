@@ -47,6 +47,9 @@ export async function visitImg(env, t){
       if (n >= 1 && n <= 180){ const [s, tk, te, dk, de] = MIN[vi];
         return { img: s + '/' + n, ...SET, tk: tk + ' | Happy Home Care', te: te + ' | Happy Home Care', dk: n + dk, de: de + n + ' min' }; }
     }
+    // ⏰ 이른 방문 (지정) (2026-12-01) — 「일찍 방문드려도 가능하실까요?」 그림
+    if (vi === 'ea') return { img: 'early', w: '1200', h: '630', tk: '이른 방문 문의 · Early Visit | Happy Home Care', te: 'Early Visit Request | Happy Home Care',
+      dk: '일찍 방문드려도 가능하실까요? · 답장 부탁드립니다', de: 'May we visit a little earlier? · please reply' };
     if (vi === 'nw') return { img: 'now', w: '1200', h: '630', tk: '지금 방문 가능 · Now | Happy Home Care', te: 'Visiting Now | Happy Home Care',
       dk: '지금 바로 방문 가능합니다', de: 'We can visit you right now' };
     if (vi === 'ir') return { img: 'received-repair', w: '1200', h: '630', tk: '점검(수리) 접수 · Repair Request | Happy Home Care', te: 'Repair Request Received | Happy Home Care',
@@ -56,6 +59,9 @@ export async function visitImg(env, t){
   // 📍 진행 안내장(/go) — 예약 확정 · 날짜 고르기는 날짜 그림, 의뢰 접수는 접수 그림 (2026-11-25)
   if (/^\/go(\.html)?$/i.test(p)){
     if (vi === 'bc' || vi === 'bq'){ const md = mdOf(q.get('vd')); if (md) return dateImg(vi === 'bc' ? 'dc' : 'db', md); }
+    // ⏰ 이른 방문 (지정) (2026-12-01) — 「일찍 방문드려도 가능하실까요?」 그림
+    if (vi === 'ea') return { img: 'early', w: '1200', h: '630', tk: '이른 방문 문의 · Early Visit | Happy Home Care', te: 'Early Visit Request | Happy Home Care',
+      dk: '일찍 방문드려도 가능하실까요? · 답장 부탁드립니다', de: 'May we visit a little earlier? · please reply' };
     if (vi === 'rq') return { img: 'received', w: '1200', h: '630', tk: '의뢰 접수 완료 · Request Received | Happy Home Care', te: 'Request Received | Happy Home Care',
       dk: '의뢰가 접수되었습니다 · 담당 직원이 확인 후 가능 일정을 안내드리겠습니다', de: 'We received your request · we will send available dates shortly' };
     // 🔔 방문 안내 8종 (2026-11-25) — 마이페이지(f=bk&vi=)와 같은 그림
