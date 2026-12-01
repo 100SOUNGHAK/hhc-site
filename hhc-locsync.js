@@ -13,6 +13,7 @@
    · 저장 필드: customers.loc {lat,lng,name,addr,pid,at,src:'customer'|'admin',via:'request'|'customer'|'booking'|'work'}
                requests.loc_sync 'pending'|'approved'|'rejected'|'same'|'replaced', loc_sync_at
    · 새 컬렉션 없음 (백업 GROUPS 변경 불필요)
+   · (2026-12-01) 예약전환 전 의뢰신청서(requests.loc)도 함께 바뀌는 곳에 넣음 + 선택 창을 「🌐 전체 변경 / 📄 이 화면만」 두 가지로 통일
 
    사용:  <script type="module" src="/hhc-locsync.js"></script>
           HHCLS.setDb(db)                       — 화면이 Firestore 를 만든 뒤 한 번
@@ -73,13 +74,15 @@ function isMine(o, phone, names, cust){
 async function collectTargets({ phone, names, cust, oldLoc, newLoc, skip }){
   skip = skip || {};
   const T = today(), out = [], ids = {};
-  const [bs, ss, ws] = await Promise.all([
+  const RQ_FROM = new Date(Date.now() - 120 * 864e5).toISOString();   // 최근 4개월 접수분
+  const [bs, ss, ws, rs] = await Promise.all([
     getDocs(query(collection(db(), 'bookings'), where('booking_date', '>=', T))).catch(() => null),
     getDocs(query(collection(db(), 'schedules'), where('date', '>=', T))).catch(() => null),
-    getDocs(query(collection(db(), 'work_edits'), where('date', '>=', T))).catch(() => null)
+    getDocs(query(collection(db(), 'work_edits'), where('date', '>=', T))).catch(() => null),
+    getDocs(query(collection(db(), 'requests'), where('submitted_at', '>=', RQ_FROM))).catch(() => null)
   ]);
   const consider = (kind, id, date, label, cur) => {
-    const sp = kind === 'booking' ? skip.booking === id : kind === 'schedule' ? skip.schedule === id : skip.work === id;
+    const sp = kind === 'booking' ? skip.booking === id : kind === 'schedule' ? skip.schedule === id : kind === 'request' ? skip.request === id : skip.work === id;
     if (sp || same(cur, newLoc)) return;
     // 따로 정한 위치 = 관리자가 그 예약·일정에만 다른 위치를 정해 둔 경우 → 기본 해제
     const own = ok(cur) && !same(cur, oldLoc) && !(cur.from === 'customer' || cur.from === 'request');
@@ -109,6 +112,15 @@ async function collectTargets({ phone, names, cust, oldLoc, newLoc, skip }){
       out.push({ kind: 'work', id: key, date: d.id, label: '직원 일정표 ' + md(d.id) + ' 일정', cur: locs[jid], def: !own, own });
     });
   });
+  // 📝 (2026-12-01) 예약전환 전 의뢰신청서 — 여기 위치가 남아 있으면 나중에 예약전환할 때 옛 위치가 다시 들어갑니다
+  if (rs) rs.docs.forEach(d => {
+    const r = d.data() || {};
+    if (r.converted_to_booking || !(r.status === 'pending' || r.status === 'completed')) return;
+    if (!ok(r.loc) || skip.request === d.id || same(r.loc, newLoc)) return;
+    if (!isMine({ customer_phone: r.phone, customer_name: reqCustName(r) }, phone, names, cust) &&
+        !reqNames(r).some(n => (names || []).concat(cust ? [cust.name].concat(cust.aliases || []) : []).map(nn).includes(nn(n)))) return;
+    out.push({ kind: 'request', id: d.id, date: String(r.submitted_at || '').slice(0, 10), label: '의뢰신청서 ' + md(String(r.submitted_at || '').slice(0, 10)) + ' 접수 (예약전환 전)', cur: r.loc, def: true, own: false, pend: r.loc_sync === 'pending' });
+  });
   out.sort((a, b) => String(a.date).localeCompare(String(b.date)));
   return out;
 }
@@ -130,6 +142,11 @@ async function apply({ cust, phone, name, newLoc, src, via, targets, custOn }){
       const [day, jid] = t.id.split('|');
       await setDoc(doc(db(), 'work_edits', day), { locs: { [jid]: L }, updated_at: now }, { merge: true });
     }
+    else if (t.kind === 'request'){
+      const u = { loc: { ...L, at: now, by: src === 'customer' ? 'customer' : 'admin' } };
+      if (t.pend){ u.loc_sync = 'replaced'; u.loc_sync_at = now; }   // 승인 대기 중이던 의뢰 → 이번 변경으로 정리
+      await updateDoc(doc(db(), 'requests', t.id), u);
+    }
   }
 }
 
@@ -148,7 +165,7 @@ function css(){
 .hls-box a{color:inherit;font-size:11px;display:inline-block;margin-top:3px}
 .hls-old{background:#F8FAFC;color:#64748B}.hls-old small{color:#94A3B8}
 .hls-new{background:#F0FDFA;border:1px solid #99F6E4}.hls-new small{color:#0F766E}
-.hls-bd{font-size:10px;background:#D4A017;color:#fff;border-radius:999px;padding:1px 7px;margin-left:4px}
+.hls-bd{white-space:nowrap;display:inline-block;font-size:10px;background:#D4A017;color:#fff;border-radius:999px;padding:1px 7px;margin-left:4px}
 .hls-warn{background:#FFFBEB;color:#92400E;font-size:12px;border-radius:9px;padding:7px 10px;margin-top:8px;line-height:1.45}
 .hls-aff{font-size:12.5px;color:#334155;margin-top:10px}.hls-aff b{display:block;font-size:12px;color:#64748B;margin-bottom:4px}
 .hls-aff label{display:flex;gap:7px;align-items:flex-start;padding:5px 0;cursor:pointer;line-height:1.4}
@@ -156,6 +173,14 @@ function css(){
 .hls-aff .own{color:#94A3B8;font-size:11px}
 .hls-aff .none{color:#94A3B8;font-size:12px}
 .hls-btns{display:flex;gap:6px;margin-top:12px}
+.hls-pick{display:flex;flex-direction:column;gap:8px;margin-top:14px}
+.hls-pick button{display:flex;align-items:center;gap:10px;text-align:left;border-radius:14px;padding:12px 14px;cursor:pointer;font-family:inherit;border:1.5px solid #E2E8F0;background:#fff;color:#0F1F3D}
+.hls-pick button .ic{font-size:22px;flex:none}.hls-pick button b{display:block;font-size:14.5px}.hls-pick button small{display:block;font-size:11.5px;color:#64748B;margin-top:2px;line-height:1.4}
+.hls-pick .all{background:linear-gradient(135deg,#0F766E,#115E59);border-color:#0F766E;color:#fff;box-shadow:0 6px 16px rgba(15,118,110,.28)}
+.hls-pick .all small{color:#CCFBF1}
+.hls-pick .one{background:#F8FAFC}
+.hls-cx{display:block;margin:8px auto 0;border:0;background:none;color:#94A3B8;font-size:12px;cursor:pointer;font-family:inherit;text-decoration:underline}
+.hls-aff .hd{display:flex;align-items:center;justify-content:space-between}.hls-aff .hd a{font-size:11.5px;color:#0F766E;cursor:pointer;font-weight:700}
 .hls-btns button{border:0;border-radius:10px;padding:10px 12px;font-weight:800;font-size:13px;cursor:pointer;font-family:inherit}
 .hls-ok{background:#0F766E;color:#fff;flex:1}.hls-no{background:#F1F5F9;color:#475569}
 .hls-ban{background:#fff;border:1px solid #FCD34D;border-left:5px solid #D4A017;border-radius:14px;padding:12px 14px;margin:0 0 12px;box-shadow:0 4px 14px rgba(15,31,61,.08);color:#0F1F3D;font-family:inherit}
@@ -170,21 +195,27 @@ function css(){
 `;
   document.head.appendChild(s);
 }
-function modal({ title, intro, oldLoc, oldLb, newLoc, newLb, newBd, warn, targets, custLine, okLb, noLb }){
+function modal({ title, intro, oldLoc, oldLb, newLoc, newLb, newBd, warn, targets, custLine, okLb, noLb, okSub, noSub, cancel }){
   css();
   return new Promise(res => {
     const ov = document.createElement('div'); ov.className = 'hls-ov';
     const tl = (targets || []).map((t, i) => `<label><input type="checkbox" data-i="${i}"${t.def ? ' checked' : ''}><span>${esc(t.label)}${t.own ? ' <span class="own">(따로 정한 위치' + (t.cur ? ': ' + esc(t.cur.name || '') : '') + ' — 기본 해제)</span>' : ''}</span></label>`).join('');
+    const n = (custLine ? 1 : 0) + (targets || []).length;
     ov.innerHTML = `<div class="hls-m" role="dialog"><div class="t">📍 ${esc(title)}</div>${intro ? '<p>' + intro + '</p>' : ''}
       <div class="hls-row"><div class="hls-box hls-old"><small>${esc(oldLb)}</small>${ok(oldLoc) ? esc(oldLoc.name || oldLoc.addr || '지도에서 고른 위치') + '<br><a href="' + mapUrl(oldLoc) + '" target="_blank" rel="noopener">지도 보기</a>' : '(없음)'}</div>
       <div class="hls-box hls-new"><small>${esc(newLb)}${newBd ? '<span class="hls-bd">' + esc(newBd) + '</span>' : ''}</small>${esc(newLoc.name || newLoc.addr || '지도에서 고른 위치')}<br><a href="${mapUrl(newLoc)}" target="_blank" rel="noopener">지도 보기</a></div></div>
       ${warn ? '<div class="hls-warn">' + warn + '</div>' : ''}
-      <div class="hls-aff"><b>승인하면 함께 바뀌는 곳</b>${custLine ? '<label><input type="checkbox" checked disabled><span>' + esc(custLine) + '</span></label>' : ''}${tl || (custLine ? '' : '<span class="none">함께 바꿀 예정 일정이 없습니다</span>')}</div>
-      <div class="hls-btns"><button type="button" class="hls-no">${esc(noLb)}</button><button type="button" class="hls-ok">${esc(okLb)}</button></div></div>`;
+      <div class="hls-aff"><div class="hd"><b>🌐 전체 변경 때 함께 바뀌는 곳 (${n}곳)</b>${tl ? '<a data-all>모두 선택</a>' : ''}</div>${custLine ? '<label><input type="checkbox" checked disabled><span>' + esc(custLine) + '</span></label>' : ''}${tl || (custLine ? '' : '<span class="none">함께 바꿀 예정 일정이 없습니다</span>')}</div>
+      <div class="hls-pick"><button type="button" class="all"><span class="ic">🌐</span><span><b>${esc(okLb || '전체 변경')}</b><small>${esc(okSub || '위에 체크한 곳의 위치를 모두 바꿉니다')}</small></span></button>
+      <button type="button" class="one"><span class="ic">📄</span><span><b>${esc(noLb || '이 화면만 저장')}</b><small>${esc(noSub || '다른 곳의 위치는 그대로 둡니다')}</small></span></button></div>
+      ${cancel ? '<button type="button" class="hls-cx">취소</button>' : ''}</div>`;
     document.body.appendChild(ov);
     const done = v => { ov.remove(); res(v); };
-    ov.querySelector('.hls-no').onclick = () => done(null);
-    ov.querySelector('.hls-ok').onclick = () => {
+    const all = ov.querySelector('[data-all]');
+    if (all) all.onclick = () => ov.querySelectorAll('input[data-i]').forEach(c => c.checked = true);
+    ov.querySelector('.hls-pick .one').onclick = () => done(null);
+    const cx = ov.querySelector('.hls-cx'); if (cx) cx.onclick = () => done(undefined);
+    ov.querySelector('.hls-pick .all').onclick = () => {
       const pick = [];
       ov.querySelectorAll('input[data-i]').forEach(c => { if (c.checked) pick.push(targets[+c.dataset.i]); });
       done(pick);
@@ -217,25 +248,25 @@ async function proposeAdmin({ phone, name, names, loc, via, skip, custId }){
     const nm = (cust && cust.name) || name || '고객';
     if (via === 'customer'){
       if (!targets.length){ await apply({ cust, phone, name, newLoc: loc, src: 'admin', via, targets: [] }); toast('📍 방문 위치가 저장되었습니다'); return true; }
-      const r = await modal({ title: '예정된 일정도 함께 바꿀까요?', intro: '<b>' + esc(nm) + '</b> 고객 위치를 바꿉니다. 이 고객의 예정된 예약·일정에도 반영할 곳을 고르세요.',
+      const r = await modal({ title: '다른 곳에도 함께 반영할까요?', intro: '<b>' + esc(nm) + '</b> 고객 위치를 고객정보에 저장합니다. 이 고객의 예정 일정·의뢰신청서에도 반영할지 고르세요.',
         oldLoc, oldLb: oldLoc ? '지금 고객 위치 (' + srcLabel(oldLoc) + ')' : '지금 고객 위치', newLoc: loc, newLb: '새 위치', newBd: '최신',
         warn: oldLoc && oldLoc.src === 'customer' && !same(oldLoc, loc) ? '⚠ 지금 위치는 고객이 의뢰신청서에서 직접 등록한 것입니다.' : '',
-        targets, okLb: '승인 · 함께 변경', noLb: '고객관리에만 저장' });
+        targets, custLine: '고객정보 고객 위치', okLb: '전체 변경', noLb: '고객정보에만 저장', noSub: '예정 일정·의뢰신청서 위치는 그대로 둡니다' });
       await apply({ cust, phone, name, newLoc: loc, src: 'admin', via, targets: r || [] });
-      toast(r && r.length ? '📍 고객 위치와 예정 일정 ' + r.length + '곳을 바꿨습니다' : '📍 방문 위치가 저장되었습니다');
+      toast(r && r.length ? '🌐 전체 변경 — 고객정보와 ' + r.length + '곳의 위치를 바꿨습니다' : '📄 고객정보에만 저장했습니다');
       return true;
     }
     if (same(oldLoc, loc) && !targets.length) return false;
-    const custLine = same(oldLoc, loc) ? '' : '고객관리 고객 위치' + (cust ? '' : ' (고객 마스터 새로 등록)');
+    const custLine = same(oldLoc, loc) ? '' : '고객정보 고객 위치' + (cust ? '' : ' (고객 정보 새로 등록)');
     const where = via === 'work' ? '직원 일정표' : '예약';
-    const r = await modal({ title: same(oldLoc, loc) ? '다른 예정 일정도 바꿀까요?' : '고객 위치도 바꿀까요?',
+    const r = await modal({ title: '전체에 반영할까요, 이 화면에만 저장할까요?',
       intro: '<b>' + esc(nm) + '</b> ' + (oldLoc ? (same(oldLoc, loc) ? '고객의 다른 예정 일정에 다른 위치가 있습니다.' : '고객의 등록 위치와 다른 위치를 저장했습니다.') : '고객에게 등록된 위치가 없습니다. 이 위치를 고객 위치로 등록할까요?'),
       oldLoc, oldLb: oldLoc ? '지금 고객 위치 (' + srcLabel(oldLoc) + ')' : '지금 고객 위치', newLoc: loc, newLb: '방금 저장한 위치', newBd: '최신',
       warn: oldLoc && oldLoc.src === 'customer' && !same(oldLoc, loc) ? '⚠ 지금 위치는 고객이 의뢰신청서에서 직접 등록한 것입니다. 바꾸기 전에 고객에게 확인해 보세요.' : '',
-      targets, custLine, okLb: '승인 · 모두 변경', noLb: via === 'work' ? '이 일정에만 저장' : '이 예약에만 저장' });
+      targets, custLine, okLb: '전체 변경', noLb: via === 'work' ? '직원 일정표 이 일정에만 저장' : '이 예약에만 저장', noSub: '방금 저장한 ' + where + '에만 두고, 고객정보·다른 일정은 그대로 둡니다' });
     if (!r) return false;
     await apply({ cust, phone, name, newLoc: loc, src: 'admin', via, targets: r, custOn: !!custLine });
-    toast('📍 ' + (custLine ? '고객 위치' + (r.length ? '와 예정 일정 ' + r.length + '곳' : '') : '예정 일정 ' + r.length + '곳') + '을 바꿨습니다');
+    toast('🌐 전체 변경 — ' + (custLine ? '고객정보' + (r.length ? '와 ' + r.length + '곳' : '') : r.length + '곳') + '의 위치를 바꿨습니다');
     return true;
   }catch(e){ console.warn('[HHCLS]', e); toast('위치 연동 중 문제가 있었습니다: ' + (e.message || '')); return false; }
 }
@@ -316,7 +347,7 @@ async function renderNow(){
           <div class="hls-box hls-new"><small>새 위치${rec ? '<span class="hls-bd">추천</span>' : ''}</small>${esc(x.r.loc.name || x.r.loc.addr || '지도에서 고른 위치')}<br><a href="${mapUrl(x.r.loc)}" target="_blank" rel="noopener">지도 보기</a></div></div>
           ${newerOld ? '<div class="note">지금 고객 위치가 이 요청보다 나중에 등록되었습니다 — 거절(지금 위치 유지)을 추천합니다.</div>' : (!latest ? '<div class="note">같은 고객의 더 최근 요청이 있습니다 — 최근 요청을 추천합니다.</div>' : '')}
           ${!x.c ? '<div class="note" style="color:#64748B">고객관리에 없는 고객입니다 — 승인하면 고객 마스터를 새로 만듭니다.</div>' : ''}
-          <div class="hls-btns"><button type="button" class="hls-no" data-hx="no" data-i="${i}">거절</button><button type="button" class="hls-ok" data-hx="ok" data-i="${i}">승인 · 변경</button></div></div>`;
+          <div class="hls-btns"><button type="button" class="hls-no" data-hx="no" data-i="${i}">📄 이 의뢰서만</button><button type="button" class="hls-ok" data-hx="ok" data-i="${i}">🌐 전체 변경…</button></div></div>`;
       }).join('') + '</div>';
     h._hlsList = list;
   });
@@ -329,19 +360,25 @@ async function onClick(e){
   const now = new Date().toISOString();
   try{
     if (a === 'no'){
-      if (!confirm('이 위치 변경 요청을 거절할까요?\n고객 위치는 그대로 두고, 이 의뢰(예약)에 적힌 위치만 남습니다.')) return;
+      if (!confirm('이 의뢰신청서에만 위치를 둘까요?\n고객정보·다른 일정의 위치는 그대로 두고, 이 의뢰(예약전환 시 예약)에만 고객이 등록한 위치를 씁니다.')) return;
       await updateDoc(doc(db(), 'requests', x.r.id), { loc_sync: 'rejected', loc_sync_at: now });
       dropLeg(x.r.id); renderAll();
-      toast('거절했습니다 — 고객 위치는 그대로입니다');
+      toast('📄 이 의뢰서에만 저장했습니다 — 고객정보 위치는 그대로입니다');
       return;
     }
     const names = reqNames(x.r);
-    const targets = await collectTargets({ phone: x.r.phone, names, cust: x.c, oldLoc: x.old, newLoc: x.r.loc, skip: {} });
+    const targets = await collectTargets({ phone: x.r.phone, names, cust: x.c, oldLoc: x.old, newLoc: x.r.loc, skip: { request: x.r.id } });
     const nm = (x.c && x.c.name) || reqCustName(x.r) || '고객';
-    const r = await modal({ title: '고객 위치를 바꿀까요?', intro: '<b>' + esc(nm) + '</b> 고객이 의뢰신청서에서 직접 등록한 위치입니다.',
+    const r = await modal({ title: '전체에 반영할까요, 이 의뢰서에만 둘까요?', intro: '<b>' + esc(nm) + '</b> 고객이 의뢰신청서에서 직접 등록한 위치입니다.',
       oldLoc: x.old, oldLb: x.old ? '지금 고객 위치 (' + srcLabel(x.old) + ')' : '지금 고객 위치', newLoc: x.r.loc, newLb: '고객이 등록한 위치', newBd: '고객 직접',
-      targets, custLine: '고객관리 고객 위치' + (x.c ? '' : ' (고객 마스터 새로 등록)'), okLb: '승인 · 변경', noLb: '취소' });
-    if (!r) return;
+      targets, custLine: '고객정보 고객 위치' + (x.c ? '' : ' (고객 정보 새로 등록)'), okLb: '전체 변경', noLb: '이 의뢰서만', noSub: '고객정보·다른 일정 위치는 그대로 둡니다', cancel: true });
+    if (r === undefined) return;   // 취소 → 승인 대기 그대로
+    if (r === null){
+      await updateDoc(doc(db(), 'requests', x.r.id), { loc_sync: 'rejected', loc_sync_at: now });
+      dropLeg(x.r.id); renderAll();
+      toast('📄 이 의뢰서에만 저장했습니다 — 고객정보 위치는 그대로입니다');
+      return;
+    }
     await apply({ cust: x.c, phone: x.r.phone, name: x.c ? x.c.name : reqCustName(x.r), newLoc: x.r.loc, src: 'customer', via: 'request', targets: r });
     await updateDoc(doc(db(), 'requests', x.r.id), { loc_sync: 'approved', loc_sync_at: now });
     dropLeg(x.r.id);
@@ -349,7 +386,7 @@ async function onClick(e){
     for (const y of (h._hlsList || [])) if (y !== x && y.key === x.key){ dropLeg(y.r.id); await updateDoc(doc(db(), 'requests', y.r.id), { loc_sync: 'replaced', loc_sync_at: now }).catch(() => {}); }
     CUSTS = null; renderAll();
     window.dispatchEvent(new CustomEvent('hhcls-changed'));
-    toast('📍 승인했습니다 — 고객 위치' + (r.length ? '와 예정 일정 ' + r.length + '곳' : '') + '을 바꿨습니다');
+    toast('🌐 전체 변경 — 고객정보' + (r.length ? '와 ' + r.length + '곳' : '') + '의 위치를 바꿨습니다');
   }catch(err){ console.warn('[HHCLS]', err); toast('처리하지 못했습니다: ' + (err.message || '')); }
 }
 function watchPending(host){
