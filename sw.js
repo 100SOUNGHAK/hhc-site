@@ -84,7 +84,7 @@ self.addEventListener('push', function (e) {
     return;
   }
   var url = (typeof d.url === 'string' && d.url.charAt(0) === '/') ? d.url : '';   // 우리 사이트 안 주소만
-  var tab = url ? (d.tab || 'link') : (d.tab === 'booking' || d.tab === 'transfer' || d.tab === 'rplan' ? d.tab : 'request');   // rplan = 수리 의향서 회신 (2026-11-26)   // transfer = 양도·전환 신청 (2026-11-23)
+  var tab = url ? (d.tab || 'link') : (d.tab === 'booking' || d.tab === 'transfer' || d.tab === 'rplan' || d.tab === 'reviews' ? d.tab : 'request');   // rplan = 수리 의향서 회신 (2026-11-26)   // transfer = 양도·전환 신청 (2026-11-23)
   e.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(function (list) {
     // 2026-11-10: 알림은 항상 표시합니다.
     //  · 예전에는 앱 창이 「보이는 중」이면 건너뛰었는데, 화면이 꺼지거나 다른 앱으로 넘어간 뒤에도
@@ -97,6 +97,7 @@ self.addEventListener('push', function (e) {
       if (c.focused && c.visibilityState === 'visible' && c.url && (c.url.indexOf('staff-app') >= 0 || c.url.indexOf('staffapp') >= 0)) focused = true;
     }
     if (url) focused = false;   // 주소가 정해진 알림은 앱 안에서 따로 알려 주지 않으므로 항상 소리
+    if (tab === 'reviews') focused = false;   // ⭐ 새 리뷰(2026-12-01) — 앱 안 알림음이 없으므로 앱을 보고 있어도 소리·알림 그대로
     if (!focused) { try { if (navigator.setAppBadge) navigator.setAppBadge(1); } catch (err) {} }   // 앱 아이콘 배지 (지원 기기)
     // 알림마다 다른 tag (2026-11-25) — 같은 tag 면 앞 알림을 조용히 바꿔치기만 해서(갤럭시) 두 번째부터 안 울리는 것처럼 보였음
     var tag = 'hhc-push-' + tab + '-' + Date.now().toString(36);
