@@ -21,6 +21,7 @@ const EN = {
   'aircon-ways': ['og-acw-en.jpg', '4 ways to clean your air-con | Happy Home Care', 'Basic · chemical · steam · full overhaul compared'],   // ❄️ (2026-11-30)
   'fabric-ways': ['og-fbw-en.jpg', '2 ways to clean your sofa & mattress | Happy Home Care', 'Dry sanitising · wet steam clean compared'],   // 🛋️ (2026-11-30)
   'washer-ways': ['og-wmw-en.jpg', 'Washer & dryer full teardown cleaning | Happy Home Care', 'Where drum cleaners never reach · real before & after'],   // 🫧 (2026-11-30)
+  'ac-drip':   ['og-drip-en.jpg', 'Why your aircon is dripping water | Happy Home Care', 'Blocked pipe · blocked drain · bad slope — see it in 3D'],   // 💧 (2026-12-02)
   'curtain-ways': ['og-cur3-en.jpg', '3 ways to clean your curtains | Happy Home Care', 'Pick-up laundry · on-site steam · quick steam compared'],   // 🧺 (2026-11-30)
   'visit-pm':  ['og-pmvisit-en.jpg', 'Visit time — our apologies | Happy Home Care', 'No morning slot available · visit around 3:30 PM'],
 };
