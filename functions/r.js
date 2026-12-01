@@ -155,6 +155,11 @@ async function metaFor(env, origin, target){
                 : ['change', '예약 일정 변경 안내 | Happy Home Care', 'Booking Rescheduled | Happy Home Care', '예약 일정이 변경되었습니다 · 바뀐 일정과 보증금 정산을 확인하세요', 'Your booking has been rescheduled · see the new date'];
     return { title: en ? C[2] : C[1], desc: en ? C[4] : C[3], image: `${SITE}/og-${C[0]}${en ? '-en' : ''}.jpg`, w: '1200', h: '630' };
   }
+  // 🚚 커튼 수거 후 안내(s=mv) — 「세탁공장 도착」 그림 (2026-12-01)
+  if (/^\/pickup(\.html)?$/i.test(t.pathname) && t.searchParams.get('s') === 'mv')
+    return { title: en ? 'Curtains Arrived at the Laundry | Happy Home Care' : '커튼 세탁공장 도착 안내 | Happy Home Care',
+      desc: en ? 'Estimated weight · expected finish date · rehanging to follow' : '예상 중량 · 세탁 완료 예정일 · 재설치 일정은 확정 후 안내',
+      image: `${SITE}/og-pickup-mv${en ? '-en' : ''}.jpg`, w: '1200', h: '630' };
   // ❄️ 에어컨 설치 후 안내(s=post) — 「설치 완료」 그림 (2026-11-30)
   if (/^\/ac-setup(\.html)?$/i.test(t.pathname) && t.searchParams.get('s') === 'post')
     return { title: en ? 'Air-con Installation Completed | Happy Home Care' : '에어컨 설치 완료 안내 | Happy Home Care',

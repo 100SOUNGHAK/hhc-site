@@ -2137,7 +2137,7 @@ const CA_KK_IMG={basic:'og-my.jpg',bill:'og-invoice.jpg',rebill:'og-invoice.jpg'
   bk:'og-booking.jpg',bkc:'og-confirmed.jpg',revisit:'og-booking.jpg',rq:'og-received.jpg',mmv:'og-confirmed.jpg',install:'og-app.jpg',
   rqf:'og-reqform.jpg',care3:'og-care.jpg',care6:'og-care.jpg',wp:'og-permit.jpg',evi:'og-voucher.jpg',pti:'og-points.jpg',
   pacc:'og-pay.jpg',vfee:'og-visitfee.jpg',ipr:'og-received-repair.jpg',ipv:'og-confirmed.jpg',fee:'og-fees.jpg',   // 점검 접수·점검 방문·추가비용 (2026-11-21)
-  mvo:'og-move.jpg',mem:'og-mem.jpg',rsc:'og-change.jpg',chg:'og-change.jpg',itm:'og-items.jpg',jnt:'og-joint.jpg',trf:'og-contract.jpg',rfr:'og-refer.jpg',tk:'og-thanks.jpg',cpk:'og-pickup.jpg',acs:'og-acset.jpg'};   // 🧺 커튼 수거세탁 (2026-11-30)   // 🙏 작업 완료 감사 · 청구 (2026-11-25)
+  mvo:'og-move.jpg',mem:'og-mem.jpg',rsc:'og-change.jpg',chg:'og-change.jpg',itm:'og-items.jpg',jnt:'og-joint.jpg',trf:'og-contract.jpg',rfr:'og-refer.jpg',tk:'og-thanks.jpg',cpk:'og-pickup.jpg',cpm:'og-pickup-mv.jpg',acs:'og-acset.jpg'};   // 🧺 커튼 수거세탁 (2026-11-30)   // 🙏 작업 완료 감사 · 청구 (2026-11-25)
 // 카드 제목 = 문구의 첫 *굵은 글씨* 줄(없으면 인사 다음 첫 줄) · 설명 = 그 아래 안내 줄(주소·서명 제외)
 function caKkAuto(m){
   const lead=x=>String(x||'').replace(/\*([^*\n]+)\*/g,'$1').replace(/^[\s -⯿☀-➿️‍\u{1F000}-\u{1FAFF}·•:\-–—]+/u,'').replace(/\s+/g,' ').trim();
@@ -2154,7 +2154,7 @@ function caKkAuto(m){
 // 영어 발송은 영어 그림 — og-*-en.jpg (안내장 그림 멤버십·공동계약·이사 안내도 영어판 있음) (2026-11-21)
 // 💎 적립 안내는 적립 이름(문구)에 따라 — 불편 보상 · 지인 추천 보상 · 리뷰 감사 (2026-11-21)
 function caPtKind(m){const s=String(m||'');return /사과|불편|apolog/i.test(s)?'sorry':/추천|referr/i.test(s)?'referral':/리뷰|review/i.test(s)?'review':'';}
-const CA_KK_EN=/^og-(pt-sorry|pt-referral|pt-review|quote|invoice|contract|booking|my|voucher|pay|permit|visitfee|points|svcreport|received|paid|care|app|repair|reqform|confirmed|moveout|joint|membership|mem|move|fees|aftwork|received-repair|thanks|change|cancel|pickup|items|acset|acdone)\.(jpg|png)$/;
+const CA_KK_EN=/^og-(pt-sorry|pt-referral|pt-review|quote|invoice|contract|booking|my|voucher|pay|permit|visitfee|points|svcreport|received|paid|care|app|repair|reqform|confirmed|moveout|joint|membership|mem|move|fees|aftwork|received-repair|thanks|change|cancel|pickup|pickup-mv|items|acset|acdone)\.(jpg|png)$/;
 function caKkImg(tpl,m,en,hint){   // hint = 적립 안내의 적립 이름 (그림 고르기에만 씀)
   let f=CA_KK_IMG[tpl]||((typeof GDS!=='undefined'&&GDS[tpl])?'og-ac-guides.jpg':'');
   const pk=tpl==='cmp'?caPtKind(m+' '+String(hint||'')):'';
@@ -6078,12 +6078,17 @@ window.caSendModal=async function(idx,opt){   // opt = {tpl:'cmp',amt,memo} — 
     payDate:_td.getFullYear()+'-'+_p2(_td.getMonth()+1)+'-'+_p2(_td.getDate()),
     careDate:careLastAc(e),
     cpkDate:'',cpkBk:null,   // 🧺 커튼 수거일 — 아래에서 예약 확정일로 채움 (2026-11-30)
+    cpmKg:'',cpmDd:'',cpmDdSet:false,   // 🚚 수거 후 안내 — 예상 중량 · 세탁 완료 예정일(기본 = 수거일 다음 3번째 영업일) (2026-12-01)
     acs:null,   // ❄️ 에어컨 설치 안내 — 아래 acsInit() 에서 채움 (2026-11-30)
     cmpAmt:(opt&&opt.amt)||'',cmpMemo:(opt&&opt.memo)||'',chg:null,itm:0};   // 💎 적립 안내 — 포인트 「적립 추가」에서 넘어온 금액 · 이름
+  // 🚚 수거일 다음 n번째 영업일(주말 제외) — 세탁 완료 예정일 기본값 (2026-12-01)
+  function cpmBiz(d,n){const m=/^(\d{4})-(\d{2})-(\d{2})$/.exec(d||'');if(!m)return '';let c=new Date(+m[1],m[2]-1,+m[3]),k=0;
+    while(k<n){c=new Date(c.getFullYear(),c.getMonth(),c.getDate()+1);if(c.getDay()!==0&&c.getDay()!==6)k++;}
+    return c.getFullYear()+'-'+_p2(c.getMonth()+1)+'-'+_p2(c.getDate());}
   // 🧺 커튼 수거세탁 — 재설치 예상일은 이 고객의 「예약 확정일」(= 수거 방문일) 기준 (2026-11-30)
   //   커튼 · 수거가 들어간 확정 예약을 먼저, 없으면 가장 가까운 확정 예약, 그것도 없으면 오늘
   {const _cb=BKC.find(x=>x.booking_date&&/커튼|수거|curtain|pick/i.test(String(x.booking_items||'')+' '+String(x.booking_items_struct||'')+' '+String(x.booking_memo||'')))||BKC.find(x=>x.booking_date)||null;
-   state.cpkBk=_cb;state.cpkDate=_cb?String(_cb.booking_date).slice(0,10):_tdy;}
+   state.cpkBk=_cb;state.cpkDate=_cb?String(_cb.booking_date).slice(0,10):_tdy;state.cpmDd=cpmBiz(state.cpkDate,3);}
 
   // ❄️ 에어컨 설치 안내 (2026-11-30) — 설치 전 / 설치 후 · 문서 자동 선택
   //   구매 인보이스 = 품목에 「에어컨 구매 · 구입 · 구매비용 · 판매 · purchase」 · 설치 인보이스 = 「설치 · install」
@@ -6146,6 +6151,7 @@ window.caSendModal=async function(idx,opt){   // opt = {tpl:'cmp',amt,memo} — 
     {t:'vfee',    lb:'🧰 출장점검/진단 안내', n:0, need:false},
     {t:'mvo',     lb:'🚚 이사 나갈 때 안내', n:0, need:false},
     {t:'cpk',     lb:'🧺 커튼 수거세탁 안내', n:0, need:false},
+    {t:'cpm',     lb:'🚚 커튼 수거 후 안내', n:0, need:false},   // 세탁공장 도착 · 예상 중량 · 세탁 완료 예정일(/pickup?s=mv) (2026-12-01)
     {t:'acs',     lb:'❄️ 에어컨 설치 안내', n:0, need:false},   // 설치 전(구입비용 · 결제 후 진행 · 영수증) / 설치 후(완료 · 인보이스 · 보고서) + 보증 안내장(/ac-setup) (2026-11-30)   // 수거 감사 · 3~5 영업일 · 최소 청구금액 안내장(/pickup) (2026-11-30)   // 이사전용 상품 안내장(/moveout) + 그림 (2026-11-16)
     {t:'wp',     lb:'🪪 워크퍼밋 등록', n:0, need:false},
     {t:'nc',      lb:'💼 전자명함',      n:0, need:false},
@@ -6167,7 +6173,7 @@ window.caSendModal=async function(idx,opt){   // opt = {tpl:'cmp',amt,memo} — 
     {g:'💰 청구 · 결제',  ts:['tk','acs','pacc']},   // ❄️ 에어컨 설치 안내 — 설치 전 결제 · 설치 후 완료 (2026-11-30)   // 2026-11-25 청구 안내 · 청구 재요청 · 결제 확인 · 작업후 안내는 「🙏 작업완료 감사·청구」로 합침 (코드는 남겨 둠)
     {g:'📅 예약 · 의뢰',  ts:['bk','bkc','rsc','chg','itm','rq','ipr','ipv','mmv','rqf','revisit']},
     {g:'🌿 정기관리 알림', ts:['care3','care6']},
-    {g:'📢 안내 · 소개',  ts:['nc','rev','basic','mem','jnt','trf','evi','pti','rfr','fee','vfee','mvo','cpk','wp','install']},
+    {g:'📢 안내 · 소개',  ts:['nc','rev','basic','mem','jnt','trf','evi','pti','rfr','fee','vfee','mvo','cpk','cpm','wp','install']},
     {g:'📘 에어컨 안내장', ts:['gd_all','gd_avoid','gd_leak','gd_cool','gd_odour','gd_gas','gd_outdoor','gd_insp']}
   ];
   const _cpSpan=(CPG.length&&CPD.length)?'':'grid-column:1/-1;';
@@ -6192,7 +6198,7 @@ window.caSendModal=async function(idx,opt){   // opt = {tpl:'cmp',amt,memo} — 
     ipr:'출장점검 접수 완료 안내',ipv:'점검 방문 일정 안내',mmv:'수리요청 출장방문 안내',rqf:'의뢰서 작성 요청',revisit:'다시 방문 · 예약 권유',
     care3:'3개월 정기관리 시기 알림',care6:'6개월 정기관리 시기 알림',nc:'전자명함 보내기',rev:'리뷰 이벤트 참여 안내',
     basic:'마이페이지 링크만 보내기',mem:'멤버십 패키지 소개',jnt:'가족 · 이웃과 함께 가입 (골드 이상)',trf:'귀국 · 이주 시 잔액 양도 · 상품권 신청',evi:'전자상품권 상품 소개',rfr:'친구 소개하면 해피포인트 적립',pti:'해피포인트 적립 소개',
-    fee:'최소청구 · 주차 · 보증금 안내',vfee:'우리 집 출장점검비 확인',mvo:'이사 나갈 때 서비스 2가지',cpk:'수거 감사 · 소요기간 · 최소 청구금액',acs:'설치 전 결제 · 설치 후 완료 · 보증 안내',wp:'작업방문등록 정보 전달',
+    fee:'최소청구 · 주차 · 보증금 안내',vfee:'우리 집 출장점검비 확인',mvo:'이사 나갈 때 서비스 2가지',cpk:'수거 감사 · 소요기간 · 최소 청구금액',cpm:'세탁공장 도착 · 예상 중량 · 완료 예정일',acs:'설치 전 결제 · 설치 후 완료 · 보증 안내',wp:'작업방문등록 정보 전달',
     install:'마이페이지 앱 설치 방법',cmp:'방금 적립한 포인트 안내',gd_all:'안내장 7종 — 고객이 골라 봄'};
   const tSplit=function(lb){const m=String(lb).match(/^(\S+)\s+(.*)$/);return m?[m[1],m[2]]:['',String(lb)];};
   const tDesc=function(t){return TDESC[t]||(t.indexOf('gd_')===0?'에어컨 안내장 그림 + 링크':'');};
@@ -6241,6 +6247,10 @@ window.caSendModal=async function(idx,opt){   // opt = {tpl:'cmp',amt,memo} — 
             '<select id="cs-cp-pick"></select></div>'+
           '<div class="sm-opt" id="cs-cpk"><span>🧺 수거일 <small style="font-weight:700" id="cs-cpkh">(예약 확정일 기준)</small></span>'+
             '<input type="date" id="cs-cpkdate"></div>'+
+          '<div class="sm-opt" id="cs-cpmkg"><span>⚖️ 예상 커튼 중량 <small style="font-weight:700">(kg)</small></span>'+
+            '<input type="number" id="cs-cpmkgi" min="0" step="0.1" inputmode="decimal" placeholder="예: 12.5"></div>'+
+          '<div class="sm-opt" id="cs-cpmdd"><span>📅 예상 세탁 완료일 <small style="font-weight:700" id="cs-cpmddh">(수거일 + 3영업일)</small></span>'+
+            '<input type="date" id="cs-cpmddi"></div>'+
           '<div class="sm-opt" id="cs-care"><span>마지막 관리일 <small style="font-weight:700">(안내장에 표시)</small></span>'+
             '<input type="date" id="cs-caredate"></div>'+
           '<div class="sm-cmp" id="cs-cmp"><div style="min-width:0"><div class="k">💎 방금 적립한 내역</div><div class="m" id="cs-cmpm"></div></div><div class="v" id="cs-cmpv"></div></div>'+
@@ -6494,7 +6504,12 @@ window.caSendModal=async function(idx,opt){   // opt = {tpl:'cmp',amt,memo} — 
     if(state.tpl==='mvo')return BASE+'/moveout'+(state.en?'?lang=en':'');
     // 🧺 커튼 수거세탁 안내 — 수거일(d=) 기준 재설치 예상일 · 고객 이름(n=) · 마이페이지(c=) (2026-11-30)
     if(state.tpl==='acs')return acsLink();   // ❄️ 에어컨 설치 안내 (2026-11-30)
-    if(state.tpl==='cpk'){const q=new URLSearchParams();if(/^\d{4}-\d{2}-\d{2}$/.test(state.cpkDate||''))q.set('d',state.cpkDate);if(e.name)q.set('n',String(e.name).trim());if(mid)q.set('c',mid);if(isPkg(e))q.set('m','1');if(state.en)q.set('lang','en');   // m=1 패키지 회원 → 최소 청구금액 면제
+    if(state.tpl==='cpk'){const q=new URLSearchParams();if(/^\d{4}-\d{2}-\d{2}$/.test(state.cpkDate||''))q.set('d',state.cpkDate);if(e.name)q.set('n',String(e.name).trim());if(mid)q.set('c',mid);if(isPkg(e))q.set('m','1');if(isVVIP(e))q.set('v','1');if(state.en)q.set('lang','en');   // m=1 패키지 회원 → 최소 청구금액 면제 · v=1 VVIP → 월 행사 제외
+      return BASE+'/pickup?'+q.toString();}
+    // 🚚 커튼 수거 후 안내 — 같은 안내장의 「세탁공장 도착」 화면(s=mv) · 예상 중량 kg · 완료 예정일 dd · 도착일 at(오늘) · 회원 m · VVIP v (2026-12-01)
+    if(state.tpl==='cpm'){const q=new URLSearchParams();q.set('s','mv');if(/^\d{4}-\d{2}-\d{2}$/.test(state.cpkDate||''))q.set('d',state.cpkDate);q.set('at',_tdy);
+      if(/^\d{4}-\d{2}-\d{2}$/.test(state.cpmDd||''))q.set('dd',state.cpmDd);if(+state.cpmKg>0)q.set('kg',String(+state.cpmKg));
+      if(e.name)q.set('n',String(e.name).trim());if(mid)q.set('c',mid);if(isPkg(e))q.set('m','1');if(isVVIP(e))q.set('v','1');if(state.en)q.set('lang','en');
       return BASE+'/pickup?'+q.toString();}
     // 🧰 출장점검/진단 안내 — 출장점검 비용 확인하기 안내장(/visit-fee). 고객 주소가 있으면 지도에서 먼저 찾아 줌(a=)
     if(state.tpl==='vfee'){const q=new URLSearchParams();if(e.addr)q.set('a',e.addr);if(mid)q.set('c',mid);if(state.en)q.set('lang','en');   // c= 패키지 회원이면 출장점검비 「회원 면제」
@@ -6712,6 +6727,9 @@ window.caSendModal=async function(idx,opt){   // opt = {tpl:'cmp',amt,memo} — 
     }
     if(state.tpl==='acs'){
       return '\n\n'+(acsInit().st==='post'?(en?'❄️ INSTALLATION COMPLETED':'❄️ 설치 완료 안내 보기'):(en?'❄️ PURCHASE & INSTALLATION':'❄️ 구매 · 설치 안내 보기'))+'\n🔗 '+dLink()+'\n\nHappy Home Care 📞 +60 17-247 2774';
+    }
+    if(state.tpl==='cpm'){
+      return '\n\n'+(en?'🚚 VIEW DETAILS':'🚚 진행 상황 · 예상 금액 보기')+'\n🔗 '+dLink()+'\n\nHappy Home Care 📞 +60 17-247 2774';
     }
     if(state.tpl==='cpk'){
       return '\n\n'+(en?'🧺 PICK-UP LAUNDRY GUIDE':'🧺 수거세탁 안내 보기')+'\n🔗 '+dLink()+'\n\nHappy Home Care 📞 +60 17-247 2774';
@@ -7220,6 +7238,16 @@ window.caSendModal=async function(idx,opt){   // opt = {tpl:'cmp',amt,memo} — 
         ?(hi+'❄️ *Air-con purchase & installation*\n'+(am?'💳 Purchase cost: *'+am+'*\n':'')+'📝 Once payment is made we place the purchase order,\n      and we will let you know the installation date\n      as soon as the unit is received.\n🧾 After payment, please send us the receipt.\n\n👉 Quotation · invoice · warranty at the link.'+sLk('❄️ View purchase guide'))
         :(hi+'❄️ *에어컨 구매 · 설치 안내*\n'+(am?'💳 에어컨 구입비용 *'+am+'*\n':'')+'📝 결제 후 구매 의뢰를 진행하고,\n      에어컨 인수 후 설치 일정을 안내드립니다.\n🧾 결제 후 영수증을 보내 주세요.\n\n👉 견적서 · 인보이스 · 보증 안내는 링크에서 확인하세요.'+sLk('❄️ 구매 · 설치 안내 보기'));
     }
+    if(state.tpl==='cpm'){
+      // 🚚 커튼 수거 후 안내 — 세탁공장 도착 · 예상 중량 · 예상 세탁 완료일 · 재설치 일정은 확정 후 (2026-12-01)
+      const kg=+state.cpmKg>0?String(+state.cpmKg)+'kg':(en?'to be confirmed':'확인 중');
+      const m=/^(\d{4})-(\d{2})-(\d{2})$/.exec(state.cpmDd||''),dO=m?new Date(+m[1],m[2]-1,+m[3]):null;
+      const ddK=dO?(dO.getMonth()+1)+'월 '+dO.getDate()+'일('+['일','월','화','수','목','금','토'][dO.getDay()]+'요일)':'확인 중';
+      const ddE=dO?['Sun','Mon','Tue','Wed','Thu','Fri','Sat'][dO.getDay()]+', '+dO.getDate()+' '+['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'][dO.getMonth()]:'to be confirmed';
+      return en
+        ?(hi+'🚚 *Your curtains have arrived safely at the laundry*\n⚖️ Estimated curtain weight: '+kg+'\n📅 Expected laundry finish: '+ddE+'\n\nOnce the laundry confirms its schedule, we will let you\nknow the rehanging visit date.\n\n※ The exact weight is confirmed when we receive the cleaned\n   curtains, and the final charge is based on that weight.'+sLk('🚚 View progress & estimate'))
+        :(hi+'🚚 *커튼이 세탁공장에 무사히 도착했습니다*\n⚖️ 예상 커튼 중량: '+kg+'\n📅 예상 세탁 완료일: '+ddK+'\n\n세탁공장 확정 일정을 확인한 후\n재설치 방문 일정을 안내드리겠습니다.\n\n※ 정확한 중량은 세탁을 마친 커튼 인수 시 확인되며,\n   최종 금액은 확정 중량으로 계산됩니다.'+sLk('🚚 진행 상황 · 예상 금액 보기'));
+    }
     if(state.tpl==='cpk'){
       // 🧺 커튼 전문수거세탁 — 의뢰 감사 · 3~5 영업일 · 최소 청구금액 (2026-11-30)
       return en
@@ -7368,7 +7396,7 @@ window.caSendModal=async function(idx,opt){   // opt = {tpl:'cmp',amt,memo} — 
     // 💼 전자명함도 명함 주소를 보내므로 마이페이지 노출 항목과 무관합니다.
     // ⭐ 리뷰 이벤트도 홈페이지 주소를 보내므로 마찬가지입니다.
     // 💡 추가비용 안내도 안내장 주소(/fees.html)를 보내므로 마찬가지입니다.
-    const _isMem=(state.tpl==='itm'||state.tpl==='rsc'||state.tpl==='chg'||state.tpl==='mem'||state.tpl==='jnt'||state.tpl==='trf'||state.tpl==='rfr'||state.tpl==='evi'||state.tpl==='pti'||state.tpl==='fee'||state.tpl==='pacc'||state.tpl==='vfee'||state.tpl==='mvo'||state.tpl==='cpk'||state.tpl==='acs'||state.tpl==='nc'||state.tpl==='rev'||!!GDS[state.tpl]);
+    const _isMem=(state.tpl==='itm'||state.tpl==='rsc'||state.tpl==='chg'||state.tpl==='mem'||state.tpl==='jnt'||state.tpl==='trf'||state.tpl==='rfr'||state.tpl==='evi'||state.tpl==='pti'||state.tpl==='fee'||state.tpl==='pacc'||state.tpl==='vfee'||state.tpl==='mvo'||state.tpl==='cpk'||state.tpl==='cpm'||state.tpl==='acs'||state.tpl==='nc'||state.tpl==='rev'||!!GDS[state.tpl]);
     const os=mk.querySelector('#cs-optsec');
     if(os)os.style.display=_isMem?'none':'';
     const w=mk.querySelector('#cs-warn');
@@ -7378,7 +7406,10 @@ window.caSendModal=async function(idx,opt){   // opt = {tpl:'cmp',amt,memo} — 
     if(pw)pw.style.display=(state.tpl==='pay')?'flex':'none';
     cmpPaint();chgPaint();itmPaint();acsPaint();
     const _isCareT=(state.tpl==='care3'||state.tpl==='care6');
-    {const pkw=mk.querySelector('#cs-cpk');if(pkw)pkw.style.display=state.tpl==='cpk'?'flex':'none';   // 🧺 수거일 칸
+    {const _on=state.tpl==='cpm';['#cs-cpmkg','#cs-cpmdd'].forEach(x=>{const r=mk.querySelector(x);if(r)r.style.display=_on?'flex':'none';});   // 🚚 예상 중량 · 완료일 칸
+     const ddh=mk.querySelector('#cs-cpmddh');if(ddh)ddh.textContent=state.cpmDdSet?'(직접 변경함)':'(수거일 + 3영업일)';
+     const ddi=mk.querySelector('#cs-cpmddi');if(ddi&&document.activeElement!==ddi)ddi.value=state.cpmDd||'';}
+    {const pkw=mk.querySelector('#cs-cpk');if(pkw)pkw.style.display=(state.tpl==='cpk'||state.tpl==='cpm')?'flex':'none';   // 🧺 수거일 칸
      const pkh=mk.querySelector('#cs-cpkh'),b=state.cpkBk;
      if(pkh)pkh.textContent=!b?'(확정 예약 없음 · 오늘 기준)':(state.cpkDate===String(b.booking_date).slice(0,10)?'(예약 확정일 '+String(b.booking_date).slice(5,10).replace('-','/')+' 기준)':'(직접 변경함)');}
     const crw=mk.querySelector('#cs-care');
@@ -7680,7 +7711,11 @@ window.caSendModal=async function(idx,opt){   // opt = {tpl:'cmp',amt,memo} — 
     const im=ev.target.closest('#cs-careprev,#cs-gdprev');if(im)window.open(im.src,'_blank');
   });
   const _pkd=mk.querySelector('#cs-cpkdate');
-  if(_pkd){_pkd.value=state.cpkDate||'';_pkd.addEventListener('change',()=>{state.cpkDate=_pkd.value;paint();});}
+  if(_pkd){_pkd.value=state.cpkDate||'';_pkd.addEventListener('change',()=>{state.cpkDate=_pkd.value;if(!state.cpmDdSet)state.cpmDd=cpmBiz(state.cpkDate,3);paint();});}
+  const _cmk=mk.querySelector('#cs-cpmkgi');
+  if(_cmk){_cmk.addEventListener('input',()=>{state.cpmKg=_cmk.value;});_cmk.addEventListener('change',()=>{state.cpmKg=_cmk.value;paint();});}
+  const _cmd=mk.querySelector('#cs-cpmddi');
+  if(_cmd){_cmd.value=state.cpmDd||'';_cmd.addEventListener('change',()=>{state.cpmDd=_cmd.value;state.cpmDdSet=true;paint();});}
   const _cd=mk.querySelector('#cs-caredate');
   if(_cd){_cd.value=state.careDate||'';_cd.addEventListener('change',()=>{state.careDate=_cd.value;paint();});}
   // 휴대폰 : 공유창(사진 + 문구) → WhatsApp · 카카오톡 중 선택
@@ -7869,6 +7904,9 @@ window.caSendModal=async function(idx,opt){   // opt = {tpl:'cmp',amt,memo} — 
       :(state.tpl==='acs')
       ?(acsInit().st==='post'?{t:(en?'[Happy Home Care] Air-con Installation Completed':'[해피홈케어] 에어컨 설치 완료 안내'),btn:(en?'View installation details':'설치 완료 안내 보기')}
         :{t:(en?'[Happy Home Care] Air-con Purchase & Installation':'[해피홈케어] 에어컨 구매 · 설치 안내'),btn:(en?'View purchase guide':'구매 · 설치 안내 보기')})
+      :(state.tpl==='cpm')
+      ?{t:(en?'[Happy Home Care] Curtains Arrived at the Laundry':'[Happy Home Care] 커튼 세탁공장 도착 안내'),
+        btn:(en?'View progress':'진행 상황 보기')}
       :(state.tpl==='cpk')
       ?{t:(en?'[Happy Home Care] Curtain Pick-up Laundry':'[Happy Home Care] 커튼 전문수거세탁 안내'),
         btn:(en?'View pick-up guide':'수거세탁 안내 보기')}
@@ -7935,6 +7973,7 @@ window.caSendModal=async function(idx,opt){   // opt = {tpl:'cmp',amt,memo} — 
       :state.tpl==='vfee'?'🔗 출장점검/진단 안내 주소가 복사되었습니다'
       :state.tpl==='mvo'?'🔗 이사 나갈 때 안내장 주소가 복사되었습니다'
       :state.tpl==='cpk'?'🔗 커튼 수거세탁 안내장 주소가 복사되었습니다'
+      :state.tpl==='cpm'?'🔗 커튼 수거 후 안내 주소가 복사되었습니다'
       :state.tpl==='acs'?'🔗 에어컨 설치 안내장 주소가 복사되었습니다'
       :state.tpl==='nc'?'🔗 전자명함 주소가 복사되었습니다'
       :GDS[state.tpl]?(GDS[state.tpl].all?'🔗 안내장 전체(고객 선택) 주소가 복사되었습니다':'🔗 안내장 주소가 복사되었습니다')
