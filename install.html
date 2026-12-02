@@ -1130,6 +1130,16 @@ function heroShell(d,mainHTML,tiles,meta){
 function verdictHTML(lbl,cls,sub){return '<div class="hero-verdict"><div class="hero-vk">'+t(KIND==='inspect'?'vk':'vk2')+'</div><div class="hero-vt '+cls+'">'+esc(lbl)+'</div><div class="hero-vs">'+esc(sub)+'</div></div>';}
 function emb(ic,lab){return '<div class="emb"><i class="emb-ring"></i><i class="emb-disc"></i><div class="emb-ic">'+ICO[ic]+'<span>'+lab+'</span></div></div>';}
 function ringHTML(){return '<div class="ring"><i class="ring-disc"></i><svg viewBox="0 0 128 128"><defs><linearGradient id="rg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#F3DFA6"/><stop offset=".55" stop-color="#C9A44C"/><stop offset="1" stop-color="#8F6F28"/></linearGradient></defs><circle cx="64" cy="64" r="56" fill="none" stroke="rgba(255,255,255,.1)" stroke-width="10"/><circle id="ringArc" cx="64" cy="64" r="56" fill="none" stroke="url(#rg)" stroke-width="10" stroke-linecap="round" stroke-dasharray="351.9" stroke-dashoffset="'+(ST.pdf?(351.9*(1-SCORE/100)).toFixed(1):'351.9')+'" style="transition:stroke-dashoffset 1.3s var(--ease)"/></svg><div class="ring-txt"><b class="num" id="scoreN">'+(ST.pdf?SCORE:0)+'</b><span>'+t('score')+'</span></div></div>';}
+/* 2026-12-02 설치보고서 시운전 메모 정리 — 줄바꿈 없이 저장된 글도 「1. 제목」 · 「- 항목」에서 줄을 나눔 */
+function noteFix(x){
+  var s=String(x||'').replace(/\r/g,'').trim();if(!s)return '';
+  if(s.split('\n').filter(function(l){return l.trim();}).length<3){
+    s=s.replace(/\s+(\d{1,2})\.\s+(?=[가-힣A-Za-z])/g,'\n$1. ').replace(/\s+[-•]\s+/g,'\n- ');
+  }
+  /* 「1. 작업 내용 - 기존 …」처럼 제목 뒤에 바로 붙은 첫 항목도 나눔 */
+  s=s.split('\n').map(function(l){var m=l.match(/^(\s*\d{1,2}\.\s+[^-•]{1,30}?)\s+[-•]\s+(.+)$/);return m?m[1]+'\n- '+m[2]:l;}).join('\n');
+  return s;
+}
 function opBody(raw){
   var L=esc(raw).split('\n').filter(function(x,i){return x.trim()&&!(i===0&&/보고서\s*$|report\s*$/i.test(x.trim()));}),o='',ul=false;
   L.forEach(function(x){x=x.trim();var b=/^[-•·]\s*/.test(x);if(b&&!ul){o+='<ul>';ul=true;}if(!b&&ul){o+='</ul>';ul=false;}
@@ -1457,8 +1467,10 @@ function rInstall(d){
   if(cts.length)steps.push({c:'c4',ic:'snow',h:t('cool'),p:t('coolS'),body:cts.map(function(c){var a=num(c.a),b=num(c.b),dt=(a!=null&&b!=null)?a-b:null;
       return (c.loc&&cts.length>1?'<div class="psub" style="margin:10px 0 0">'+esc(locName(c.loc))+'</div>':(c.loc?'<div class="ms-memo" style="margin-top:8px;display:inline-block">'+esc(locName(c.loc))+'</div>':''))+'<div class="tmp" style="margin-top:10px;box-shadow:none;background:var(--soft);border-radius:14px"><div><span>'+t('sIn')+'</span><b class="num">'+esc(c.a||'—')+'°</b></div><span class="ar">→</span><div><span>'+t('sOut')+'</span><b class="num" style="color:var(--cool)">'+esc(c.b||'—')+'°</b></div><div class="dt" style="background:#fff"><span>'+t('sDt')+'</span><b class="num" style="color:'+(dt==null?'var(--ink3)':dt>=12?'var(--ok)':'var(--red)')+'">'+(dt!=null?dt.toFixed(1):'—')+'°</b></div></div>'+
       (dt!=null?'<div class="dtbar"><i data-w="'+Math.min(100,Math.max(3,dt/20*100))+'"'+(ST.pdf?' style="width:'+Math.min(100,dt/20*100)+'%"':'')+'></i></div><div class="dtsc"><span>0</span><span>12 · 15</span><span>20°C</span></div>':'');}).join(''),ph:[].concat.apply([],cts.map(function(c){return arr(c.photos);}))});
-  if(d.testNote&&String(d.testNote).trim())steps.push({c:'c4',ic:'check',h:LANG==='ko'?'시운전 메모':'Test-run note',p:v(d,'testNote')});
+  /* 2026-12-02 시운전 메모(종합 의견)는 단계 안 한 문단이 아니라 아래 「담당 기사 의견」 카드로 — 점검보고서와 같은 모양 */
+  var note=noteFix(v(d,'testNote'));
   if(steps.length)h+=sec('s-qa',t('nav').qa,t('qT'),t('qS'),'<div class="rp-card flow'+(ST.pdf?' on':'')+'" id="flow">'+steps.map(function(s,i){return '<div class="fs"><span class="fs-n '+s.c+'">'+ICO[s.ic]+'</span><div class="fs-b"><div class="fs-k">STEP '+(i+1)+'</div><h4>'+esc(s.h)+'</h4><p>'+esc(s.p)+'</p>'+(s.tag||'')+(s.body||'')+(arr(s.ph).length?'<div class="pg pg3">'+arr(s.ph).map(function(x){return ph(x);}).join('')+'</div>':'')+'</div></div>';}).join('')+'</div>');
+  if(note)h+=opCard(Object.assign({},d,{opinion:note,opinion_en:note}),'s-op');
   var ph1=pairs('ib',d.beforePhotos,d.afterPhotos,t('before'),t('after'),3),hp='';
   if(ph1)hp+='<div class="psub" style="margin-top:0">'+t('before')+' · '+t('after')+'</div>'+ph1;
   if(arr(d.etcPhotos).length)hp+='<div class="psub"'+(hp?'':' style="margin-top:0"')+'>'+t('work')+' <small>'+arr(d.etcPhotos).length+'</small></div>'+grid('ie',d.etcPhotos,6,'pg3');
