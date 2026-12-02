@@ -189,6 +189,7 @@ h1 em{font-style:normal;color:var(--gold2)}
 .bar2 a:active,.sw button:active{transform:translateY(1px)}
 
 @media (prefers-reduced-motion:reduce){.fbk *,.fl-in,.hs::after,.fl-hint{transition:none!important;animation:none!important}}
+.fig:not(.r3):not(.nog)::after{content:attr(data-ld);position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);z-index:4;font-size:12.5px;font-weight:900;color:#0b1f3d;background:rgba(255,255,255,.92);padding:8px 14px;border-radius:999px;box-shadow:0 4px 14px rgba(0,0,0,.15)}
 </style>
 </head>
 <body>
@@ -212,7 +213,7 @@ h1 em{font-style:normal;color:var(--gold2)}
       <button type="button" class="dr" data-m="dr" role="tab" data-t="mDr"></button>
       <button type="button" class="sl" data-m="sl" role="tab" data-t="mSl"></button>
     </div>
-    <div class="fig m-ok" id="fig">
+    <div data-ld="3D 불러오는 중…" class="fig m-ok" id="fig">
       <span class="cap" id="cap"></span>
       <canvas id="ac3d" aria-hidden="true"></canvas>
       <div class="hs" id="hs1">1</div><div class="hs" id="hs2">2</div><div class="hs" id="hs3">3</div>
@@ -453,8 +454,8 @@ h1 em{font-style:normal;color:var(--gold2)}
   document.querySelectorAll('.sw button').forEach(function(b){b.addEventListener('click',function(){touched=true;setMode(b.getAttribute('data-m'))})});
   /* 처음 보일 때 한 번: 정상 → 막힘 → 기울기 (직접 누르면 멈춤) */
   var reduce=window.matchMedia&&matchMedia('(prefers-reduced-motion:reduce)').matches;
-  if(!reduce&&'IntersectionObserver' in window){var io=new IntersectionObserver(function(es){if(es[0].isIntersecting){io.disconnect();
-    setTimeout(function(){if(!touched)setMode('cl')},3200);setTimeout(function(){if(!touched)setMode('dr')},8200);setTimeout(function(){if(!touched)setMode('sl')},13200)}},{threshold:.5});io.observe($('#fig'))}
+  if(!reduce){var started=false,go=function(){if(started)return;started=true;
+    setTimeout(function(){if(!touched)setMode('cl')},3200);setTimeout(function(){if(!touched)setMode('dr')},8200);setTimeout(function(){if(!touched)setMode('sl')},13200)};if('IntersectionObserver' in window){var io=new IntersectionObserver(function(es){if(es[0].isIntersecting){io.disconnect();go()}},{threshold:.5});io.observe($('#fig'))}setTimeout(go,1500)}
   $('#fl1').addEventListener('click',function(){this.classList.toggle('on');this.classList.add('seen')});
   render();
 })();
@@ -462,103 +463,179 @@ h1 em{font-style:normal;color:var(--gold2)}
 
 <script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"}}</script>
 <script type="module">
-/* 💧 벽걸이 에어컨 배수 3D (2026-12-02)
-   · 벽 + 실내기(반투명 몸체) 안에 냉각핀 · 송풍팬 · 드레인판(물받이) · 물받이 수위
-   · 드레인판 오른쪽 끝에서 투명 배관이 벽을 따라 내려가 바닥 배수구로
-   · ok: 물방울이 배관을 따라 흘러 끝에서 떨어짐
-     cl: 배관 입구 쪽 찌꺼기 덩어리 · 그 앞까지 물이 가득 · 물받이 넘쳐 실내로 물이 떨어지고 바닥에 물이 고임
-     sl: 배관이 처졌다 올라가는 모양으로 바뀌고 낮은 곳에 물 · 찌꺼기 고임 · 물이 천천히 · 가끔 실내로 떨어짐
-   · 화면에 보일 때만 그림 (배터리 절약) */
+/* 💧 벽걸이 에어컨 배수 3D (2026-12-02 · 실사 개선) — 실내기 모델은 ac-cool · ac-odour 와 같음
+   · 흰 광택 실내기(앞 덮개 열림 · 필터 · 알루미늄 냉각핀 + 동관 · 송풍팬) 아래 드레인판(물받이)
+   · 드레인판 오른쪽 끝에서 반투명 주름 배수 호스가 벽을 따라 바닥 스테인리스 하수구 트랩으로
+   · ok: 물방울이 호스를 따라 흘러 끝에서 떨어짐
+     cl: 호스 입구 쪽 곰팡이 슬러지 덩어리 · 그 앞까지 물이 가득 · 물받이 넘쳐 실내로 물이 떨어지고 바닥에 물이 고임
+     dr: 하수구 트랩이 막혀 호스 끝까지 물이 차고 넘침
+     sl: 호스가 처졌다 올라가는 모양으로 바뀌고 낮은 곳에 물 · 찌꺼기 고임 · 물이 천천히 · 가끔 실내로 떨어짐 */
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 const fig=document.getElementById('fig'),cv=document.getElementById('ac3d');
 try{
   const R=new THREE.WebGLRenderer({canvas:cv,antialias:true,alpha:true});
-  R.setPixelRatio(Math.min(2,window.devicePixelRatio||1));
-  R.outputColorSpace=THREE.SRGBColorSpace;R.toneMapping=THREE.ACESFilmicToneMapping;R.toneMappingExposure=1.05;
+  const MOB=(window.matchMedia&&matchMedia('(max-width:700px)').matches)||/iPhone|iPad|Android/i.test(navigator.userAgent);
+  R.setPixelRatio(Math.min(MOB?1.5:2,window.devicePixelRatio||1));
+  cv.addEventListener('webglcontextlost',e=>{e.preventDefault();fig.classList.remove('r3');fig.classList.add('nog')});R.outputColorSpace=THREE.SRGBColorSpace;R.toneMapping=THREE.ACESFilmicToneMapping;R.toneMappingExposure=1.05;
   R.shadowMap.enabled=true;R.shadowMap.type=THREE.PCFSoftShadowMap;
-  const S=new THREE.Scene();
-  const pm=new THREE.PMREMGenerator(R);S.environment=pm.fromScene(new RoomEnvironment(R),0.04).texture;
+  const S=new THREE.Scene();const pm=new THREE.PMREMGenerator(R);S.environment=pm.fromScene(new RoomEnvironment(R),0.04).texture;
   const C=new THREE.PerspectiveCamera(30,360/300,0.1,50);
   function cvs(w,h,fn){const c=document.createElement('canvas');c.width=w;c.height=h;fn(c.getContext('2d'),w,h);const t=new THREE.CanvasTexture(c);t.colorSpace=THREE.SRGBColorSpace;t.anisotropy=8;return t}
+  function speck(col,n,a){return cvs(512,128,(g,w,h)=>{for(let i=0;i<n;i++){const x=Math.random()*w,y=Math.random()*h,r=3+Math.random()*12;const gr=g.createRadialGradient(x,y,0,x,y,r);gr.addColorStop(0,'rgba('+col+','+a+')');gr.addColorStop(1,'rgba('+col+',0)');g.fillStyle=gr;g.beginPath();g.arc(x,y,r,0,7);g.fill()}})}
   const FLOOR=-.8,WALLZ=-.24;
-  /* ── 벽 · 바닥 ── */
-  const wallTex=cvs(512,512,(g,w,h)=>{g.fillStyle='#efe9de';g.fillRect(0,0,w,h);for(let i=0;i<2600;i++){g.fillStyle='rgba(120,100,70,'+(Math.random()*.05)+')';g.fillRect(Math.random()*w,Math.random()*h,2,2)}});
-  const wall=new THREE.Mesh(new THREE.PlaneGeometry(9,5),new THREE.MeshStandardMaterial({map:wallTex,roughness:.95}));wall.position.set(0,0,WALLZ);wall.receiveShadow=true;S.add(wall);
-  const tileTex=cvs(512,512,(g,w,h)=>{g.fillStyle='#d8d1c3';g.fillRect(0,0,w,h);g.strokeStyle='rgba(120,105,80,.35)';g.lineWidth=3;for(let i=0;i<=w;i+=128){g.beginPath();g.moveTo(i,0);g.lineTo(i,h);g.stroke();g.beginPath();g.moveTo(0,i);g.lineTo(w,i);g.stroke()}});
-  tileTex.wrapS=tileTex.wrapT=THREE.RepeatWrapping;tileTex.repeat.set(4,4);
-  const floor=new THREE.Mesh(new THREE.PlaneGeometry(9,6),new THREE.MeshStandardMaterial({map:tileTex,roughness:.6}));floor.rotation.x=-Math.PI/2;floor.position.set(0,FLOOR,2.6);floor.receiveShadow=true;S.add(floor);
-  const skirt=new THREE.Mesh(new THREE.BoxGeometry(9,.08,.02),new THREE.MeshStandardMaterial({color:0xcfc6b5,roughness:.7}));skirt.position.set(0,FLOOR+.04,WALLZ+.01);S.add(skirt);
-  // 바닥 배수구
-  const drain=new THREE.Group();drain.position.set(1.25,FLOOR+.003,-.04);S.add(drain);
-  const dRim=new THREE.Mesh(new THREE.RingGeometry(.075,.1,40),new THREE.MeshStandardMaterial({color:0xb9c0c8,metalness:.8,roughness:.3}));dRim.rotation.x=-Math.PI/2;drain.add(dRim);
-  const dHole=new THREE.Mesh(new THREE.CircleGeometry(.075,40),new THREE.MeshStandardMaterial({color:0x2a2f36,roughness:.9}));dHole.rotation.x=-Math.PI/2;dHole.position.y=-.001;drain.add(dHole);
-  /* ── 실내기 ── */
+  /* ── 벽 · 바닥 (실사: 페인트 벽 · 광택 포세린 타일 · 걸레받이 · 접지 그림자) ── */
+  const wallTex=cvs(1024,1024,(g,w,h)=>{g.fillStyle='#ece6da';g.fillRect(0,0,w,h);
+    for(let i=0;i<9000;i++){const v=Math.random();g.fillStyle=v<.5?'rgba(255,255,255,'+(Math.random()*.08)+')':'rgba(110,95,70,'+(Math.random()*.05)+')';g.fillRect(Math.random()*w,Math.random()*h,1+Math.random()*2,1+Math.random()*2)}
+    for(let x=0;x<w;x+=64){g.fillStyle='rgba(255,255,255,'+(Math.random()*.035)+')';g.fillRect(x,0,40,h)}});
+  wallTex.wrapS=wallTex.wrapT=THREE.RepeatWrapping;wallTex.repeat.set(2,1.2);
+  const wall=new THREE.Mesh(new THREE.PlaneGeometry(9,5),new THREE.MeshStandardMaterial({map:wallTex,roughness:.92}));wall.position.z=WALLZ;wall.receiveShadow=true;S.add(wall);
+  const tile=cvs(1024,1024,(g,w,h)=>{const n=2,s=w/n;for(let i=0;i<n;i++)for(let j=0;j<n;j++){const c=226+Math.floor(Math.random()*8);g.fillStyle='rgb('+c+','+(c-4)+','+(c-12)+')';g.fillRect(i*s,j*s,s,s);
+      for(let k=0;k<220;k++){g.fillStyle='rgba(150,135,110,'+(Math.random()*.08)+')';g.beginPath();g.arc(i*s+Math.random()*s,j*s+Math.random()*s,Math.random()*6,0,7);g.fill()}}
+    g.strokeStyle='#b9b0a0';g.lineWidth=6;for(let i=0;i<=n;i++){g.beginPath();g.moveTo(i*s,0);g.lineTo(i*s,h);g.stroke();g.beginPath();g.moveTo(0,i*s);g.lineTo(w,i*s);g.stroke()}});
+  tile.wrapS=tile.wrapT=THREE.RepeatWrapping;tile.repeat.set(4.5,3);
+  const floor=new THREE.Mesh(new THREE.PlaneGeometry(9,6),new THREE.MeshPhysicalMaterial({map:tile,roughness:.28,clearcoat:.4,clearcoatRoughness:.2}));floor.rotation.x=-Math.PI/2;floor.position.set(0,FLOOR,2.6);floor.receiveShadow=true;S.add(floor);
+  const skirt=new THREE.Mesh(new THREE.BoxGeometry(9,.07,.018),new THREE.MeshStandardMaterial({color:0xf4f1ea,roughness:.5}));skirt.position.set(0,FLOOR+.035,WALLZ+.009);skirt.receiveShadow=true;S.add(skirt);
+  const softTex=cvs(256,256,(g,w,h)=>{const gr=g.createRadialGradient(w/2,h/2,0,w/2,h/2,w/2);gr.addColorStop(0,'rgba(20,16,10,.55)');gr.addColorStop(.55,'rgba(20,16,10,.25)');gr.addColorStop(1,'rgba(20,16,10,0)');g.fillStyle=gr;g.fillRect(0,0,w,h)});
+  function soft(w,h,x,y,z,rx,op){const m=new THREE.Mesh(new THREE.PlaneGeometry(w,h),new THREE.MeshBasicMaterial({map:softTex,transparent:true,opacity:op,depthWrite:false}));m.position.set(x,y,z);m.rotation.x=rx;S.add(m);return m}
+  soft(1.6,.75,-.3,.5,WALLZ+.003,0,.55);
+
+  /* ── 공통 재질 ── */
+  const mWhite=new THREE.MeshPhysicalMaterial({color:0xf7f8fa,roughness:.3,clearcoat:.7,clearcoatRoughness:.18});
+  const mInner=new THREE.MeshStandardMaterial({color:0xcfd5dc,roughness:.7});
+  const mDark=new THREE.MeshStandardMaterial({color:0x1d2228,roughness:.75});
+  const mAl=new THREE.MeshStandardMaterial({color:0xc9d1d9,metalness:.85,roughness:.32,side:THREE.DoubleSide});
+  const mCuT=new THREE.MeshStandardMaterial({color:0xc4763d,metalness:.9,roughness:.3});
+  const mGalv=new THREE.MeshStandardMaterial({color:0xa9b2ba,metalness:.7,roughness:.45});
+
+  /* ── 에바포레이터(냉각핀) 실사 — 촘촘한 알루미늄 핀 + 핀을 꿰뚫는 동관 + 양끝 U자 동관 · 끝판 ── */
+  function evap(w,h,d,rows){const G=new THREE.Group();
+    const n=Math.round(w/(MOB?.012:.0075)),fin=new THREE.BoxGeometry(.0014,h,d);
+    const im=new THREE.InstancedMesh(fin,mAl,n);const M=new THREE.Matrix4();
+    for(let i=0;i<n;i++){M.makeTranslation(-w/2+(i+.5)*w/n,0,0);im.setMatrixAt(i,M)}im.castShadow=true;G.add(im);
+    const tG=new THREE.CylinderGeometry(.0058,.0058,w+.03,10);const sp=h/rows;
+    for(let r=0;r<rows;r++)for(let c=0;c<2;c++){const t=new THREE.Mesh(tG,mCuT);t.rotation.z=Math.PI/2;t.position.set(0,-h/2+sp*(r+.5),(c?.25:-.25)*d);G.add(t)}
+    const bG=new THREE.TorusGeometry(sp/2,.0058,8,14,Math.PI);
+    for(let r=0;r<rows-1;r+=2)[-1,1].forEach(sx=>{const b=new THREE.Mesh(bG,mCuT);b.rotation.y=sx>0?-Math.PI/2:Math.PI/2;b.rotation.z=Math.PI/2;
+      b.position.set(sx*(w/2+.015),-h/2+sp*(r+1),.25*d*(sx>0?1:-1));G.add(b)});
+    [-1,1].forEach(sx=>{const e=new THREE.Mesh(new THREE.BoxGeometry(.006,h+.01,d+.01),mGalv);e.position.x=sx*(w/2+.004);G.add(e)});
+    return G}
+
+  /* ── 실내기 (흰 광택 몸체 · 앞 덮개를 연 모습 · 필터 · 냉각핀 · 아래 바람구멍 속 송풍팬) ── */
   const U=new THREE.Group();U.position.set(-.3,.56,0);S.add(U);
   const UW=1.3,UH=.46,UD=.34;
-  const mCase=new THREE.MeshPhysicalMaterial({color:0xffffff,roughness:.2,clearcoat:1,clearcoatRoughness:.1,transparent:true,opacity:.2,depthWrite:false});
-  const casing=new THREE.Mesh(new RoundedBoxGeometry(UW,UH,UD,4,.06),mCase);U.add(casing);
-  const edges=new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.BoxGeometry(UW-.02,UH-.02,UD-.02)),new THREE.LineBasicMaterial({color:0xaab4c0,transparent:true,opacity:.55}));U.add(edges);
-  // 뒤판 · 윗판(불투명) — 몸체 형태가 보이게
-  const mBody=new THREE.MeshStandardMaterial({color:0xf3f5f8,roughness:.4});
-  const back=new THREE.Mesh(new RoundedBoxGeometry(UW,UH,.04,3,.02),mBody);back.position.z=-UD/2+.02;back.castShadow=true;U.add(back);
-  const topP=new THREE.Mesh(new RoundedBoxGeometry(UW,.03,UD,3,.012),mBody);topP.position.y=UH/2-.015;U.add(topP);
-  // 앞 아래 바람 나오는 곳 + 날개
-  const vent=new THREE.Mesh(new RoundedBoxGeometry(UW-.12,.05,.02,2,.01),new THREE.MeshStandardMaterial({color:0x2a313b,roughness:.6}));vent.position.set(0,-UH/2+.06,UD/2-.02);U.add(vent);
-  const louver=new THREE.Mesh(new RoundedBoxGeometry(UW-.16,.012,.07,2,.005),mBody);louver.position.set(0,-UH/2+.03,UD/2-.01);louver.rotation.x=.5;U.add(louver);
+  const mBody=mWhite;
+  const back=new THREE.Mesh(new RoundedBoxGeometry(UW,UH,.03,3,.012),mBody);back.position.z=-UD/2+.015;back.castShadow=true;U.add(back);
+  const topC=new THREE.Mesh(new RoundedBoxGeometry(UW,.032,UD,4,.014),mBody);topC.position.y=UH/2-.016;topC.castShadow=true;U.add(topC);
+  [-1,1].forEach(sx=>{const sd=new THREE.Mesh(new RoundedBoxGeometry(.05,UH,UD,5,.022),mBody);sd.position.x=sx*(UW/2-.025);sd.castShadow=true;U.add(sd)});
+  const bot=new THREE.Mesh(new RoundedBoxGeometry(UW,.03,UD,4,.014),mBody);bot.position.y=-UH/2+.015;U.add(bot);
+  const lip=new THREE.Mesh(new RoundedBoxGeometry(UW-.09,.055,.035,4,.014),mBody);lip.position.set(0,-UH/2+.135,UD/2-.0175);U.add(lip);
+  const liner=new THREE.Mesh(new THREE.PlaneGeometry(UW-.1,UH-.06),mInner);liner.position.set(0,0,-UD/2+.032);U.add(liner);
+  const duct=new THREE.Mesh(new THREE.PlaneGeometry(UW-.1,.16),mDark);duct.rotation.x=-Math.PI/2+.25;duct.position.set(0,-UH/2+.04,.0);U.add(duct);
   // 표시창
-  const led=new THREE.Mesh(new THREE.CircleGeometry(.012,16),new THREE.MeshBasicMaterial({color:0x38e0c8}));led.position.set(UW/2-.16,-UH/2+.12,UD/2+.001);U.add(led);
-  // 냉각핀 (비스듬한 판 + 핀 무늬)
-  const finTex=cvs(1024,128,(g,w,h)=>{const gr=g.createLinearGradient(0,0,0,h);gr.addColorStop(0,'#c8d3de');gr.addColorStop(1,'#93a3b4');g.fillStyle=gr;g.fillRect(0,0,w,h);g.strokeStyle='rgba(60,75,95,.55)';g.lineWidth=2;for(let x=0;x<w;x+=6){g.beginPath();g.moveTo(x,0);g.lineTo(x,h);g.stroke()}
-    g.fillStyle='rgba(184,115,51,.85)';for(let y of [30,64,98])g.fillRect(0,y,w,5)});
-  const coil=new THREE.Mesh(new THREE.BoxGeometry(UW-.12,.26,.035),new THREE.MeshStandardMaterial({map:finTex,metalness:.55,roughness:.4}));coil.position.set(0,.04,.06);coil.rotation.x=-.42;coil.castShadow=true;U.add(coil);
-  // 송풍팬
-  const fan=new THREE.Mesh(new THREE.CylinderGeometry(.065,.065,UW-.2,28,1),new THREE.MeshStandardMaterial({color:0x3a414b,roughness:.6}));fan.rotation.z=Math.PI/2;fan.position.set(0,-.1,-.05);U.add(fan);
-  // 드레인판(물받이) — 냉각핀 앞 아래
-  const PAN_Y=-.15,PAN_Z=.1,PW=UW-.1;
-  const mPan=new THREE.MeshStandardMaterial({color:0xd3dae2,roughness:.55});
-  const panB=new THREE.Mesh(new THREE.BoxGeometry(PW,.014,.11),mPan);panB.position.set(0,PAN_Y,PAN_Z);U.add(panB);
-  const panF=new THREE.Mesh(new THREE.BoxGeometry(PW,.05,.012),mPan);panF.position.set(0,PAN_Y+.022,PAN_Z+.055);U.add(panF);
-  const panK=new THREE.Mesh(new THREE.BoxGeometry(PW,.05,.012),mPan);panK.position.set(0,PAN_Y+.022,PAN_Z-.055);U.add(panK);
-  [-1,1].forEach(s=>{const e=new THREE.Mesh(new THREE.BoxGeometry(.012,.05,.11),mPan);e.position.set(s*PW/2,PAN_Y+.022,PAN_Z);U.add(e)});
-  // 물받이 오염
-  const grime=cvs(512,64,(g,w,h)=>{for(let i=0;i<120;i++){const x=Math.random()*w,y=Math.random()*h,r=3+Math.random()*14;const gr=g.createRadialGradient(x,y,0,x,y,r);const c=Math.random()<.4?'30,24,16':'86,64,38';gr.addColorStop(0,'rgba('+c+',.85)');gr.addColorStop(1,'rgba('+c+',0)');g.fillStyle=gr;g.beginPath();g.arc(x,y,r,0,7);g.fill()}});
-  const mGrime=new THREE.MeshStandardMaterial({map:grime,transparent:true,opacity:0,depthWrite:false,roughness:.9});
-  const gPlane=new THREE.Mesh(new THREE.PlaneGeometry(PW-.02,.1),mGrime);gPlane.rotation.x=-Math.PI/2;gPlane.position.set(0,PAN_Y+.009,PAN_Z);U.add(gPlane);
-  // 넘치는 물 (막힘일 때 물받이 앞턱을 타고 흐름)
-  const mSheet=new THREE.MeshPhysicalMaterial({color:0x2f8fe0,roughness:.05,transparent:true,opacity:0,depthWrite:false});
-  const sheet=new THREE.Mesh(new THREE.PlaneGeometry(PW-.06,.07),mSheet);sheet.position.set(0,PAN_Y+.012,PAN_Z+.063);U.add(sheet);
-  // 물받이 물
-  const mWater=new THREE.MeshPhysicalMaterial({color:0x1677e0,roughness:.05,transmission:.15,transparent:true,opacity:.88,depthWrite:false});
-  const panW=new THREE.Mesh(new THREE.BoxGeometry(PW-.02,1,.1),mWater);panW.position.set(0,PAN_Y,PAN_Z);U.add(panW);
-  /* ── 배관 (드레인판 오른쪽 끝 → 벽 → 바닥 배수구) ── */
-  const OUT=new THREE.Vector3(-.3+PW/2-.02,.56+PAN_Y+.005,PAN_Z);   // 물받이 출구 (세계 좌표)
+  const dispTex=cvs(128,48,(g,w,h)=>{g.fillStyle='#0d1014';g.fillRect(0,0,w,h);g.fillStyle='#46c8ff';g.font='bold 30px sans-serif';g.textAlign='center';g.textBaseline='middle';g.fillText('24°',w/2,h/2+2)});
+  const disp=new THREE.Mesh(new THREE.PlaneGeometry(.075,.028),new THREE.MeshBasicMaterial({map:dispTex}));disp.position.set(UW/2-.16,-UH/2+.135,UD/2+.0005);U.add(disp);
+  // 바람 날개 (열린 상태)
+  const louver=new THREE.Mesh(new RoundedBoxGeometry(UW-.12,.008,.075,2,.003),mBody);louver.position.set(0,-UH/2+.03,UD/2+.01);louver.rotation.x=.55;U.add(louver);
+  for(let i=0;i<14;i++){const v=new THREE.Mesh(new THREE.BoxGeometry(.003,.05,.05),mInner);v.position.set(-UW/2+.12+i*(UW-.24)/13,-UH/2+.07,UD/2-.05);U.add(v)}
+  // 앞 덮개 — 위쪽 경첩으로 들어 올려 연 모습
+  const hinge=new THREE.Group();hinge.position.set(0,UH/2-.02,UD/2-.008);U.add(hinge);
+  const PH=UH-.2,front=new THREE.Mesh(new RoundedBoxGeometry(UW-.09,PH,.016,4,.007),mBody);front.position.y=-PH/2;front.castShadow=true;hinge.add(front);hinge.rotation.x=-1.12;
+  // 냉각핀 (앞 비스듬한 판 + 위 뒤쪽 판)
+  const evF=evap(UW-.14,.25,.05,6);evF.position.set(0,.055,.055);evF.rotation.x=-.33;U.add(evF);
+  const evB=evap(UW-.14,.14,.05,4);evB.position.set(0,.175,-.07);evB.rotation.x=-1.15;U.add(evB);
+  const coil=evF;
+  const ovG=new THREE.PlaneGeometry(UW-.14,.25);
+  const mDustC=new THREE.MeshStandardMaterial({map:speck('100,88,70',380,.95),transparent:true,opacity:0,depthWrite:false});
+  const dustC=new THREE.Mesh(ovG,mDustC);dustC.position.z=.027;evF.add(dustC);
+  const frostTex=cvs(512,128,(g,w,h)=>{for(let i=0;i<1400;i++){const x=Math.random()*w*.55,y=Math.random()*h;g.fillStyle='rgba(255,255,255,'+(.45+Math.random()*.55)+')';g.fillRect(x,y,1+Math.random()*4,1+Math.random()*4)}
+    const gr=g.createLinearGradient(0,0,w*.6,0);gr.addColorStop(0,'rgba(244,250,255,.9)');gr.addColorStop(1,'rgba(244,250,255,0)');g.fillStyle=gr;g.fillRect(0,0,w*.6,h)});
+  const mFrost=new THREE.MeshStandardMaterial({map:frostTex,transparent:true,opacity:0,depthWrite:false,roughness:.25});
+  const frost=new THREE.Mesh(ovG,mFrost);frost.position.z=.028;evF.add(frost);
+  // 먼지필터 2장 (가는 그물 · 회색 틀) — 냉각핀 앞
+  const meshTex=cvs(512,256,(g,w,h)=>{g.clearRect(0,0,w,h);g.strokeStyle='rgba(120,135,150,.55)';g.lineWidth=1;for(let x=0;x<w;x+=4){g.beginPath();g.moveTo(x,0);g.lineTo(x,h);g.stroke()}for(let y=0;y<h;y+=4){g.beginPath();g.moveTo(0,y);g.lineTo(w,y);g.stroke()}
+    g.strokeStyle='rgba(150,160,170,.9)';g.lineWidth=3;for(let x=0;x<=w;x+=w/6){g.beginPath();g.moveTo(x,0);g.lineTo(x,h);g.stroke()}});
+  const fw=(UW-.17)/2,fh=.27,mFrame=new THREE.MeshStandardMaterial({color:0xe4e8ec,roughness:.5});
+  const filt=new THREE.Group();filt.position.set(0,.062,.095);filt.rotation.x=-.33;U.add(filt);
+  [-1,1].forEach(sx=>{const f=new THREE.Group();f.position.x=sx*(fw/2+.006);filt.add(f);
+    f.add(new THREE.Mesh(new THREE.PlaneGeometry(fw,fh),new THREE.MeshStandardMaterial({map:meshTex,transparent:true,depthWrite:false,side:THREE.DoubleSide})));
+    [[fw,.012,0,fh/2],[fw,.012,0,-fh/2],[.012,fh,fw/2,0],[.012,fh,-fw/2,0],[.008,fh,0,0]].forEach(([a,b,x,y])=>{const r=new THREE.Mesh(new THREE.BoxGeometry(a,b,.008),mFrame);r.position.set(x,y,0);f.add(r)})});
+  const mDustF=new THREE.MeshStandardMaterial({map:speck('118,104,84',320,.95),transparent:true,opacity:0,depthWrite:false,side:THREE.DoubleSide});
+  const dustF=new THREE.Mesh(new THREE.PlaneGeometry(UW-.16,fh),mDustF);dustF.position.z=.006;filt.add(dustF);
+  // 송풍팬 (바람구멍 안쪽, 가로로 긴 날개통)
+  const fanTex=cvs(512,64,(g,w,h)=>{g.fillStyle='#6d757e';g.fillRect(0,0,w,h);g.strokeStyle='#2b3138';g.lineWidth=4;for(let x=0;x<w;x+=9){g.beginPath();g.moveTo(x,0);g.lineTo(x+5,h);g.stroke()}
+    g.fillStyle='rgba(0,0,0,.25)';for(let x=0;x<w;x+=64)g.fillRect(x,0,3,h)});
+  fanTex.wrapS=THREE.RepeatWrapping;fanTex.repeat.set(3,1);
+  const fan=new THREE.Mesh(new THREE.CylinderGeometry(.05,.05,UW-.14,32,1,true),new THREE.MeshStandardMaterial({map:fanTex,roughness:.55,side:THREE.DoubleSide}));fan.rotation.z=Math.PI/2;fan.position.set(0,-UH/2+.075,.04);U.add(fan);
+  const mMold=new THREE.MeshStandardMaterial({map:speck('18,16,12',420,1),transparent:true,opacity:0,depthWrite:false});
+  const mold=new THREE.Mesh(new THREE.CylinderGeometry(.052,.052,UW-.14,32,1,true),mMold);mold.rotation.z=Math.PI/2;mold.position.copy(fan.position);U.add(mold);
+
+
+  /* 실사 곰팡이 — 군데군데 뭉친 검푸른 점 · 번진 테두리 · 흘러내린 물때 */
+  function moldTex(base,n,w0,h0){return cvs(w0||1024,h0||256,(g,w,h)=>{
+    for(let c=0;c<n;c++){const cx=Math.random()*w,cy=Math.random()*h,R0=10+Math.random()*46;
+      const halo=g.createRadialGradient(cx,cy,0,cx,cy,R0*1.6);halo.addColorStop(0,'rgba('+base+',.35)');halo.addColorStop(1,'rgba('+base+',0)');g.fillStyle=halo;g.beginPath();g.arc(cx,cy,R0*1.6,0,7);g.fill();
+      for(let i=0;i<70;i++){const a=Math.random()*6.28,r=Math.pow(Math.random(),.7)*R0,s=.8+Math.random()*3.2;
+        const d=Math.random()<.25?'12,16,10':base;g.fillStyle='rgba('+d+','+(.45+Math.random()*.5)+')';g.beginPath();g.arc(cx+Math.cos(a)*r,cy+Math.sin(a)*r,s,0,7);g.fill()}}
+    for(let i=0;i<18;i++){const x=Math.random()*w;const gr=g.createLinearGradient(x,0,x,h);gr.addColorStop(0,'rgba('+base+',0)');gr.addColorStop(1,'rgba('+base+',.35)');g.fillStyle=gr;g.fillRect(x,h*.3,2+Math.random()*4,h*.7)}})}
+  mDustC.map=moldTex('38,48,30',70);mDustC.needsUpdate=true;
+  mMold.map=moldTex('22,24,18',90,1024,128);mMold.needsUpdate=true;
+  /* 드레인판(물받이) — 앞 냉각핀 아래 */
+  const pan=new THREE.Group();const PAN0=new THREE.Vector3(0,-.035,.125);pan.position.copy(PAN0);U.add(pan);
+  const PW=UW-.14,mPan=new THREE.MeshStandardMaterial({color:0xbfc7cf,roughness:.5});
+  const pB=new THREE.Mesh(new THREE.BoxGeometry(PW,.01,.1),mPan);pan.add(pB);
+  [[PW,.055,.008,0,.027,.05],[PW,.04,.008,0,.02,-.05],[.008,.055,.1,PW/2,.027,0],[.008,.055,.1,-PW/2,.027,0]].forEach(([a,b,c,x,y,z])=>{const m=new THREE.Mesh(new THREE.BoxGeometry(a,b,c),mPan);m.position.set(x,y,z);pan.add(m)});
+  const mPM=new THREE.MeshStandardMaterial({map:moldTex('58,42,20',60),transparent:true,opacity:1,depthWrite:false,roughness:.9});
+  const pmT=new THREE.Mesh(new THREE.PlaneGeometry(PW,.1),mPM);pmT.rotation.x=-Math.PI/2;pmT.position.y=.007;pan.add(pmT);
+  const pmF=new THREE.Mesh(new THREE.PlaneGeometry(PW,.055),mPM);pmF.position.set(0,.027,.0545);pan.add(pmF);
+  const spout=new THREE.Mesh(new THREE.CylinderGeometry(.012,.012,.05,12),mPan);spout.rotation.z=Math.PI/2;spout.position.set(PW/2+.02,.005,0);pan.add(spout);
+  /* ── 드레인판 물 · 넘치는 물 · 오염 (실사) ── */
+  const mWater=new THREE.MeshPhysicalMaterial({color:0x5aa9e6,roughness:.04,metalness:0,transmission:.35,thickness:.05,ior:1.33,clearcoat:1,clearcoatRoughness:.04,transparent:true,opacity:.82,depthWrite:false});
+  const panW=new THREE.Mesh(new THREE.BoxGeometry(PW-.02,1,.096),mWater);pan.add(panW);
+  const sheetTex=cvs(256,128,(g,w,h)=>{for(let i=0;i<46;i++){const x=Math.random()*w,ww=2+Math.random()*7;const gr=g.createLinearGradient(0,0,0,h);gr.addColorStop(0,'rgba(255,255,255,.95)');gr.addColorStop(1,'rgba(255,255,255,.15)');g.fillStyle=gr;g.fillRect(x,0,ww,h*(.5+Math.random()*.5))}});
+  const mSheet=new THREE.MeshPhysicalMaterial({color:0x6db3ea,map:sheetTex,roughness:.05,clearcoat:1,transparent:true,opacity:0,depthWrite:false});
+  const sheet=new THREE.Mesh(new THREE.PlaneGeometry(PW-.06,.08),mSheet);sheet.position.set(0,.01,.06);pan.add(sheet);
+  mPM.opacity=0;
+  /* 투시: 드레인판 앞 아래 몸체(앞 턱)를 반투명으로 — 물받이 수위 · 넘침이 보이게 */
+  const mGlass=new THREE.MeshPhysicalMaterial({color:0xffffff,roughness:.15,clearcoat:1,transparent:true,opacity:.28,depthWrite:false});lip.material=mGlass;
+  /* ── 바닥 하수구 트랩 (사각 스테인리스 · 구멍 덮개) ── */
   const HX=1.25,HZ=-.12;
-  const A=[OUT.clone(),new THREE.Vector3(.48,.36,.02),new THREE.Vector3(.68,.3,HZ),new THREE.Vector3(.88,.22,HZ),new THREE.Vector3(1.06,.12,HZ),new THREE.Vector3(1.23,-.08,HZ),new THREE.Vector3(HX,-.32,HZ),new THREE.Vector3(HX,-.56,HZ),new THREE.Vector3(HX,FLOOR+.1,HZ)];
+  const drain=new THREE.Group();drain.position.set(HX,FLOOR+.003,-.02);S.add(drain);
+  const mSS=new THREE.MeshStandardMaterial({color:0xc8cdd2,metalness:.9,roughness:.22});
+  const tFrame=new THREE.Mesh(new THREE.BoxGeometry(.22,.006,.22),mSS);drain.add(tFrame);
+  const grate=cvs(256,256,(g,w,h)=>{g.fillStyle='#cfd4d9';g.fillRect(0,0,w,h);g.fillStyle='#15181c';for(let i=0;i<7;i++)for(let j=0;j<7;j++){g.beginPath();g.arc(28+i*33,28+j*33,8,0,7);g.fill()}});
+  const tg=new THREE.Mesh(new THREE.PlaneGeometry(.19,.19),new THREE.MeshStandardMaterial({map:grate,metalness:.85,roughness:.25}));tg.rotation.x=-Math.PI/2;tg.position.y=.0035;drain.add(tg);
+  /* ── 배수 호스: 반투명 주름 호스 (안의 물이 보이게) ── */
+  const OUT=new THREE.Vector3();spout.getWorldPosition(OUT);OUT.x+=.03;
+  const A=[OUT.clone(),new THREE.Vector3(.5,.36,.03),new THREE.Vector3(.68,.3,HZ),new THREE.Vector3(.88,.22,HZ),new THREE.Vector3(1.06,.12,HZ),new THREE.Vector3(1.23,-.08,HZ),new THREE.Vector3(HX,-.32,HZ),new THREE.Vector3(HX,-.56,HZ),new THREE.Vector3(HX,FLOOR+.1,HZ)];
   // 기울기 불량: 처졌다가(U) 다시 올라간 뒤 내려감
-  const B=[OUT.clone(),new THREE.Vector3(.46,.28,.02),new THREE.Vector3(.64,.02,HZ),new THREE.Vector3(.84,.02,HZ),new THREE.Vector3(1.06,.36,HZ),new THREE.Vector3(1.23,.2,HZ),new THREE.Vector3(HX,-.22,HZ),new THREE.Vector3(HX,-.56,HZ),new THREE.Vector3(HX,FLOOR+.1,HZ)];
-  const mHose=new THREE.MeshPhysicalMaterial({color:0xc3ccd7,roughness:.12,metalness:0,transparent:true,opacity:.5,depthWrite:false,side:THREE.DoubleSide});
-  const mHoseRim=new THREE.MeshStandardMaterial({color:0x9aa6b5,roughness:.5});
-  const hose=new THREE.Mesh(new THREE.BufferGeometry(),mHose);S.add(hose);
-  const pool=new THREE.Mesh(new THREE.BufferGeometry(),mWater.clone());S.add(pool);
-  const endCap=new THREE.Mesh(new THREE.TorusGeometry(.052,.01,8,24),mHoseRim);endCap.rotation.x=Math.PI/2;S.add(endCap);
-  const inCap=new THREE.Mesh(new THREE.CylinderGeometry(.058,.058,.05,24),mHoseRim);inCap.rotation.z=Math.PI/2;inCap.position.copy(OUT).add(new THREE.Vector3(.03,0,0));S.add(inCap);
-  // 벽 고정 클립
-  const clips=[];for(let i=0;i<3;i++){const c=new THREE.Mesh(new THREE.BoxGeometry(.03,.09,.05),mHoseRim);S.add(c);clips.push(c)}
+  const B=[OUT.clone(),new THREE.Vector3(.48,.28,.03),new THREE.Vector3(.64,.02,HZ),new THREE.Vector3(.84,.02,HZ),new THREE.Vector3(1.06,.36,HZ),new THREE.Vector3(1.23,.2,HZ),new THREE.Vector3(HX,-.22,HZ),new THREE.Vector3(HX,-.56,HZ),new THREE.Vector3(HX,FLOOR+.1,HZ)];
+  const ribTex=cvs(64,64,(g,w,h)=>{for(let x=0;x<w;x++){const v=Math.round(150+60*Math.sin(x/w*Math.PI*2));g.fillStyle='rgb('+v+','+v+','+v+')';g.fillRect(x,0,1,h)}});
+  ribTex.wrapS=ribTex.wrapT=THREE.RepeatWrapping;ribTex.repeat.set(150,1);ribTex.colorSpace=THREE.NoColorSpace;
+  const mHose=new THREE.MeshPhysicalMaterial({color:0xdfe7ee,roughness:.18,bumpMap:ribTex,bumpScale:2.4,clearcoat:.8,clearcoatRoughness:.15,transparent:true,opacity:.42,depthWrite:false,side:THREE.DoubleSide});
+  const mHoseRim=new THREE.MeshStandardMaterial({color:0xe9ecef,roughness:.45});
+  const hose=new THREE.Mesh(new THREE.BufferGeometry(),mHose);hose.castShadow=true;hose.renderOrder=2;S.add(hose);
+  const pool=new THREE.Mesh(new THREE.BufferGeometry(),mWater.clone());pool.material.opacity=0;S.add(pool);
+  const endCap=new THREE.Mesh(new THREE.TorusGeometry(.046,.009,10,28),mHoseRim);endCap.rotation.x=Math.PI/2;S.add(endCap);
+  const inCap=new THREE.Mesh(new THREE.CylinderGeometry(.03,.03,.05,20),mHoseRim);inCap.rotation.z=Math.PI/2;inCap.position.copy(OUT).add(new THREE.Vector3(-.01,0,0));S.add(inCap);
+  // 벽 고정 새들 (흰 플라스틱 반원 + 나사)
+  const clips=[];for(let i=0;i<3;i++){const c=new THREE.Group();const arc=new THREE.Mesh(new THREE.TorusGeometry(.052,.008,8,20,Math.PI),mHoseRim);arc.rotation.y=Math.PI/2;c.add(arc);
+    [-1,1].forEach(s=>{const f=new THREE.Mesh(new THREE.BoxGeometry(.02,.03,.006),mHoseRim);f.position.set(0,0,0);c.add(f)});S.add(c);clips.push(c)}
   let curve=null,lastS=-1,lastMode='';
   function bezPts(s){return A.map((a,i)=>a.clone().lerp(B[i],s))}
-  // 막힘 덩어리
+  // 막힘 덩어리 — 젖은 곰팡이 · 먼지 슬러지 (울퉁불퉁 · 광택)
   const PLUG_T=.2;
-  const mSludge=new THREE.MeshStandardMaterial({color:0x4e3a22,roughness:.95});
-  const plug=new THREE.Mesh(new THREE.DodecahedronGeometry(.058,1),mSludge);S.add(plug);
-  const bits=[];for(let i=0;i<7;i++){const b=new THREE.Mesh(new THREE.DodecahedronGeometry(.018+Math.random()*.012,0),mSludge);S.add(b);bits.push(b)}
+  const slTex=cvs(256,256,(g,w,h)=>{g.fillStyle='#4a3722';g.fillRect(0,0,w,h);for(let i=0;i<900;i++){const c=Math.random();g.fillStyle=c<.3?'rgba(20,16,10,.7)':c<.6?'rgba(110,84,46,.6)':'rgba(70,80,40,.5)';g.beginPath();g.arc(Math.random()*w,Math.random()*h,1+Math.random()*5,0,7);g.fill()}});
+  const mSludge=new THREE.MeshPhysicalMaterial({map:slTex,bumpMap:slTex,bumpScale:3,roughness:.55,clearcoat:.6,clearcoatRoughness:.3});
+  function lumpy(r,d){const gg=new THREE.IcosahedronGeometry(r,d),p=gg.attributes.position;for(let i=0;i<p.count;i++){const k=1+(Math.random()-.5)*.35;p.setXYZ(i,p.getX(i)*k,p.getY(i)*k,p.getZ(i)*k)}gg.computeVertexNormals();return gg}
+  const plug=new THREE.Mesh(lumpy(.04,2),mSludge);S.add(plug);
+  const bits=[];for(let i=0;i<7;i++){const b=new THREE.Mesh(lumpy(.016+Math.random()*.01,1),mSludge);S.add(b);bits.push(b)}
   function build(s,m){
     curve=new THREE.CatmullRomCurve3(bezPts(s),false,'centripetal');
-    hose.geometry.dispose();hose.geometry=new THREE.TubeGeometry(curve,140,.05,16,false);
+    hose.geometry.dispose();hose.geometry=new THREE.TubeGeometry(curve,160,.044,18,false);
     const end=curve.getPoint(1);endCap.position.copy(end);
-    [.38,.6,.82].forEach((t,i)=>{const p=curve.getPoint(t);clips[i].position.set(p.x,p.y,WALLZ+.03)});
-    // 고인 물 구간
+    [.38,.6,.82].forEach((t,i)=>{const p=curve.getPoint(t);clips[i].position.set(p.x,p.y,p.z)});
     let pts=[];
     if(m==='cl'){for(let i=0;i<=24;i++)pts.push(curve.getPoint(i/24*(PLUG_T-.01)))}
     else if(m==='dr'){for(let i=0;i<=60;i++)pts.push(curve.getPoint(i/60*.995))}
@@ -567,24 +644,23 @@ try{
       let st=-1,en=-1;for(let i=0;i<=N;i++){if(ps[i].y<lvl){if(st<0)st=i;en=i}else if(st>=0)break}
       if(st>=0)pts=ps.slice(st,en+1)}
     pool.geometry.dispose();
-    if(pts.length>2){pool.geometry=new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts),60,.038,12,false);pool.visible=true}else{pool.geometry=new THREE.BufferGeometry();pool.visible=false}
+    if(pts.length>2){pool.geometry=new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts),60,.034,12,false);pool.visible=true}else{pool.geometry=new THREE.BufferGeometry();pool.visible=false}
   }
-  /* ── 물방울 ── */
-  const mDrop=new THREE.MeshPhysicalMaterial({color:0x1677e0,roughness:.05,transmission:.1,transparent:true,opacity:.95});
-  const dGeo=new THREE.SphereGeometry(.026,12,8);
+  /* ── 물방울 (투명 · 반짝임) ── */
+  const mDrop=new THREE.MeshPhysicalMaterial({color:0x4aa0e6,roughness:.02,transmission:.45,thickness:.04,ior:1.33,clearcoat:1,transparent:true,opacity:.92});
+  const dGeo=new THREE.SphereGeometry(.022,14,10);
   const flow=[];for(let i=0;i<22;i++){const d=new THREE.Mesh(dGeo,mDrop);d.userData={t:-i*.05,fall:0,vy:0};S.add(d);flow.push(d)}
-  // 실내로 떨어지는 물
-  const drips=[];const ddGeo=new THREE.SphereGeometry(.038,14,10);for(let i=0;i<10;i++){const d=new THREE.Mesh(ddGeo,mDrop);d.scale.set(1,1.5,1);d.visible=false;d.userData={on:false,vy:0};S.add(d);drips.push(d)}
-  const puddle=new THREE.Mesh(new THREE.CircleGeometry(1,48),new THREE.MeshPhysicalMaterial({color:0x3d93e6,roughness:.02,transparent:true,opacity:.7,depthWrite:false}));
-  puddle.rotation.x=-Math.PI/2;puddle.position.set(-.3,FLOOR+.004,.42);puddle.scale.set(.001,.001,1);S.add(puddle);
+  const drips=[];const ddGeo=new THREE.SphereGeometry(.03,16,12);for(let i=0;i<10;i++){const d=new THREE.Mesh(ddGeo,mDrop);d.scale.set(1,1.6,1);d.visible=false;d.userData={on:false,vy:0};S.add(d);drips.push(d)}
+  const mPud=new THREE.MeshPhysicalMaterial({color:0x5ea6e4,roughness:.02,metalness:.15,clearcoat:1,clearcoatRoughness:0,transparent:true,opacity:.72,depthWrite:false});
+  function blob(){const sh=new THREE.Shape();const N=36;for(let i=0;i<=N;i++){const a=i/N*Math.PI*2,r=1+.18*Math.sin(a*3+1)+.1*Math.sin(a*5+2);const x=Math.cos(a)*r,y=Math.sin(a)*r;i?sh.lineTo(x,y):sh.moveTo(x,y)}return new THREE.ShapeGeometry(sh)}
+  const UX=U.position.x;
+  const puddle=new THREE.Mesh(blob(),mPud);puddle.rotation.x=-Math.PI/2;puddle.position.set(UX,FLOOR+.004,.42);puddle.scale.set(.001,.001,1);S.add(puddle);
   let pud=0;
-  // 하수구 막힘 — 배수구 위 찌꺼기 · 배수구 둘레 물 고임
-  const dSl=new THREE.Mesh(new THREE.CircleGeometry(.095,32),mSludge);dSl.rotation.x=-Math.PI/2;dSl.position.set(1.25,FLOOR+.006,-.04);dSl.scale.setScalar(.001);S.add(dSl);
-  const dPud=new THREE.Mesh(new THREE.CircleGeometry(1,40),puddle.material);dPud.rotation.x=-Math.PI/2;dPud.position.set(1.22,FLOOR+.004,.02);dPud.scale.set(.001,.001,1);S.add(dPud);
-  /* ── 조명 ── */
+  const dSl=new THREE.Mesh(new THREE.PlaneGeometry(.2,.2),new THREE.MeshStandardMaterial({map:moldTex('58,42,20',22,256,256),transparent:true,depthWrite:false,roughness:.6}));dSl.rotation.x=-Math.PI/2;dSl.position.set(HX,FLOOR+.008,-.02);dSl.scale.setScalar(.001);S.add(dSl);
+  const dPud=new THREE.Mesh(blob(),mPud);dPud.rotation.x=-Math.PI/2;dPud.position.set(HX-.03,FLOOR+.005,.04);dPud.scale.set(.001,.001,1);S.add(dPud);
+  /* 조명 */
   S.add(new THREE.HemisphereLight(0xffffff,0xb8c2cf,.6));
-  const key=new THREE.DirectionalLight(0xffffff,2);key.position.set(2.2,3.4,3);key.castShadow=true;key.shadow.mapSize.set(1024,1024);key.shadow.radius=5;
-  Object.assign(key.shadow.camera,{left:-3,right:3,top:3,bottom:-3});S.add(key);
+  const key=new THREE.DirectionalLight(0xfff3e2,2.3);key.position.set(2.2,3.4,3);key.castShadow=true;key.shadow.mapSize.set(MOB?1024:2048,MOB?1024:2048);key.shadow.bias=-.0004;key.shadow.radius=5;Object.assign(key.shadow.camera,{left:-3,right:3,top:3,bottom:-3});S.add(key);
   const rim=new THREE.DirectionalLight(0xcfe6ff,.6);rim.position.set(-2.5,1.2,2);S.add(rim);
   /* ── 화면 맞춤 ── */
   function size(){const w=cv.clientWidth||340,h=Math.round(w*300/360);R.setSize(w,h,false);C.aspect=w/h;C.updateProjectionMatrix()}
@@ -593,47 +669,49 @@ try{
   /* ── 움직임 ── */
   let mode=window.AC_MODE||'ok',ks=mode==='sl'?1:0,kc=mode==='cl'?1:0,kd=0,kl=0,vis=true,last=performance.now(),dripClock=0;
   window.addEventListener('acmode',e=>{mode=e.detail});
+  /* 화면 밖 판단(IntersectionObserver)은 미리보기 창에서 틀리게 나와 3D 가 안 그려짐 → 탭이 숨겨질 때만 멈춤 */
+  document.addEventListener('visibilitychange',()=>{vis=!document.hidden});
+  const PW0=new THREE.Vector3();pan.getWorldPosition(PW0);
   function spawnDrip(){const d=drips.find(x=>!x.userData.on);if(!d)return;d.userData.on=true;d.userData.vy=0;d.visible=true;
-    d.position.set(-.3+(Math.random()-.5)*.75,.56-UH/2+.005,.12+Math.random()*.03)}
-  function frame(now){
-    const dt=Math.min(.05,(now-last)/1000);last=now;
-    if(vis){const t=now/1000;
-      ks+=((mode==='sl'?1:0)-ks)*.05;kc+=((mode==='cl'?1:0)-kc)*.06;kd+=((mode==='dr'?1:0)-kd)*.06;
-      const lvT=mode==='cl'||mode==='dr'?1:(mode==='sl'?.55:0);kl+=(lvT-kl)*.03;
-      const sQ=Math.round(ks*200)/200;if(sQ!==lastS||mode!==lastMode){build(sQ,mode);lastS=sQ;lastMode=mode}
-      // 고인 물 · 찌꺼기 · 막힘
-      pool.material.opacity=.92*Math.max(kc,ks,kd);dSl.scale.setScalar(Math.max(.001,kd));const dp=.001+.2*kd;dPud.scale.set(dp*1.4,dp*.8,1);
-      plug.position.copy(curve.getPoint(PLUG_T));plug.scale.setScalar(Math.max(.001,kc));
-      let low=null;if(mode==='sl'){let ly=9;for(let i=0;i<=60;i++){const p=curve.getPoint(.12+i/60*.4);if(p.y<ly){ly=p.y;low=p}}}
-      bits.forEach((b,i)=>{if(low){b.position.set(low.x+(i-3)*.04,low.y-.03,low.z+((i%2)-.5)*.02)}b.scale.setScalar(Math.max(.001,ks))});
-      mGrime.opacity=Math.min(1,kc+ks*.8+kd*.5);mSheet.opacity=.55*Math.max(kc,kd)*(.75+.25*Math.sin(t*6));
-      // 물받이 수위
-      const wl=.006+.034*kl;panW.scale.y=wl;panW.position.y=PAN_Y+.007+wl/2;
-      // 배관 속 물방울
-      const sp=mode==='ok'?.3:(mode==='sl'?.09:.25);
-      flow.forEach((d,i)=>{const u=d.userData;
-        if(u.fall){u.vy-=9.8*dt*.35;d.position.y+=u.vy*dt;if(d.position.y<FLOOR+.02){u.fall=0;u.t=-Math.random()*.25}d.visible=mode!=='cl'&&mode!=='dr';return}
-        if(mode==='dr'){const tg=1-.02-i*.046;u.t+=(tg-u.t)*.08;d.visible=true;d.position.copy(curve.getPoint(Math.max(0,Math.min(1,u.t))));return}
-        if(mode==='cl'){const tg=Math.max(0,PLUG_T-.03-i*.013);u.t+=(tg-u.t)*.08;if(i*.013>PLUG_T-.03){d.visible=false;return}}
-        else{let s2=sp;if(mode==='sl'&&u.t>.18&&u.t<.5)s2*=.35;u.t+=s2*dt;if(u.t>1){u.fall=1;u.vy=0;const e=curve.getPoint(1);d.position.copy(e);d.visible=true;return}}
-        if(u.t<0){d.visible=false;return}d.visible=true;d.position.copy(curve.getPoint(Math.min(1,u.t)))});
-      // 실내로 떨어지는 물
-      const rate=mode==='cl'||mode==='dr'?3.2:(mode==='sl'?.9:0);dripClock+=dt*rate*(kl>.5||mode==='sl'?1:0);
-      if(dripClock>1){dripClock=0;spawnDrip()}
-      drips.forEach(d=>{const u=d.userData;if(!u.on)return;u.vy-=9.8*dt*.5;d.position.y+=u.vy*dt;if(d.position.y<FLOOR+.02){u.on=false;d.visible=false;pud=Math.min(1,pud+.12)}});
-      if(mode==='ok')pud=Math.max(0,pud-dt*.25);
-      const ps=.06+.46*pud;puddle.scale.set(ps*1.4,ps*.7,1);puddle.visible=pud>.01;
-      // 카메라
-      const sw=Math.sin(t*.3)*.035;C.position.set(.17+Math.sin(.24+sw)*3.95,.75,Math.cos(.24+sw)*3.95);C.lookAt(.17,-.03,0);
-      R.render(S,C);
-      place(hs[0],new THREE.Vector3(-.82,.56+PAN_Y-.12,PAN_Z+.08));
-      place(hs[1],(mode==='dr'?new THREE.Vector3(.98,FLOOR+.36,.1):mode==='cl'?curve.getPoint(PLUG_T):(mode==='sl'&&low?low:curve.getPoint(.5))).clone().add(new THREE.Vector3(0,-.17,0)));
-      place(hs[2],new THREE.Vector3(-.8,FLOOR+.03,.5))}
-    requestAnimationFrame(frame)}
+    d.position.set(PW0.x+(Math.random()-.5)*.8,PW0.y-.01,PW0.z+.06+Math.random()*.02)}
+  function frame(now){try{step(now)}catch(er){try{console.warn('3D',er);R.render(S,C)}catch(x){}}requestAnimationFrame(frame)}
+  function step(now){
+    const dt=Math.max(0,Math.min(.05,(now-last)/1000));last=now;if(!vis)return;const t=now/1000;
+    ks+=((mode==='sl'?1:0)-ks)*.05;kc+=((mode==='cl'?1:0)-kc)*.06;kd+=((mode==='dr'?1:0)-kd)*.06;
+    const lvT=mode==='cl'||mode==='dr'?1:(mode==='sl'?.55:0);kl+=(lvT-kl)*.03;
+    const sQ=Math.round(ks*200)/200;if(sQ!==lastS||mode!==lastMode){build(sQ,mode);lastS=sQ;lastMode=mode}
+    pool.material.opacity=.85*Math.max(kc,ks,kd);dSl.scale.setScalar(Math.max(.001,kd));const dp=.001+.2*kd;dPud.scale.set(dp*1.3,dp*.8,1);
+    plug.position.copy(curve.getPoint(PLUG_T));plug.scale.setScalar(Math.max(.001,kc));
+    let low=null;if(mode==='sl'){let ly=9;for(let i=0;i<=60;i++){const p=curve.getPoint(.12+i/60*.4);if(p.y<ly){ly=p.y;low=p}}}
+    bits.forEach((b,i)=>{if(low){b.position.set(low.x+(i-3)*.035,low.y-.026,low.z+((i%2)-.5)*.02)}b.scale.setScalar(Math.max(.001,ks))});
+    mPM.opacity=Math.min(1,kc+ks*.8+kd*.5);mSheet.opacity=.75*Math.max(kc,kd);sheetTex.offset.y=-(t*1.6)%1;
+    // 물받이 수위
+    const wl=.004+.04*kl;panW.scale.y=wl;panW.position.y=.006+wl/2;
+    // 배관 속 물방울
+    const sp=mode==='ok'?.3:(mode==='sl'?.09:.25);
+    flow.forEach((d,i)=>{const u=d.userData;
+      if(u.fall){u.vy-=9.8*dt*.35;d.position.y+=u.vy*dt;if(d.position.y<FLOOR+.02){u.fall=0;u.t=-Math.random()*.25}d.visible=mode!=='cl'&&mode!=='dr';return}
+      if(mode==='dr'){const tg=1-.02-i*.046;u.t+=(tg-u.t)*.08;d.visible=true;d.position.copy(curve.getPoint(Math.max(0,Math.min(1,u.t))));return}
+      if(mode==='cl'){const tg=Math.max(0,PLUG_T-.03-i*.013);u.t+=(tg-u.t)*.08;if(i*.013>PLUG_T-.03){d.visible=false;return}}
+      else{let s2=sp;if(mode==='sl'&&u.t>.18&&u.t<.5)s2*=.35;u.t+=s2*dt;if(u.t>1){u.fall=1;u.vy=0;const e=curve.getPoint(1);d.position.copy(e);d.visible=true;return}}
+      if(u.t<0){d.visible=false;return}d.visible=true;d.position.copy(curve.getPoint(Math.max(0,Math.min(1,u.t))))});
+    // 실내로 떨어지는 물
+    const rate=mode==='cl'||mode==='dr'?3.2:(mode==='sl'?.9:0);dripClock+=dt*rate*(kl>.5||mode==='sl'?1:0);
+    if(dripClock>1){dripClock=0;spawnDrip()}
+    drips.forEach(d=>{const u=d.userData;if(!u.on)return;u.vy-=9.8*dt*.5;d.position.y+=u.vy*dt;if(d.position.y<FLOOR+.02){u.on=false;d.visible=false;pud=Math.min(1,pud+.12)}});
+    if(mode==='ok')pud=Math.max(0,pud-dt*.25);
+    const ps=.06+.42*pud;puddle.scale.set(ps*1.4,ps*.7,1);puddle.visible=pud>.01;
+    // 카메라
+    const sw=Math.sin(t*.3)*.035;C.position.set(.17+Math.sin(.2+sw)*4.05,.62,Math.cos(.2+sw)*4.05);C.lookAt(.17,.02,0);
+    R.render(S,C);
+    place(hs[0],PW0.clone().add(new THREE.Vector3(-.52,-.1,.1)));
+    place(hs[1],(mode==='dr'?new THREE.Vector3(.98,FLOOR+.36,.1):mode==='cl'?curve.getPoint(PLUG_T):(mode==='sl'&&low?low:curve.getPoint(.5))).clone().add(new THREE.Vector3(0,-.17,0)));
+    place(hs[2],new THREE.Vector3(UX-.5,FLOOR+.03,.5));
+  }
   size();addEventListener('resize',size);
-  if('IntersectionObserver' in window)new IntersectionObserver(es=>{vis=es[0].isIntersecting},{threshold:0}).observe(cv);
   build(0,mode);fig.classList.add('r3');size();requestAnimationFrame(frame);
-}catch(err){/* 3D 를 못 쓰면 평면 그림 그대로 */}
+}catch(err){fig.classList.add('nog');/* 3D 를 못 쓰면 평면 그림 그대로 */}
 </script>
+
 </body>
 </html>
