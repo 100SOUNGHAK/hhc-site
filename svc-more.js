@@ -1,15 +1,16 @@
 /* 🏠 서비스 방법 안내장 아래 「해피홈케어 서비스 방법 안내 — 다른 안내도 보기」 줄 (2026-12-03)
-   ·쓰는 곳: aircon-ways · curtain-ways · fabric-ways · washer-ways · moveout
+   ·쓰는 곳: aircon-ways · curtain-ways · fabric-ways · washer-ways · moveout · fees(추가비용 — 2026-12-03, 서비스 안내로 받았을 때만)
    ·전자명함 「서비스 방법 안내」에서 여러 개를 골라 보내면 s=acw,cu3 처럼 고른 순서가 붙음 → 보내드린 안내 먼저
    ·ac-more.js(에어컨 알고 쓰면 다릅니다)와 같은 방식 · 그림은 gth-acw.jpg 등 (공유 그림 오른쪽 사진 부분) */
 (function(){
-  var K=['acw','cu3','fbw','wmw','mvo'];
+  var K=['acw','cu3','fbw','wmw','mvo','fee'];
   var D={
     acw:{u:'/aircon-ways',th:'gth-acw.jpg',ko:['에어컨 세척 4가지 방법','기본 · 약품 · 스팀 · 전체분해 비교'],en:['4 ways to clean your air-con','Basic · chemical · steam · overhaul']},
     cu3:{u:'/curtain-ways',th:'gth-cu3.jpg',ko:['커튼 세탁 3가지 방법','수거세탁 · 현장 스팀 · 약식 스팀'],en:['3 ways to clean your curtains','Pick-up · on-site steam · quick steam']},
     fbw:{u:'/fabric-ways',th:'gth-fbw.jpg',ko:['매트리스 · 쇼파 세탁 2가지 방법','건식살균 · 습식스팀세탁'],en:['2 ways to clean sofa & mattress','Dry sanitising · wet steam']},
     wmw:{u:'/washer-ways',th:'gth-wmw.jpg',ko:['세탁기 · 건조기 완전 분해 세척','분해 전후 실제 사진'],en:['Washer & dryer full teardown','Real before & after']},
-    mvo:{u:'/moveout',th:'gth-mvo.jpg',ko:['이사 나갈 때 꼭 필요한 서비스','에어컨 기본세척 · 커튼 스팀'],en:['Moving out? 2 services you need','Air-con basic · curtain steam']}
+    mvo:{u:'/moveout',th:'gth-mvo.jpg',ko:['이사 나갈 때 꼭 필요한 서비스','에어컨 기본세척 · 커튼 스팀'],en:['Moving out? 2 services you need','Air-con basic · curtain steam']},
+    fee:{u:'/fees',th:'gth-fee.jpg',ko:['추가비용 안내','최소청구 · 주차비 · 예약보증금'],en:['Extra charges','Min. charge · parking · deposit']}
   };
   var qs=new URLSearchParams(location.search);
   var S=(qs.get('s')||'').split(',').filter(function(k){return D[k]});
@@ -28,9 +29,15 @@
     '@media (prefers-reduced-motion:reduce){.svm-c{transition:none}}';
   var st=document.createElement('style');st.textContent=css;document.head.appendChild(st);
   var box=document.createElement('section');box.className='svm';box.setAttribute('aria-label','Service guides');
+  if(cur==='fee'){
+    /* 추가비용 화면: 서비스 안내와 함께 받았을 때만 이 줄 (아니면 pr-more.js 가격 · 비용 줄) */
+    if(!S.some(function(k){return k!=='fee'})){st.remove();return}
+    var app=document.getElementById('app');if(!app)return;app.parentNode.insertBefore(box,app.nextSibling);box.style.marginBottom='110px';
+  }else{
   var host=document.querySelector('.wrap')||document.querySelector('.pg');if(!host)return;
   var foot=host.querySelector(':scope > .note:last-of-type')||host.querySelector(':scope > .foot');
   if(foot)host.insertBefore(box,foot);else host.appendChild(box);
+  }
   function esc(s){return String(s).replace(/[&<>"]/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]})}
   function render(){
     var E=document.documentElement.lang==='en',L=E?'en':'ko',many=S.length>1;
