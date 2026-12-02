@@ -1,9 +1,10 @@
 /* 👑 멤버십 · 공동계약 안내장 아래 「다음 안내」 카드 (2026-12-03)
-   ·쓰는 곳: membership.html · joint.html — 전자명함 「멤버십 안내」에서 둘 다 골라 보내면 s=mem,jnt 처럼 순서가 붙음
+   ·쓰는 곳: smart.html · membership.html · joint.html (2026-12-03 비용 절감 추가) — 전자명함 「멤버십 안내」에서 둘 다 골라 보내면 s=mem,jnt 처럼 순서가 붙음
    ·지금 보는 안내 말고 다른 하나를 보여 줌 (보내드린 안내면 금색 표시) · svc-more.js 와 같은 방식 */
 (function(){
-  var K=['mem','jnt'];
+  var K=['sav','mem','jnt'];
   var D={
+    sav:{u:'/smart',th:'gth-sav.jpg',ko:['스마트하게 비용 절감하는 방법','같은 돈으로 더 많이 받는 방법'],en:['Smart ways to save','Get more for the same money']},
     mem:{u:'/membership',th:'gth-mem.jpg',ko:['해피 멤버십 패키지','납부금액보다 더 많이 쓰는 멤버십'],en:['Happy membership packages','Use more than you pay']},
     jnt:{u:'/joint',th:'gth-jnt.jpg',ko:['함께 가입하는 공동계약','가족 · 이웃과 한 단계 위 등급으로'],en:['Joint membership','A higher tier, together']}
   };
@@ -25,12 +26,14 @@
   var st=document.createElement('style');st.textContent=css;document.head.appendChild(st);
   var box=document.createElement('section');box.className='pkm';box.setAttribute('aria-label','Membership guides');
   var app=document.getElementById('app'),mb=document.getElementById('mpBot')||document.getElementById('mbBody'),mc=mb&&mb.parentNode;
-  if(cur==='jnt'&&app){app.parentNode.insertBefore(box,app.nextSibling);}
+  var smc=document.querySelector('.sm-cards');
+  if(cur==='sav'&&smc){smc.parentNode.insertBefore(box,smc.nextSibling);}
+  else if(cur==='jnt'&&app){app.parentNode.insertBefore(box,app.nextSibling);}
   else if(mc){mc.insertBefore(box,mb.nextSibling);}else return;
   /* 회사 정보 줄은 이 줄 아래로 (안내장이 다시 그려져도) */
   function foot(){var f=cur==='jnt'?app&&app.querySelector(':scope > .jn-ft'):document.querySelector('#mpBot > .mb-ft');if(f&&box.nextSibling!==f)box.parentNode.insertBefore(f,box.nextSibling);}
-  try{new MutationObserver(function(){setTimeout(foot,0)}).observe(cur==='jnt'?app:document.getElementById('mpBot')||mc,{childList:true})}catch(e){}
-  setTimeout(foot,300);
+  if(cur!=='sav')try{new MutationObserver(function(){setTimeout(foot,0)}).observe(cur==='jnt'?app:document.getElementById('mpBot')||mc,{childList:true})}catch(e){}
+  if(cur!=='sav')setTimeout(foot,300);
   function esc(s){return String(s).replace(/[&<>"]/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]})}
   function render(){
     var E=document.documentElement.lang==='en',L=E?'en':'ko',many=S.length>1;
