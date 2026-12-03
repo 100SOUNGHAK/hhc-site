@@ -6346,6 +6346,20 @@ window.__fmLoad=async function(id){
   try{var s=await getDoc(doc(DB,'insp_fieldmemos',id));return (s.exists()&&s.data())||null;}catch(e){console.error('fieldmemo load:',e);return null;}
 };
 
+// ── 현장 메모 → 고객 보고서 「문제 부위 한눈에」 (2026-12-04)
+//   현장 메모(#m31-memo)는 관리자 전용이지만, 에어컨 부품 낱말이 있는 줄만 골라 memoParts 로 보고서에 함께 저장합니다.
+//   「거실1: 실외기 컴프레샤 고장」 · 「안방: 냉매 부족(누설)」 → 고객 화면이 그 에어컨 3D의 컴프레서 · 냉매 배관에 표시. 「고객:」 줄은 제외
+function memoPartsFromField(){
+  var t=(document.getElementById('m31-memo')||{}).value||'',out=[];
+  var PART=/압축기|컴프|냉매|누설|배관|단열|가스|드레인|배수|물\s*샘|물\s*떨어|응축|콘덴서|실외기|필터|패널|에바|증발|열교환|냄새|곰팡|블로워|송풍|팬|소음|진동|전기|전원|결선|리모컨|기판|PCB|컨트롤/i;
+  t.split(/\n/).forEach(function(line){
+    line.split(/[.,;]\s*(?=[^\s:：.,]{1,12}\s*[:：])/).forEach(function(x){x=x.trim();if(!x)return;
+      var m=x.match(/^([^:：]{1,12})[:：]\s*([\s\S]*)$/),loc=m?m[1].trim():'',tx=(m?m[2]:x).trim();
+      if(tx&&loc!=='고객'&&PART.test(tx))out.push({loc:loc,t:tx});});
+  });
+  return out;
+}
+
 // ── 데이터 수집
 function collectData(){
   // 설비
@@ -6415,6 +6429,7 @@ function collectData(){
     dispatchDatetime:gv('d-datetime'),dispatchTech:gv('d-tech'),dispatchReason:gv('d-reason'),
     dispatchWork:gv('d-work'),dispatchResult:dispatchDone?'done':'revisit',dispatchRevisitDate:gv('d-revisit-date'),
     dispatchKind:reportType==='dispatch'?dispatchKind:'',
+    memoParts:memoPartsFromField(),
     createdAt:new Date().toISOString()
   });
 }
@@ -6432,6 +6447,7 @@ async function translateData(data){
   (data.measurements||[]).forEach(function(m,i){pt('m_'+i+'_label',m.label);if(m.fix&&m.fix.note)pt('m_'+i+'_fix',m.fix.note);});
   (data.defects||[]).forEach(function(d,i){pt('d_'+i+'_defect',d.defect);pt('d_'+i+'_loc',d.loc);pt('d_'+i+'_action',d.action);});
   (data.recommendations||[]).forEach(function(r,i){pt('rec_'+i+'_title',r.title);pt('rec_'+i+'_desc',r.desc);});
+  (data.memoParts||[]).forEach(function(m,i){pt('mp_'+i,m.t);});
   var translated=await Promise.all(tasks.map(function(t){return t.src?tr(t.src):Promise.resolve('');}));
   var map={};tasks.forEach(function(t,i){map[t.key]=translated[i]||'';});   // 실패한 항목은 비워 둡니다
   data.opinion_en=map.opinion_en||'';
@@ -6442,6 +6458,7 @@ async function translateData(data){
   (data.measurements||[]).forEach(function(m,i){m.label_en=map['m_'+i+'_label']||'';if(m.fix)m.fix.note_en=map['m_'+i+'_fix']||'';});
   (data.defects||[]).forEach(function(d,i){d.defect_en=map['d_'+i+'_defect']||'';d.loc_en=map['d_'+i+'_loc']||'';d.action_en=map['d_'+i+'_action']||'';});
   (data.recommendations||[]).forEach(function(r,i){r.title_en=map['rec_'+i+'_title']||'';r.desc_en=map['rec_'+i+'_desc']||'';});
+  (data.memoParts||[]).forEach(function(m,i){m.t_en=map['mp_'+i]||'';});
   return data;
 }
 
@@ -13888,6 +13905,16 @@ body.m45s #view-form,body.m45r #view-form{padding-bottom:calc(110px + env(safe-a
 body.m45f #m45-back{display:flex}
 #m45 .chip.mid{margin-left:auto;background:#FFFBEF;border-color:#EADBB0;color:#5B4300}
 #m45-back button.mid{margin-left:auto;background:#fff;color:#0E2350}
+/* 2026-12-04 작성 중 언제든 고객 화면 미리보기 (아래 바 「👁 보기」 · 전체 입력 칸 띠 「👁 보기」 · 중간 저장 뒤 알림) */
+#m45-back button.pvb{margin-left:auto;background:rgba(255,255,255,.14);color:#fff;border:1px solid rgba(255,255,255,.35)}
+#m45-back button.pvb+button.mid{margin-left:6px}
+#m45-back>span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#m45-pb,#m45-mb{flex-basis:56px}
+#m45-vb{flex:0 0 56px;border-radius:14px;border:1.5px solid #BFD0EA;background:#F1F5FC;color:#0E2350;font-family:inherit;font-size:11.5px;font-weight:800;display:flex;flex-direction:column;align-items:center;justify-content:center;cursor:pointer}
+#m45-vb i{font-style:normal;font-size:19px}
+#m50-chip{position:fixed;left:50%;bottom:calc(160px + env(safe-area-inset-bottom));transform:translate(-50%,16px);z-index:9600;display:flex;align-items:center;gap:10px;padding:10px 10px 10px 16px;border-radius:999px;background:#0E2350;color:#fff;font-size:13.5px;font-weight:800;box-shadow:0 10px 28px -8px rgba(8,20,45,.55);opacity:0;pointer-events:none;transition:opacity .22s,transform .22s;white-space:nowrap}
+#m50-chip.on{opacity:1;transform:translate(-50%,0);pointer-events:auto}
+#m50-chip button{height:34px;padding:0 14px;border-radius:999px;border:0;background:#C9A44C;color:#2A1E00;font-family:inherit;font-size:13px;font-weight:900;cursor:pointer}
 #m45-back button.mid+button{margin-left:6px}
 #m45-back button{margin-left:auto;height:34px;padding:0 12px;border-radius:999px;border:0;background:#C9A44C;color:#2A1E00;font-family:inherit;font-size:12.5px;font-weight:900;cursor:pointer}
 #m45-bar{position:fixed;left:50%;transform:translateX(-50%);bottom:0;width:100%;max-width:560px;z-index:70;padding:8px 14px calc(12px + env(safe-area-inset-bottom));background:rgba(238,242,248,.94);-webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px);border-top:1px solid #E4E9F2;font-family:inherit}
@@ -13963,9 +13990,9 @@ body.m45f #m45-back{display:flex}
 
   /* ── 화면 틀 ── */
   var box=document.createElement('div');box.id='m45';
-  var back=document.createElement('div');back.id='m45-back';back.innerHTML='<span>📋 전체 입력 칸</span><button type="button" class="mid" data-a="mid">💾 중간 저장</button><button type="button" data-a="back">◀ 간편 보기로</button>';
+  var back=document.createElement('div');back.id='m45-back';back.innerHTML='<span>📋 전체 입력 칸</span><button type="button" class="pvb" data-a="pv">👁 보기</button><button type="button" class="mid" data-a="mid">💾 중간 저장</button><button type="button" data-a="back">◀ 간편 보기로</button>';
   var bar=document.createElement('div');bar.id='m45-bar';
-  bar.innerHTML='<small id="m45-hint"></small><div class="r2"><button type="button" id="m45-next"></button><button type="button" id="m45-pb" aria-label="문제 사진 바로 넣기"><i>📸</i>문제<em id="m45-pc" hidden></em></button><button type="button" id="m45-mb" aria-label="현장 메모"><i>📝</i>메모<em id="m45-mc" hidden></em></button></div>';
+  bar.innerHTML='<small id="m45-hint"></small><div class="r2"><button type="button" id="m45-next"></button><button type="button" id="m45-pb" aria-label="문제 사진 바로 넣기"><i>📸</i>문제<em id="m45-pc" hidden></em></button><button type="button" id="m45-mb" aria-label="현장 메모"><i>📝</i>메모<em id="m45-mc" hidden></em></button><button type="button" id="m45-vb" data-a="pv" aria-label="고객 화면 미리보기"><i>👁</i>보기</button></div>';
   var ov=document.createElement('div');ov.className='m45-ov';
   ov.innerHTML='<div class="m45-sh" role="dialog" aria-modal="true"><header><div><b id="m45-st"></b><small id="m45-ss"></small></div><button type="button" class="x" id="m45-sx" aria-label="닫기">✕</button></header><div class="m45-sb" id="m45-sb"></div><div class="m45-sf" id="m45-sf"></div></div>';
   document.body.appendChild(bar);document.body.appendChild(ov);
@@ -14110,7 +14137,7 @@ body.m45f #m45-back{display:flex}
     else if(k==='det')reveal(a.getAttribute('data-w'));
     else if(k==='addph')openPh();
     else if(k==='allok'){if(window.__m42&&window.__m42.allOk)window.__m42.allOk();setTimeout(drawBar,100);}
-    else if(k==='pv'){var pb=document.querySelector('.m29-pvbtn');if(pb)pb.click();}
+    else if(k==='pv'){if(typeof window.__m29preview==='function')window.__m29preview();else{var pb=document.querySelector('.m29-pvbtn');if(pb)pb.click();}}
     else if(k==='mid'){if(window.__m50)window.__m50.save();}
     else if(k==='op')openOp();
   });
@@ -15018,10 +15045,15 @@ body:has(.m49-ov.on) #hhcAuthChip{display:none!important}
       await window.saveReport();
       var id=EID();
       if(id){var ok=window.__m50mark?await window.__m50mark(id,true):false;
-        toastM(ok?'💾 중간 저장 — 목록의 「✏️ 작성 중」이나 일정에서 다시 열어 이어서 쓰세요':'💾 저장은 됐지만 「작성 중」 표시를 못 했습니다');}
+        toastM(ok?'💾 중간 저장 — 목록의 「✏️ 작성 중」이나 일정에서 다시 열어 이어서 쓰세요':'💾 저장은 됐지만 「작성 중」 표시를 못 했습니다');pvChip();}
     }catch(e){}
     finally{setTimeout(function(){window.__m50mid=false;busy=false;},600);}
   }
+  /* 2026-12-04 중간 저장 뒤 「👁 고객 화면 미리보기」 알림 (8초) — 지금 쓴 내용 그대로 고객 화면으로 보기 */
+  function pvChip(){var c=document.getElementById('m50-chip');
+    if(!c){c=document.createElement('div');c.id='m50-chip';c.innerHTML='<span>💾 중간 저장됨</span><button type="button">👁 고객 화면 미리보기</button>';document.body.appendChild(c);
+      c.querySelector('button').addEventListener('click',function(){c.classList.remove('on');if(typeof window.__m29preview==='function')window.__m29preview();});}
+    clearTimeout(c._t);c.classList.add('on');c._t=setTimeout(function(){c.classList.remove('on');},8000);}
   window.__m50={save:save,wip:function(){var id=EID();if(!id)return false;var r=reps().find(function(x){return x._id===id;});return !!(r&&r.wip===true);}};
 })();
 </script>

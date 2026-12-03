@@ -2043,10 +2043,19 @@ function drawCertQR(){var b=document.getElementById('ct2q');if(!b||b.childNodes.
   try{new QRCode(b,{text:b.getAttribute('data-l'),width:132,height:132,colorDark:'#0E2350',correctLevel:QRCode.CorrectLevel.M});}catch(e){}}
 /* ── 문제 사진 메모를 에어컨 카드 종합 상태에도 반영 (3D와 같은 기준) ──
    메모 줄이 이 에어컨 이야기이고 부위를 알 수 있으면 「발견 결함」으로 더해 카드 상태 · 상세 · 점수가 함께 바뀜 */
+/* 메모 → 에어컨 · 부위 — ① 문제 사진 메모 ② 현장 메모(관리자 화면이 저장 때 부위 낱말이 있는 줄만 memoParts 로 담음)
+   「거실1: 실외기 컴프레샤 고장」 · 「안방: 냉매 부족(누설)」처럼 「위치: 내용」이면 그 위치 에어컨, 위치가 없으면 내용 속 위치/번호, 에어컨이 한 대면 그 에어컨 */
+var MSPL=/\n|;|\s\/\s|[.,]\s*(?=[^\s:：.,]{1,12}\s*[:：])/;
+function memoEntries(d){var out=[];
+  arr(d&&d.problemPhotos).forEach(function(p){var raw=String(p.memo||'');if(!raw.trim())return;var ls=raw.split(MSPL);
+    ls.forEach(function(line){line=line.trim();if(!line)return;var m=line.match(/^([^:：]{1,12})[:：]\s*([\s\S]+)$/);
+      out.push({loc:m?m[1].trim():'',t:m?m[2].trim():line,show:LANG==='ko'||ls.length>1?(m?m[2].trim():line):v(p,'memo'),units:arr(p.units),ph:arr(p.photos).slice(0,3)});});});
+  arr(d&&d.memoParts).forEach(function(x){var t=String(x.t||'').trim();if(!t)return;out.push({loc:String(x.loc||'').trim(),t:t,show:LANG==='en'&&x.t_en?x.t_en:t,units:[],ph:[]});});
+  return out;}
+function memoMine(e,u){if(e.units.length)return e.units.indexOf(u.label)>-1;if(e.loc)return e.loc===u.label||unitHit(e.loc,u);return unitHit(e.t,u)||U.length===1;}
 function memoIss(d,u){var out=[];
-  arr(d.problemPhotos).forEach(function(p){var raw=String(p.memo||'');if(!raw.trim())return;var tg=arr(p.units),ls=raw.split(/\n|;|\s\/\s/);
-    ls.forEach(function(line){if(!line.trim())return;var me=tg.length?tg.indexOf(u.label)>-1:(unitHit(line,u)||U.length===1);if(!me||!partOf(line))return;
-      var bad=sevOf(line)==='bad';out.push({defect:line.trim(),defect_en:ls.length>1?'':(p.memo_en||''),risk:bad?'h':'m',status:bad?'':'watch',units:[u.label],_memo:true});});});
+  memoEntries(d).forEach(function(e){if(!memoMine(e,u)||!partOf(e.t))return;var bad=sevOf(e.t)==='bad';
+    out.push({defect:e.t,defect_en:LANG==='en'?e.show:'',risk:bad?'h':'m',status:bad?'':'watch',units:[u.label],_memo:true});});
   return out;}
 var _bu2=buildUnits;
 window.buildUnits=buildUnits=function(d,ac){var r=_bu2(d,ac);if(!(d&&String(d.createdAt||'')>=V2_FROM))return r;
@@ -2079,9 +2088,7 @@ function collectU(u){
   arr(DATA.defects).filter(mine).forEach(function(f){var l=f.status==='done'?'done':f.status==='watch'?'wn':(f.risk==='h'||f.risk==='vh')?'bad':'wn';add(partOf((f.defect||'')+' '+(f.defect_en||'')),l,v(f,'defect')+(f.action?' → '+v(f,'action'):''));});
   arr(u.leak).forEach(function(x){if(x.status==='bad')add('pipe','bad',LANG==='ko'?'냉매 누설 의심':'Suspected refrigerant leak');else add('pipe','ok','');});
   /* 문제 사진 메모 — 「거실1 - 실외기 팬모터 불량」처럼 적으면 줄마다 그 에어컨(고른 에어컨 · 메모 속 위치/번호)과 부위를 찾아 표시 */
-  arr(DATA.problemPhotos).forEach(function(p){var raw=String(p.memo||'');if(!raw.trim())return;var tg=arr(p.units),ls=raw.split(/\n|;|\s\/\s/);
-    ls.forEach(function(line){if(!line.trim())return;var me=tg.length?tg.indexOf(u.label)>-1:(unitHit(line,u)||U.length===1);if(!me)return;var k=partOf(line);if(!k)return;
-      var txt=LANG==='ko'||ls.length>1?line.trim():v(p,'memo');add(k,sevOf(line),txt,arr(p.photos).slice(0,3));});});
+  memoEntries(DATA).forEach(function(e){if(!memoMine(e,u))return;var k=partOf(e.t);if(!k)return;add(k,sevOf(e.t),e.show,e.ph);});
   /* 냉방 온도차 → 열교환기(냉각) · 실외기 측정 → 냉매 배관 / 컴프레서 — 카드 상태(주의 · 정비 필요)와 맞춤 */
   if(u.fx&&u.dt0!=null)add('evap','done',(LANG==='ko'?'냉방 온도차 ':'Cooling ΔT ')+u.dt0.toFixed(1)+'° → '+u.dt.toFixed(1)+'°'+(LANG==='ko'?' (조치 후 개선)':' (improved after fix)'));
   else if(u.dt!=null&&u.dtLv)add('evap',u.dtLv>1?'bad':'wn',(LANG==='ko'?'냉방 온도차 ':'Cooling ΔT ')+u.dt.toFixed(1)+'°C'+(LANG==='ko'?' (정상 12°C 이상)':' (normal 12°C or more)'));
@@ -2099,7 +2106,7 @@ var SELU={},PU={};
 function unitHit(line,u){var s=String(line).replace(/\s+/g,'');var tk=[u.label].concat(String(unitName(u)||'').split(/[·,\/()\s\-]+/)).map(function(t){return String(t||'').replace(/\s+/g,'');}).filter(function(t){return t.length>=2;});
   return tk.some(function(t){return s.indexOf(t)>-1;});}
 /* 메모 문구로 심각도: 불량 · 고장 · 누설 · 파손 … = 정비 필요, 그 밖 = 주의 */
-function sevOf(s){return /불량|고장|누설|새는|샘|파손|손상|막힘|부식|소손|작동\s*안|안\s*돌|멈춤|broken|fault|leak|damag|block|not\s*work/i.test(s)?'bad':'wn';}
+function sevOf(s){return /불량|고장|누설|부족|새는|샘|파손|손상|막힘|부식|소손|작동\s*안|안\s*돌|멈춤|broken|fault|leak|damag|block|not\s*work/i.test(s)?'bad':'wn';}
 function worst(P){return ORDER.slice().sort(function(a,b){return RANK[P[b].lv]-RANK[P[a].lv];})[0];}
 function unitParts(u){
   var i=U.indexOf(u),P=collectU(u);P._kind=acKind(u.c&&u.c._type);PU[i]=P;if(!ORDER.some(function(k){return P[k].lv!=='nc';}))return '';
