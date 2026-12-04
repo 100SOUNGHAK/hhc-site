@@ -44,7 +44,7 @@ const SAVE_EVERY_MS = 10e3;      // 같은 직원 위치 저장 최소 간격
 // ── 설정(직원 목록) 1분 기억 ──
 let ST = null, ST_AT = 0;
 async function settings(env){
-  if (ST && Date.now() - ST_AT < 60e3) return ST;
+  if (ST && Date.now() - ST_AT < 15e3) return ST;   // 스위치를 바꾸면 15초 안에 반영 (2026-12-05: 60초 → 15초)
   ST = (await getDoc(env, 'settings', 'work_link').catch(() => null)) || {};
   ST_AT = Date.now();
   return ST;
@@ -276,6 +276,9 @@ async function makeTrip(request, env, q, wait){
     if (!live.dest && okLL(+d.lat, +d.lng)) fix.dest = { lat: +(+d.lat).toFixed(6), lng: +(+d.lng).toFixed(6) };
     if (!live.daddr && daddr) fix.daddr = daddr;
     if (Object.keys(fix).length) await patchDoc(env, 'work_trip', live.__id, fix).catch(() => {});
+    // 스위치를 켜기 전에 한 번 눌렀던 일정도 다시 「출발」하면 출발 알림이 가게 (한 번만 — once)
+    if (!who.admin) { await patchDoc(env, 'work_pos', s.id, { trip: live.__id, trip_exp: live.exp }).catch(() => {}); ACT.set(s.id, { token: live.__id, at: now });
+      wait(departPush(env, live.__id, Object.assign({}, live, fix), s).catch(() => {})); }
     return json({ ok: true, token: live.__id, reused: true, sid: s.id, dev: !!s.dev });
   }
   const clip = (v, n) => String(v || '').slice(0, n);
