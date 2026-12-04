@@ -6351,7 +6351,7 @@ window.__fmLoad=async function(id){
 //   「거실1: 실외기 컴프레샤 고장」 · 「안방: 냉매 부족(누설)」 → 고객 화면이 그 에어컨 3D의 컴프레서 · 냉매 배관에 표시. 「고객:」 줄은 제외
 function memoPartsFromField(){
   var t=(document.getElementById('m31-memo')||{}).value||'',out=[];
-  var PART=/압축기|컴프|냉매|누설|배관|단열|가스|드레인|배수|물\s*샘|물\s*떨어|응축|콘덴서|실외기|필터|패널|커버|덮개|케이스|그릴|외관|에바|증발|열교환|냄새|곰팡|블로워|송풍|팬|소음|진동|전기|전원|결선|리모컨|기판|PCB|컨트롤/i;
+  var PART=/압축기|컴프|냉매|누설|배관|단열|가스|드레인|배수|물\s*샘|물\s*떨어|응축|콘덴서|실외기|필터|패널|커버|덮개|케이스|그릴|외관|앞판|전면|에바|증발|열교환|냄새|곰팡|블로워|송풍|팬|소음|진동|전기|전원|결선|리모컨|기판|PCB|컨트롤/i;
   t.split(/\n/).forEach(function(line){
     line.split(/[.,;]\s*(?=[^\s:：.,]{1,12}\s*[:：])/).forEach(function(x){x=x.trim();if(!x)return;
       var m=x.match(/^([^:：]{1,12})[:：]\s*([\s\S]*)$/),loc=m?m[1].trim():'',tx=(m?m[2]:x).trim();
@@ -9435,6 +9435,32 @@ body .ph-chip.ph-chip-delb.on,#view-form .ph-chip.ph-chip-delb.on{border-color:#
     for(k in A){t++;if(B[k])n++;}for(k in B)if(!A[k])t++;return t?n/t:0;}
   function dupOfDef(txt,defs){return defs.some(function(f){return sim(txt,f.defect)>=.6||sim(txt,f.action)>=.6||sim(txt,(f.defect||'')+' '+(f.action||''))>=.6;});}
   function f1(x){return (Math.round(x*10)/10).toFixed(1);}
+  /* 2026-12-04 고객 보고서 에어컨 카드 상태(양호 · 주의 · 정비 필요)를 고객 화면(inspect.html buildUnits · memoIss)과 같은 기준으로 계산 — 의견 재료와 저장 전 점검에 씀 */
+  function acStat(d){d=d||{};var out=[],MSPL=/\n|;|\s\/\s|[.,]\s*(?=[^\s:：.,]{1,12}\s*[:：])/;
+    var PT=/압축기|컴프|냉매|누설|배관|단열|가스|압력|드레인|배수|물\s*샘|물\s*떨어|응축|콘덴서|실외기|필터|패널|커버|덮개|케이스|그릴|외관|앞판|전면|에바|증발|열교환|온도차|냄새|곰팡|블로워|송풍|팬|소음|진동|전기|전원|결선|절연|컨트롤|리모컨|기판|PCB|전류/i;
+    function SV(s){s=String(s||'');var bad=/불량|고장|누설|부족|새는|샘|파손|손상|깨짐|깨진|금\s*감|금\s*이\s*감|크랙|막힘|부식|소손|작동\s*안|안\s*돌|멈춤/i,mild=/지장\s*(?:이\s*)?없|사용\s*(?:에\s*)?(?:가능|문제\s*없)|경미|관찰|추후/i,fine=/이상\s*(?:이\s*)?없|정상|양호/i;
+      if(bad.test(s))return mild.test(s)?1:2;if(mild.test(s))return 1;if(fine.test(s))return 0;return 1;}
+    function ST(x){return x==='bad'||x==='repair'?2:(x==='warn'||x==='watch'||x==='wn')?1:0;}
+    var cus=(d.coolUnits||[]).map(function(c){return c;});
+    if(!cus.length)(d.equipments||[]).forEach(function(e){(e.acs||[]).forEach(function(a){if(a&&a.label)cus.push({label:a.label,loc:a.loc});});});
+    var ents=[];
+    (d.problemPhotos||[]).forEach(function(p){String(p.memo||'').split(MSPL).forEach(function(line){line=line.trim();if(!line)return;var m=line.match(/^([^:：]{1,12})[:：]\s*([\s\S]+)$/);ents.push({loc:m?m[1].trim():'',t:m?m[2].trim():line,units:p.units||[]});});});
+    (d.memoParts||[]).forEach(function(x){if(String(x.t||'').trim())ents.push({loc:String(x.loc||'').trim(),t:String(x.t).trim(),units:[]});});
+    function hit(s,c){s=String(s).replace(/\s+/g,'');return [c.label].concat(String(c.loc||'').split(/[·,\/()\s\-]+/)).map(function(t){return String(t||'').replace(/\s+/g,'');}).filter(function(t){return t.length>=2;}).some(function(t){return s.indexOf(t)>-1;});}
+    function mine(e,c){if(e.units.length)return e.units.indexOf(c.label)>-1;if(e.loc)return e.loc===c.label||hit(e.loc,c);return hit(e.t,c)||cus.length===1;}
+    cus.forEach(function(c){var lv=0,why=[],has=function(x){return (x.units||[]).indexOf(c.label)>-1;},up=function(l,w){if(l>lv)lv=l;if(l>0&&w&&why.indexOf(w)<0)why.push(w);};
+      var fx=c.fix&&c.fix.on&&num(c.fix.a)!=null&&num(c.fix.b)!=null?c.fix:null,a=c.result==='na'?null:num(c.a),b=c.result==='na'?null:num(c.b);
+      var dt=fx?num(fx.a)-num(fx.b):(a!=null&&b!=null?a-b:null);
+      if(dt!=null&&dt<12)up(dt>=9?1:2,'냉방 온도차 '+f1(dt)+'°C');
+      if(c.result==='na'&&!fx)up(1,'냉방 측정 불가');
+      if(c.result==='bad'&&!fx)up(2,'냉방 성능 불량');
+      (d.results||[]).forEach(function(r){if(has(r))up(ST(r.status),tx(r.name));});
+      (d.defects||[]).forEach(function(f){if(has(f))up((f.status==='done'||f.status==='watch')?1:((f.risk==='h'||f.risk==='vh')?2:1),tx(f.defect)+(f.status==='done'?' (조치 완료)':f.status==='watch'?' (관찰)':''));});
+      (d.leakUnits||[]).forEach(function(l){if(l.label===c.label&&l.status==='bad')up(2,'냉매 누설');});
+      ents.forEach(function(e){if(!mine(e,c)||!PT.test(e.t))return;var s=SV(e.t);if(s)up(s,tx(e.t));});
+      out.push({label:c.label||'',name:tx(c.loc)||c.label||'에어컨',lv:lv,why:why});});
+    return out;}
+  window.__acStat=function(){try{return acStat(collectData());}catch(e){return [];}};
   function factsFor(kind){
     var F=[],add=function(h,rows){rows=(rows||[]).filter(Boolean);if(rows.length){F.push('['+h+']');rows.forEach(function(r){F.push('- '+r);});F.push('');}},cust=0;
     var mm=memoLines(val('m31-memo'));cust+=mm.cust;
@@ -9483,7 +9509,8 @@ body .ph-chip.ph-chip-delb.on,#view-form .ph-chip.ph-chip-delb.on{border-color:#
       add('발견 결함',g.def.map(function(f){var w=g.where(f);return (w?w+': ':'')+tx(f.defect)+' | 조치 메모: '+(tx(f.action)||'없음')+' | 진행: '+(ST_KO[f.status]||f.status||'-')+' | 위험도: '+(RK_KO[f.risk]||'-');}));
       var recDup=0,recs=g.rec.filter(function(r){var d=dupOfDef((r.title||'')+' '+(r.desc||''),g.def)||dupOfDef(r.title,g.def);if(d)recDup++;return !d;});
       add('권장 정비 (기사 입력 — 결함과 같은 내용 '+recDup+'건은 미리 덜어 냄)',recs.map(function(r){return '['+(RT_KO[r.type]||'정기')+'] '+tx(r.title)+(tx(r.desc)?' — '+tx(r.desc):'')+(nm(r.units)?' (대상: '+nm(r.units)+')':'');}));
-      add('문제 사진 메모',(d.problemPhotos||[]).map(function(p){return tx(p.memo);}).filter(Boolean));
+      add('문제 사진 메모 (기사가 사진으로 직접 확인한 문제 — 위치: 내용 · 사진 수)',(d.problemPhotos||[]).map(function(p){var m=tx(p.memo),n=(p.photos||[]).length,w=nm(p.units);if(!m&&!n)return '';return (w&&m.indexOf(w)<0?w+': ':'')+(m||'(설명 없음)')+(n?' (사진 '+n+'장)':'');}).filter(Boolean));
+      var AS=acStat(d),LVK=['양호','주의','정비 필요'];if(AS.length)add('고객 보고서의 에어컨 카드 상태 (고객 화면 카드 색 · 3D 부위 표시와 같은 기준 — 정비 필요 '+AS.filter(function(x){return x.lv===2;}).length+'대 · 주의 '+AS.filter(function(x){return x.lv===1;}).length+'대 · 양호 '+AS.filter(function(x){return x.lv===0;}).length+'대)',AS.map(function(x){return x.name+(x.label&&x.label!==x.name?' ('+x.label+')':'')+': '+LVK[x.lv]+(x.why.length?' — 이유: '+x.why.join(' · '):'');}));
     }
     add('현장 메모 (기사가 현장에서 직접 확인한 내용 — 줄마다 원문과 정리한 모습을 함께 보냅니다. 「⇒」 앞은 상태, 뒤는 조치·판단. 다른 입력에 없는 문제도 반드시 보고서에 반영 · 고객 요청 메모는 제외함)',mm.P);
     return {text:F.join('\n').trim(),cust:cust};
@@ -9513,6 +9540,8 @@ body .ph-chip.ph-chip-delb.on,#view-form .ph-chip.ph-chip-delb.on{border-color:#
 '- 현장 약어: BT = 흡입·토출 온도차로 냉방 성능을 재는 방법 / 에바포레이터 = 실내기 열교환기(증발기) / 응축기·콘덴서 = 실외기 열교환기 / 드레인 = 배수 / 구배 = 기울기 / 아이싱 = 결빙 / 루버 = 바람 날개 / 블로워 = 송풍팬 / 스텝모터 = 루버를 움직이는 모터 / PCB = 제어 기판 / DB박스 = 차단기함 / 인가 = 전원을 넣음 / 쇼트 = 합선 / psi = 냉매 압력 / A = 전류.',
 '- 위치가 없는 줄은 앞 줄과 같은 대상일 수 있습니다(정리에 표시해 둠). 문맥상 분명할 때만 그 대상으로 쓰고, 애매하면 [확인 사항]에 적으십시오.',
 '- 메모끼리 맞지 않으면(예: 「6개월 이내 확인 후 청소 권장」과 「즉시 청소 필요 · 청소 완료」) 「완료」나 더 나중 줄을 따르고 [확인 사항]에 적습니다.',
+'- 「문제 사진 메모」도 기사가 사진으로 직접 확인한 문제입니다. 한 건도 빠짐없이 위치와 함께 ②(문제마다 소제목)·③(할 일)에 넣고, ①의 전체 상태에도 반영합니다. 「사용상 지장 없음 · 추후 관찰」이 붙은 것은 급하지 않은 「관찰 요망」으로, 「이상 없음 · 정상」은 정상 확인 항목으로 씁니다.',
+'- 「고객 보고서의 에어컨 카드 상태」는 고객이 같은 보고서에서 보는 에어컨 카드 색입니다. ①의 전체 결론(정비 필요 · 주의 에어컨이 어디인지)과 ②의 에어컨별 판단을 이 상태와 반드시 맞춥니다. 「정비 필요」 에어컨을 「경미 · 양호」로, 「양호」 에어컨을 문제 있는 것처럼 쓰지 않습니다. 「주의」는 관찰 · 예방 정비 수준으로 씁니다.',
 '- 메모에만 있는 문제(파손·누수·소음·냄새·전기 이상 등)도 기사가 직접 본 사실이므로 반드시 ②·③에 넣습니다. 메모의 기호·메모체(「~함」「요망」)는 그대로 옮기지 말고 완성된 문장으로 바꿉니다.',
 '',
 '[3] 한 내용은 한 곳에만 (중복 금지 — 가장 중요한 형식 규칙)',
@@ -9606,7 +9635,7 @@ kind==='washer'?'- 체크리스트에서 정상인 결과를 한 줄로. 마지�
     return k;}
   async function aiCompose(kind){
     var tone=toneGet(),fx=factsFor(kind),key=aiKey();
-    var fall=function(why){var R=makeOpinion(kind);R.chk=['Claude 작성을 못 해서('+why+') 기본 방식으로 만들었습니다. 문장을 꼭 다듬어 주세요.'].concat(R.chk);R.ai=false;return R;};
+    var fall=function(why){var R=makeOpinion(kind);R.chk=['Claude 작성을 못 해서('+why+') 기본 방식으로 만들었습니다. 문장을 꼭 다듬어 주세요.'].concat(R.chk);R.ai=false;R.why=why;return R;};
     if(!key)return fall('API 키 없음');
     var ctrl=(typeof AbortController!=='undefined')?new AbortController():null,timer=setTimeout(function(){try{ctrl&&ctrl.abort();}catch(e){}},100000);
     try{
@@ -9665,7 +9694,10 @@ kind==='washer'?'- 체크리스트에서 정상인 결과를 한 줄로. 마지�
       var lbl=go.innerHTML;go.disabled=true;go.innerHTML='✍️ 보고서 작성 중… <span style="font-weight:600;opacity:.75">(15~40초)</span>';box.classList.add('busy');
       var R;try{R=await aiCompose(T0.kind);}finally{go.disabled=false;go.innerHTML=lbl;box.classList.remove('busy');}
       var t=R.text;
+      try{if(!inst&&window.__m52)R.chk=window.__m52.miss(t).concat(R.chk||[]);}catch(e){}
       o.value=t;o.dispatchEvent(new Event('input',{bubbles:true}));
+      try{if(window.__m52)window.__m52.base();}catch(e){}
+      try{if(R.ai===false&&window.__m52)window.__m52.fail(R.why||'',T0.id,go,R.chk);}catch(e){}
       if(R.chk.length){cb.innerHTML='<b>⚠️ 작성 전 확인 '+R.chk.length+'건</b> <span>(이 상자는 고객 보고서에 나가지 않습니다)</span><ul>'+R.chk.map(function(x){return '<li>'+esc(x)+'</li>';}).join('')+'</ul>';cb.hidden=false;}else{cb.innerHTML='';cb.hidden=true;}
       o.scrollIntoView({behavior:'smooth',block:'center'});o.classList.remove('m27-flash');void o.offsetWidth;o.classList.add('m27-flash');
       if(typeof toast==='function')toast(R.ai===false?'⚠ 기본 방식으로 만들었습니다 — 아래 확인 상자를 봐 주세요':(inst?'✓ 설치 결과를 작성했습니다 — 읽어 보시고 필요하면 고쳐 주세요':'✓ 최종 의견을 작성했습니다 — 읽어 보시고 필요하면 고쳐 주세요'));
@@ -15185,5 +15217,204 @@ body:has(.m51-ov.on) #hhcAuthChip{display:none!important}
 })();
 </script>
 
+
+<!-- ════ m52 · 종합 의견 ↔ 문제 · 메모 맞추기 (2026-12-04)
+   ① 의견을 쓴 뒤 문제 사진 · 현장 메모 · 결함이 바뀌면 「반영해서 다시 쓰기」 띠를 보여 줌(전체 입력 · 간편 작성 검토 카드)
+   ② 자동 작성 직후 의견에 빠진 문제를 관리자 확인 상자에 알림   ※ 이 블록만 지우면 이전과 같아집니다. -->
+<style id="m52-css">
+.m52-bn{display:flex;align-items:center;gap:10px;margin:8px 0 10px;padding:10px 12px;border-radius:12px;background:linear-gradient(135deg,#FFF8E6,#FFF1CC);border:1.5px solid #E9C46A;color:#6B4A00;font-size:13px;font-weight:700;line-height:1.4}
+.m52-bn span{flex:1;min-width:0}.m52-bn small{display:block;font-size:11.5px;font-weight:600;color:#8A6A2A}
+.m52-bn button{flex:none;height:38px;padding:0 14px;border-radius:999px;border:0;background:#0E2350;color:#fff;font-family:inherit;font-size:13px;font-weight:800;cursor:pointer;white-space:nowrap}
+.m52-bn button:disabled{opacity:.7;cursor:progress}
+.m52-ov{position:fixed;inset:0;z-index:10050;display:flex;align-items:flex-end;justify-content:center;background:rgba(8,18,40,.5);padding:0 0 env(safe-area-inset-bottom)}
+@media (min-width:600px){.m52-ov{align-items:center}}
+.m52-dl{width:100%;max-width:480px;max-height:88vh;overflow:auto;background:#fff;border-radius:20px 20px 0 0;padding:18px 18px 16px;box-shadow:0 -10px 40px -10px rgba(8,18,40,.5);font-size:14px;color:#14192A;line-height:1.55}
+@media (min-width:600px){.m52-dl{border-radius:20px}}
+.m52-dl h3{margin:0 0 4px;font-size:17px;font-weight:800}
+.m52-dl .why{margin:10px 0;padding:10px 12px;border-radius:12px;background:#FDECEC;color:#8A1C1C;font-weight:700}
+.m52-dl .why small{display:block;font-weight:600;color:#A04848;margin-top:2px}
+.m52-dl .net{display:inline-flex;align-items:center;gap:6px;font-size:12.5px;font-weight:800;padding:3px 10px;border-radius:999px;background:#EEF2FA;color:#0E2350}
+.m52-dl .net.off{background:#FFF1CC;color:#7A5200}.m52-dl .net.on{background:#E6F6EE;color:#0E7A4E}
+.m52-dl .now{margin:10px 0;padding:10px 12px;border-radius:12px;background:#F6F8FC}
+.m52-dl .now b{color:#0E2350}.m52-dl ul{margin:4px 0 0;padding-left:18px}.m52-dl li{margin:2px 0}
+.m52-dl .pick{display:grid;gap:8px;margin-top:12px}
+.m52-dl .pick button{display:flex;flex-direction:column;align-items:flex-start;gap:2px;width:100%;padding:12px 14px;border-radius:14px;border:1.5px solid #D5DCEA;background:#fff;font-family:inherit;text-align:left;cursor:pointer}
+.m52-dl .pick button b{font-size:15px;font-weight:800;color:#0E2350}.m52-dl .pick button span{font-size:12.5px;color:#5A6478}
+.m52-dl .pick button.rec{border-color:#0E2350;background:#F1F5FC;box-shadow:0 0 0 1px #0E2350}
+.m52-dl .pick button.rec b::after{content:"  추천";font-size:11px;color:#B98A16;font-weight:900}
+</style>
+<script id="m52-js">
+(function(){
+  var $=function(id){return document.getElementById(id);};
+  function cd(){try{return collectData()||{};}catch(e){return {};}}
+  function probs(d){return (d.problemPhotos||[]).map(function(p){return String(p.memo||'').trim()+'|'+(p.units||[]).join(',')+'|'+(p.photos||[]).length;}).filter(function(x){return x.replace(/\|0?$/,'')!=='|';});}
+  function memo(){return String(($('m31-memo')||{}).value||'').trim();}
+  function defs(d){return (d.defects||[]).map(function(f){return [f.defect,f.status,f.risk,(f.units||[]).join(',')].join('|');});}
+  function fp(){var d=cd();return JSON.stringify({p:probs(d),m:memo(),f:defs(d)});}
+  var BASE=null;
+  function base(){BASE=fp();draw();}
+  function stale(){var o=$('f-opinion');if(!o||!o.value.trim()||BASE==null)return null;var cur=fp();if(cur===BASE)return null;
+    var a=JSON.parse(BASE),b=JSON.parse(cur),np=b.p.filter(function(x){return a.p.indexOf(x)<0;}).length,nf=b.f.filter(function(x){return a.f.indexOf(x)<0;}).length,mm=a.m!==b.m;
+    var w=[];if(np)w.push('문제 '+np+'건');if(mm)w.push('현장 메모');if(nf)w.push('결함 '+nf+'건');
+    return '의견을 쓴 뒤 바뀐 내용: '+(w.length?w.join(' · '):'입력 내용');}
+  function bnHTML(t){return '<div class="m52-bn"><span>⚠️ '+t+'<small>지금 최종 의견에는 반영되지 않았습니다</small></span><button type="button" data-m52="go">✨ 반영해서 다시 쓰기</button></div>';}
+  async function regen(btn,noAsk){
+    var o=$('f-opinion'),g=document.querySelector('#m28-gen .m28-go');if(!o||!g)return false;
+    if(!noAsk&&o.value.trim()&&!confirm('바뀐 문제 · 메모를 반영해 최종 의견을 새로 씁니다.\n지금 의견(직접 고친 내용 포함)은 바뀝니다. 계속할까요?'))return false;
+    if(btn){btn.disabled=true;btn.textContent='✨ 작성 중… (15~40초)';}
+    o.value='';o.dispatchEvent(new Event('input',{bubbles:true}));
+    var md=document.querySelector('#m28-gen [data-mode="auto"]');if(md&&!md.classList.contains('on'))md.click();
+    g.click();for(var i=0;i<120;i++){await new Promise(function(r){setTimeout(r,500);});if(o.value.trim()&&!g.disabled)break;}
+    base();try{if(window.__scheduleDraft)window.__scheduleDraft();}catch(e){}
+    if(typeof toast==='function')toast(o.value.trim()?'✓ 바뀐 문제 · 메모를 반영해 다시 썼습니다':'의견을 만들지 못했습니다 — 다시 눌러 주세요');
+    return !!o.value.trim()&&!document.querySelector('.m52-ov');
+  }
+  function draw(){
+    var t=stale();
+    [].forEach.call(document.querySelectorAll('.m52-bn'),function(x){x.remove();});
+    if(!t)return;
+    var gen=$('m28-gen');if(gen)gen.insertAdjacentHTML('afterend',bnHTML(t));
+    var og=document.querySelector('#m45 .opin-go');if(og)og.insertAdjacentHTML('afterend',bnHTML(t));
+  }
+  document.addEventListener('click',function(e){var b=e.target.closest('[data-m52="go"]');if(b){e.preventDefault();e.stopPropagation();regen(b);}},true);
+  /* 의견에 빠진 문제 찾기 — 메모 줄마다 핵심 낱말이 의견에 하나도 없으면 알림 */
+  var STOP=/^(발견|확인|있음|없음|사용상|사용|지장|상태|필요|요망|권장|부분|약간|조금|현장|에어컨|실내기|해당|관련|문제|추후|관찰)$/;
+  function miss(t){var T=String(t||'').replace(/\s+/g,''),out=[],d=cd(),L=[];
+    (d.problemPhotos||[]).forEach(function(p){String(p.memo||'').split(/\n/).forEach(function(x){if(x.trim())L.push(x.trim());});});
+    memo().split(/\n/).forEach(function(line){line.split(/[.,;]\s*(?=[^\s:：.,]{1,12}\s*[:：])/).forEach(function(x){x=x.trim();if(x&&!/^고객\s*[:：]/.test(x)&&!/이상\s*없|정상|양호/.test(x)&&/압축기|컴프|냉매|누설|배관|단열|가스|드레인|배수|물\s*샘|물\s*떨어|응축|콘덴서|실외기|필터|패널|커버|덮개|케이스|그릴|외관|앞판|전면|에바|증발|열교환|냄새|곰팡|블로워|송풍|팬|소음|진동|전기|전원|결선|리모컨|기판|PCB|컨트롤|파손|고장|불량|깨짐|금\s*감/i.test(x))L.push(x);});});
+    L.forEach(function(x){var body=x.replace(/^[^:：]{1,12}[:：]\s*/,''),tk=body.split(/[\s,.()\[\]\-—:·\/~>》→]+/).map(function(w){return w.replace(/(을|를|이|가|은|는|에|의|로|으로|도)$/,'');}).filter(function(w){return w.length>=2&&!STOP.test(w)&&!/^\d/.test(w);});
+      if(tk.length&&!tk.some(function(w){return T.indexOf(w)>=0;}))out.push('의견에 빠진 것 같은 문제: 「'+x.slice(0,40)+'」 — 확인 후 고치거나 다시 작성해 주세요');});
+    try{(window.__acStat?window.__acStat():[]).forEach(function(u){if(u.lv<2)return;var nm=String(u.name||'').replace(/\s+/g,''),lb=String(u.label||'');
+      if(nm&&T.indexOf(nm)<0&&!(lb&&T.indexOf(lb)>=0))out.unshift('고객 카드에 「정비 필요」인 '+u.name+' 에어컨이 의견에 없습니다 — 확인 후 고치거나 다시 작성해 주세요');});}catch(e){}
+    return out.slice(0,5);}
+
+  /* Claude가 의견을 못 쓴 경우 안내 — 이유 · 지금 상태 · 다시 작성 / 기본 문장으로 두기 (2026-12-04) */
+  function reason(w){w=String(w||'');
+    if(/인터넷/.test(w))return ['인터넷 연결이 불안정해 Claude에 닿지 못했어요','휴대폰 데이터나 와이파이 신호가 약할 때 생깁니다'];
+    if(/늦음/.test(w))return ['Claude의 답이 100초 안에 오지 않았어요','인터넷이 느리거나 Claude가 잠시 바쁠 때 생깁니다'];
+    if(/키/.test(w))return ['Claude API 키가 없거나 맞지 않아요','다시 작성하면 키를 한 번 더 묻습니다'];
+    if(/형식|잘림/.test(w))return ['답은 왔지만 보고서 형식이 아니었어요','다시 작성하면 대부분 바로 해결됩니다'];
+    if(/overload|busy|rate|529|과부하/i.test(w))return ['Claude 서버가 잠시 바쁘다고 답했어요','1~2분 뒤 다시 작성하면 대부분 됩니다'];
+    return ['Claude가 작성하지 못했어요',w?('이유: '+w):''];}
+  function fail(why,taId,goBtn,chk){
+    var old=document.querySelector('.m52-ov');if(old)old.remove();
+    var r=reason(why),on=navigator.onLine!==false,ms=[];try{ms=miss((document.getElementById(taId)||{}).value||'');}catch(e){}
+    var netTxt=/인터넷|늦음/.test(why)?(on?'📶 지금은 인터넷 연결됨':'📵 지금 인터넷 끊김'):'';
+    var ov=document.createElement('div');ov.className='m52-ov';
+    ov.innerHTML='<div class="m52-dl" role="dialog" aria-modal="true"><h3>⚠️ Claude가 종합 의견을 쓰지 못했어요</h3>'+
+      (netTxt?'<span class="net '+(on?'on':'off')+'" id="m52-net">'+netTxt+'</span>':'')+
+      '<div class="why">'+r[0]+(r[1]?'<small>'+r[1]+'</small>':'')+'</div>'+
+      '<div class="now"><b>지금 의견 칸에는</b> 입력한 내용을 정해진 문장틀로 옮긴 <b>기본 문장</b>이 들어가 있어요. 내용은 맞지만 문장이 딱딱하고, ① 요약에 중요한 문제가 덜 강조될 수 있어요.'+
+        (ms.length?'<ul>'+ms.map(function(x){return '<li>'+x.replace(/^의견에 빠진 것 같은 문제: /,'⚠ 빠진 문제: ').replace(/ — 확인 후.*$/,'')+'</li>';}).join('')+'</ul>':'<div style="margin-top:6px;color:#0E7A4E;font-weight:700">✓ 메모 · 문제 사진에 쓴 문제는 모두 들어갔어요</div>')+'</div>'+
+      '<div class="pick"><button type="button" data-k="retry" class="'+(on?'rec':'')+'"><b>🔄 지금 다시 작성</b><span>'+(on?'인터넷이 연결돼 있어요 · 15~40초 걸립니다':'인터넷이 끊겨 있어요 — 연결되면 눌러 주세요')+'</span></button>'+
+      '<button type="button" data-k="keep" class="'+(on?'':'rec')+'"><b>📝 기본 문장으로 두기</b><span>'+(ms.length?'빠진 문제는 의견 칸에서 직접 더해 주세요 · ':'')+'그대로 저장해도 되고, 나중에 「✨ 다시 작성」으로 바꿀 수 있어요</span></button></div></div>';
+    document.body.appendChild(ov);
+    function close(){ov.remove();window.removeEventListener('online',up);window.removeEventListener('offline',dn);}
+    function up(){var n=ov.querySelector('#m52-net');if(n){n.className='net on';n.textContent='📶 인터넷 다시 연결됨';}var b=ov.querySelector('[data-k="retry"]');if(b){b.classList.add('rec');b.querySelector('span').textContent='연결됐어요 · 지금 다시 작성할 수 있어요';}var k=ov.querySelector('[data-k="keep"]');if(k)k.classList.remove('rec');}
+    function dn(){var n=ov.querySelector('#m52-net');if(n){n.className='net off';n.textContent='📵 지금 인터넷 끊김';}var b=ov.querySelector('[data-k="retry"]');if(b){b.classList.remove('rec');b.querySelector('span').textContent='인터넷이 끊겨 있어요 — 연결되면 눌러 주세요';}var k=ov.querySelector('[data-k="keep"]');if(k)k.classList.add('rec');}
+    window.addEventListener('online',up);window.addEventListener('offline',dn);
+    ov.addEventListener('click',function(e){if(e.target===ov){close();return;}var b=e.target.closest('[data-k]');if(!b)return;
+      if(b.dataset.k==='keep'){close();if(typeof toast==='function')toast('📝 기본 문장으로 두었습니다 — 읽어 보고 필요하면 고쳐 주세요');var o=document.getElementById(taId);if(o){o.scrollIntoView({behavior:'smooth',block:'center'});}}
+      else{close();var o=document.getElementById(taId);if(o){o.value='';o.dispatchEvent(new Event('input',{bubbles:true}));}if(goBtn)setTimeout(function(){goBtn.click();},50);}});
+  }
+
+  /* 2026-12-04 최종 저장 직전: 의견을 쓴 뒤 문제 · 메모가 바뀌었거나 의견에 빠진 문제가 있으면 한 번 더 묻기 (중간 저장은 묻지 않음) */
+  var passSave=false;
+  function gateInfo(){var o=$('f-opinion');if(!o||!o.value.trim())return null;var st=stale(),ms=[];try{ms=miss(o.value);}catch(e){}
+    if(!st&&!ms.length)return null;return {st:st,ms:ms};}
+  function askSave(G){
+    var old=document.querySelector('.m52-ov');if(old)old.remove();
+    var on=navigator.onLine!==false,ov=document.createElement('div');ov.className='m52-ov';
+    ov.innerHTML='<div class="m52-dl" role="dialog" aria-modal="true"><h3>📝 새 문제가 의견에 빠져 있어요</h3>'+
+      '<div class="now">'+(G.st?'<b>'+G.st.replace(/^의견을 쓴 뒤 바뀐 내용: /,'의견을 쓴 뒤 바뀐 것: ')+'</b>':'')+
+      (G.ms.length?'<ul>'+G.ms.map(function(x){return '<li>'+x.replace(/^의견에 빠진 것 같은 문제: /,'').replace(/ — 확인 후.*$/,'')+'</li>';}).join('')+'</ul>':'')+
+      '<div style="margin-top:6px;color:#5A6478;font-size:12.5px">지금 저장하면 고객 보고서의 종합 의견에 위 내용이 들어가지 않아요. 에어컨 카드 · 3D 표시에는 이미 반영돼 있어 서로 다르게 보일 수 있어요.</div></div>'+
+      '<div class="pick"><button type="button" data-k="regen" class="'+(on?'rec':'')+'"><b>✨ 다시 쓰고 저장</b><span>'+(on?'Claude가 바뀐 내용까지 넣어 의견을 새로 쓰고 바로 저장해요 · 15~40초':'지금 인터넷이 끊겨 있어요 — 연결되면 눌러 주세요')+'</span></button>'+
+      '<button type="button" data-k="save" class="'+(on?'':'rec')+'"><b>💾 그대로 저장</b><span>직접 고쳤거나 빠져도 되는 내용이면 이대로 저장해요</span></button>'+
+      '<button type="button" data-k="edit"><b>✏️ 의견 직접 고치기</b><span>저장하지 않고 의견 칸으로 가요</span></button></div></div>';
+    document.body.appendChild(ov);
+    ov.addEventListener('click',async function(e){if(e.target===ov){ov.remove();return;}var b=e.target.closest('[data-k]');if(!b)return;var k=b.dataset.k;ov.remove();
+      if(k==='save'){passSave=true;window.saveReport();}
+      else if(k==='edit'){var o=$('f-opinion');var ph=window.__m45&&window.__m45.ph?window.__m45.ph():null;if(ph&&ph!=='full'&&window.__m45.set)window.__m45.set('full');setTimeout(function(){if(o){o.scrollIntoView({behavior:'smooth',block:'center'});o.focus({preventScroll:true});}},250);}
+      else{if(typeof toast==='function')toast('✨ 바뀐 내용을 넣어 다시 쓰는 중… 끝나면 바로 저장합니다');var ok=await regen(null,true);if(ok){passSave=true;window.saveReport();}}});
+  }
+  window.__m52gate=gateInfo;
+  (function wrap(n){var sv=window.saveReport;if(typeof sv!=='function'||sv.__m52||n<12){if(n<80&&!(sv&&sv.__m52))setTimeout(function(){wrap(n+1);},300);return;}   /* 다른 저장 감싸기(m42~m48)가 모두 끝난 뒤 맨 바깥에 */
+    var w=function(){if(!passSave&&!window.__m50mid){var G=gateInfo();if(G){askSave(G);return;}}passSave=false;return sv.apply(this,arguments);};
+    Object.keys(sv).forEach(function(k){if(/^__m/.test(k))w[k]=sv[k];});w.__m52=true;window.saveReport=w;})(0);
+  window.__m52={base:base,stale:stale,miss:miss,regen:regen,fail:fail};
+  /* 기준 잡기: 보고서를 열거나 새로 만들 때(지금 의견은 지금 내용과 맞는 것으로 봄) */
+  function later(){setTimeout(function(){var o=$('f-opinion');BASE=o&&o.value.trim()?fp():null;draw();},1600);}
+  ['editReport','newReport'].forEach(function(k){var o=window[k];if(typeof o!=='function')return;window[k]=function(){var r=o.apply(this,arguments);Promise.resolve(r).then(later,later);return r;};});
+  /* 의견이 비어 있다가 처음 채워지면(자동 작성 · 직접 쓰기) 그때를 기준으로 */
+  var tm=0;function tick(){clearTimeout(tm);tm=setTimeout(function(){var o=$('f-opinion');if(o&&o.value.trim()&&BASE==null)BASE=fp();if(o&&!o.value.trim())BASE=null;draw();},700);}
+  document.addEventListener('input',tick,true);document.addEventListener('change',tick,true);
+  var mb=$('m45');if(mb)new MutationObserver(function(){if(!mb.querySelector('.m52-bn')&&stale())draw();}).observe(mb,{childList:true});
+  else setTimeout(function(){var x=$('m45');if(x)new MutationObserver(function(){if(!x.querySelector('.m52-bn')&&stale())draw();}).observe(x,{childList:true});},3000);
+  setInterval(tick,4000);
+})();
+</script>
+<style id="m53-css">
+/* ── m53 현장 메모 쓰는 틀 「위치: 부품 상태 (영향)」 (2026-12-04) — 고르면 한 줄이 만들어져 메모에 들어감 ── */
+#m53{margin:0 0 10px;padding:12px;border-radius:14px;background:#fff;border:1.5px solid #EFE2BC;box-shadow:0 1px 2px rgba(11,24,51,.05),0 8px 18px -12px rgba(91,67,0,.25)}
+#m53[hidden]{display:none}
+#m53 .pv{display:flex;align-items:center;gap:8px;padding:10px 12px;border-radius:11px;background:#0E2350;color:#fff;font-size:14.5px;font-weight:700;min-height:22px;line-height:1.4;box-shadow:inset 0 1px 0 rgba(255,255,255,.12)}
+#m53 .pv i{font-style:normal;color:rgba(255,255,255,.42);font-weight:600}
+#m53 .pv .sv{margin-left:auto;flex:none;font-size:11px;font-weight:800;padding:2px 8px;border-radius:999px;background:rgba(255,255,255,.12)}
+#m53 .pv .sv.bad{background:#DC2626}#m53 .pv .sv.wn{background:#C98B0A}#m53 .pv .sv.ok{background:#0E9B63}
+#m53 .rw{margin-top:10px}
+#m53 .rw>b{display:block;font-size:11px;font-weight:800;color:#A38A4A;letter-spacing:.02em;margin-bottom:5px}
+#m53 .cs{display:flex;flex-wrap:wrap;gap:5px}
+#m53 .cs button{height:32px;padding:0 11px;border-radius:999px;border:1px solid #E4E9F2;background:#F6F8FC;color:#14192A;font-family:inherit;font-size:13px;font-weight:700;cursor:pointer;-webkit-tap-highlight-color:transparent}
+#m53 .cs button.on{background:#0E2350;border-color:#0E2350;color:#fff;box-shadow:0 4px 10px -6px rgba(14,35,80,.7)}
+#m53 .cs button.loc.on{background:#B98A16;border-color:#B98A16}
+#m53 .ft{display:flex;gap:6px;margin-top:12px}
+#m53 .ft button{height:40px;border-radius:12px;font-family:inherit;font-size:13.5px;font-weight:800;cursor:pointer}
+#m53 .ft .go{flex:1;border:0;background:linear-gradient(135deg,#16346E,#0E2350);color:#fff}
+#m53 .ft .go:disabled{opacity:.4;cursor:default}
+#m53 .ft .rs{padding:0 14px;border:1px solid #E4E9F2;background:#fff;color:#5A6478}
+#m53 .tip{margin-top:8px;font-size:11.5px;color:#98A1B4;line-height:1.5}
+#m31 .tl button.m53-tg.on{background:#0E2350;color:#fff;border-color:#0E2350}
+</style>
+<script id="m53-js">
+(function(){
+  function $(id){return document.getElementById(id);}
+  function esc(s){return String(s==null?'':s).replace(/[&<>"]/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c];});}
+  var PARTS=['앞 커버','필터','열교환기','송풍팬','배수 호스','드레인 판','냉매 배관','배관 단열재','실외기 팬','컴프레샤','콘덴서','전기 배선','기판','리모컨'];
+  var STATES=['오염 심함','파손','깨짐','막힘','물 샘','누설','고장','작동 안 됨','소음','부식','이상 없음'];
+  var IMPACT=['사용상 지장 없음','추후 관찰','수리 필요','교체 필요','현장 조치 완료'];
+  var S={loc:'',part:'',st:'',im:''};
+  function sev(){var t=S.st+' '+S.im;if(!S.st)return '';
+    if(/이상 없음/.test(S.st))return 'ok';var bad=/파손|깨짐|막힘|물 샘|누설|고장|작동 안|부식/.test(S.st),mild=/지장 없음|관찰/.test(S.im);
+    return bad&&!mild?'bad':'wn';}
+  function line(){return (S.loc?S.loc+': ':'')+[S.part,S.st].filter(Boolean).join(' ')+(S.im?' ('+S.im+')':'');}
+  function locs(){var o=[];try{acUnitList().forEach(function(u){var n=String(u.loc||'').trim()||u.label;if(n&&o.indexOf(n)<0)o.push(n);});}catch(e){}if(o.indexOf('공통')<0)o.push('공통');return o;}
+  function chips(k,list,cls){return '<div class="cs">'+list.map(function(x){return '<button type="button" class="'+(cls||'')+(S[k]===x?' on':'')+'" data-k="'+k+'" data-v="'+esc(x)+'">'+esc(x)+'</button>';}).join('')+'</div>';}
+  var box=null;
+  function draw(){if(!box)return;var sv=sev(),SL={bad:'정비 필요',wn:'주의',ok:'양호'};
+    var pv=S.loc||S.part||S.st?esc(line()):'<i>위치: 부품 상태 (영향)</i>';
+    box.innerHTML='<div class="pv"><span>'+pv+'</span>'+(sv?'<span class="sv '+sv+'">고객 화면 '+SL[sv]+'</span>':'')+'</div>'+
+      '<div class="rw"><b>① 위치 (어느 에어컨)</b>'+chips('loc',locs(),'loc')+'</div>'+
+      '<div class="rw"><b>② 부품</b>'+chips('part',PARTS)+'</div>'+
+      '<div class="rw"><b>③ 상태</b>'+chips('st',STATES)+'</div>'+
+      '<div class="rw"><b>④ 영향 (선택)</b>'+chips('im',IMPACT)+'</div>'+
+      '<div class="ft"><button type="button" class="rs" data-a="rs">지우기</button><button type="button" class="go" data-a="go"'+(S.loc&&S.part&&S.st?'':' disabled')+'>➕ 메모에 넣기</button></div>'+
+      '<div class="tip">이 틀로 쓰면 고객 보고서에서 그 에어컨 카드 · 3D 부위 · 종합 의견에 정확히 들어갑니다. 직접 써도 「안방: 커버 파손 (사용상 지장 없음)」처럼 쓰면 됩니다.</div>';}
+  function mount(){
+    var m31=$('m31'),ta=$('m31-memo');if(!m31||!ta){setTimeout(mount,400);return;}
+    if($('m53'))return;
+    box=document.createElement('div');box.id='m53';box.hidden=true;ta.parentNode.insertBefore(box,ta);
+    var tl=m31.querySelector('.tl'),tg=document.createElement('button');tg.type='button';tg.className='m53-tg';tg.textContent='✍️ 메모 틀';
+    if(tl)tl.insertBefore(tg,tl.firstChild);
+    tg.addEventListener('click',function(){box.hidden=!box.hidden;tg.classList.toggle('on',!box.hidden);if(!box.hidden){draw();box.scrollIntoView({behavior:'smooth',block:'nearest'});}});
+    box.addEventListener('click',function(e){var b=e.target.closest('button');if(!b)return;
+      if(b.dataset.k){var k=b.dataset.k,v=b.dataset.v;S[k]=S[k]===v?'':v;if(k==='st'&&v==='이상 없음')S.im='';draw();return;}
+      if(b.dataset.a==='rs'){S={loc:S.loc,part:'',st:'',im:''};draw();return;}
+      if(b.dataset.a==='go'){var t=ta.value.replace(/\s+$/,'');ta.value=(t?t+'\n':'')+line();ta.dispatchEvent(new Event('input',{bubbles:true}));
+        S={loc:S.loc,part:'',st:'',im:''};draw();if(typeof toast==='function')toast('✓ 메모에 넣었습니다');}});
+  }
+  mount();
+})();
+</script>
 </body>
 </html>
