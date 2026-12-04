@@ -665,6 +665,8 @@ function renderStaff(){
       <div class="wa-url">${esc(staffUrl(s))}</div>
       ${devHtml(s)}
       <div class="wa-cuo${s.cust?' on':''}"><span><b>📨 고객 안내 직접 보내기</b><small>${s.cust?'켜짐 — 「출발」 때 고객에게 이동중·이른 방문·지연 안내와 위치 링크를 보낼 수 있습니다 (이 링크에 고객 연락처가 보입니다)':'꺼짐 — 대표·관리자가 쓰는 링크에만 켜세요'}</small></span><button type="button" data-a="cust">${s.cust?'끄기':'켜기'}</button></div>
+      <div class="wa-cuo${s.notify?' on':''}"><span><b>🔔 관리자 앱에 전송</b><small>${s.notify?'켜짐 — 출발 · 도착 2분 전 · 도착(버튼 또는 자동 감지) 때 관리자 앱에 알림. 누르면 실시간 이동 화면':'꺼짐 — 이 직원의 출발·도착을 관리자 앱 알림으로 받으려면 켜세요'}</small></span><button type="button" data-a="notify">${s.notify?'끄기':'켜기'}</button></div>
+      <div class="wa-cuo${s.capp?' on':''}"><span><b>📲 앱 고객 자동 발송</b><small>${s.capp?'켜짐 — 마이페이지 앱 알림을 켠 고객에게 출발(위치 링크) · 도착 2분 전 알림이 자동으로 갑니다':'꺼짐 — 위치 앱(📡)이 연결된 직원만 쓸 수 있습니다'}</small></span><button type="button" data-a="capp">${s.capp?'끄기':'켜기'}</button></div>
       <div class="wa-acts"><button type="button" data-a="copy">링크 복사</button><button type="button" class="wa" data-a="wa">WhatsApp</button>
         <button type="button" class="rot" data-a="rot">열쇠 바꾸기</button><button type="button" class="del" data-a="del">삭제</button></div></div>`).join('')
     :'<div class="wa-empty"><b>아직 직원 링크가 없습니다</b>아래에 직원 이름을 넣고 「추가」를 누르세요.</div>';
@@ -686,6 +688,10 @@ $('#s-list').addEventListener('click',async e=>{
     if(on&&!await ask(s.name+' 링크에 고객 안내를 켤까요?','이 링크의 작업일정에 고객 이름·전화번호가 함께 내려갑니다.\n대표님이나 관리자가 쓰는 링크(공용 링크·Alex)에만 켜 주세요.','켜기'))return;
     if(on)s.cust=true;else delete s.cust;s.updated_at=new Date().toISOString();
     try{await saveLink();renderStaff();toast(on?'✓ '+s.name+' — 고객 안내를 켰습니다 (작업일정을 한 번 새로 열어 주세요)':'✓ '+s.name+' — 고객 안내를 껐습니다');}catch(err){if(on)delete s.cust;else s.cust=true;toast('저장하지 못했습니다: '+err.message);} }
+  if(a==='notify'||a==='capp'){ const on=!s[a];
+    if(a==='capp'&&on&&!s.dev){toast('먼저 「📡 위치 앱 연결」을 해 주세요 — 고객에게 보낼 위치 링크가 필요합니다');return;}
+    if(on)s[a]=true;else delete s[a];s.updated_at=new Date().toISOString();
+    try{await saveLink();renderStaff();toast('✓ '+s.name+' — '+(a==='notify'?'관리자 앱 알림':'앱 고객 자동 발송')+(on?'을 켰습니다':'을 껐습니다'));}catch(err){if(on)delete s[a];else s[a]=true;toast('저장하지 못했습니다: '+err.message);} }
   if(a==='devwa')window.open('https://api.whatsapp.com/send?text='+encodeURIComponent(devText(s)),'_blank');
   if(a==='devoff'){ if(!await ask(s.name+' 위치 앱 연결을 끊을까요?','이 직원 휴대폰의 위치가 더 이상 저장되지 않습니다. 다시 연결하면 새 기기 번호를 앱에 넣어야 합니다.','연결 끊기'))return;
     const old=s.dev;delete s.dev;try{await saveLink();renderStaff();toast('✓ 연결을 끊었습니다');}catch(err){s.dev=old;toast('저장하지 못했습니다: '+err.message);} }
@@ -1185,7 +1191,11 @@ $('#t-prev').onclick=()=>{DAY=addDays(DAY,-1);loadDay();};
 $('#t-next').onclick=()=>{DAY=addDays(DAY,1);loadDay();};
 
 // ── 시작 ──
-async function start(){ await loadLink(); renderStaff(); await loadDay(); posLoad(); }
+// 🔔 알림을 눌러 열 때: ?v=track&d=YYYY-MM-DD → 그 날짜 「📍 이동 기록」 (2026-12-05)
+const QV=new URLSearchParams(location.search);
+if(/^\d{4}-\d{2}-\d{2}$/.test(QV.get('d')||''))DAY=QV.get('d');
+async function start(){ await loadLink(); renderStaff(); await loadDay(); posLoad();
+  if(QV.get('v')==='track'||QV.get('v')==='links'){const b=document.querySelector('.wa-seg [data-v="'+QV.get('v')+'"]');if(b)b.click();} }
 try{
   const app=initializeApp({
     apiKey:"AIzaSyAxAaB-CtySH2_ZHJKidwjbhn8ava6rM00",
