@@ -7465,6 +7465,7 @@ var draftTimer=null;
 var _draftDirty=false;
 function collectByType(){return reportType==='fabric'?collectFabricData():(reportType==='install'?collectInstallData():(isWFam(reportType)?collectWasherData():collectData()));}
 window.__collectByType=collectByType; // m29 고객 화면 미리보기용
+window.collectData=collectData; // 2026-12-04 자동 의견 재료(factsFor) · 빠진 문제 확인(m52) · 에어컨 카드 상태가 문제 사진 · 설비 · 누설을 읽도록 — 모듈 밖에서 안 보여 빈 자료로 쓰이던 문제 수정
 function saveDraft(){
   if(currentEditId)return; // 기존 보고서 수정 중엔 미저장
   if(!_draftDirty)return; // 방금 저장/초기화되어 실제 변경이 없으면 다시 만들지 않음
@@ -13854,6 +13855,8 @@ body .phm-bg{z-index:9700}
     else{var same=document.querySelector('#m28-evs .same');var cur=document.querySelector('#ev-row .ev-btn.sel');evTxt=same&&cur?(cur.textContent||'').trim():'';}
     /* 의견 자동 작성 — 비어 있을 때만 (이미 쓴 의견은 그대로) */
     var op=$('f-opinion'),opTxt='';
+    /* 2026-12-04 의견이 이미 있어도 추가된 문제가 빠져 있으면 다시 쓸지 묻기 */
+    try{if(op&&op.value.trim()&&window.__m52&&window.__m52.need()&&confirm('⚠️ '+window.__m52.need()+'\n\n추가된 문제를 넣어 최종 의견을 다시 쓸까요?\n(지금 의견 · 직접 고친 내용은 바뀝니다)')){op.value='';op.dispatchEvent(new Event('input',{bubbles:true}));}}catch(e){}
     if(op&&!op.value.trim()){
       var g=document.querySelector('#m28-gen .m28-go');
       if(g){
@@ -14168,6 +14171,7 @@ body.m45f #m45-back{display:flex}
     await wait(500);   /* 2026-12-04 900 → 500 (판정 추천은 0.3초 뒤 다시 계산됨) */
     var eb=document.querySelector('#m28-evs [data-ev]');if(eb)eb.click();
     var op=$('f-opinion');
+    try{if(op&&op.value.trim()&&window.__m52&&window.__m52.need()&&confirm('⚠️ '+window.__m52.need()+'\n\n추가된 문제를 넣어 최종 의견을 다시 쓸까요?\n(지금 의견 · 직접 고친 내용은 바뀝니다)')){op.value='';op.dispatchEvent(new Event('input',{bubbles:true}));}}catch(e){}
     if(op&&!op.value.trim()){
       var g=document.querySelector('#m28-gen .m28-go');
       if(g){var md=document.querySelector('#m28-gen [data-mode="auto"]');if(md&&!md.classList.contains('on'))md.click();g.click();
@@ -15295,8 +15299,12 @@ body:has(.m51-ov.on) #hhcAuthChip{display:none!important}
     if(typeof toast==='function')toast(o.value.trim()?'✓ 바뀐 문제 · 메모를 반영해 다시 썼습니다':'의견을 만들지 못했습니다 — 다시 눌러 주세요');
     return !!o.value.trim()&&!document.querySelector('.m52-ov');
   }
+  /* 2026-12-04 지난번에 저장한 보고서를 다시 열었을 때도: 의견에 빠진 문제가 있으면 알림 (바뀐 것만 보던 것 → 내용으로도 확인) */
+  function need(){var t=stale();if(t)return t;var o=$('f-opinion');if(!o||!o.value.trim())return null;var ms=[];try{ms=miss(o.value);}catch(e){}
+    if(!ms.length)return null;var nm=ms.map(function(x){var m=x.match(/「([^」]+)」/);return m?m[1]:(x.match(/인 (.+?) 에어컨/)||[0,''])[1]+' 에어컨 (정비 필요)';}).filter(Boolean);
+    return '의견에 빠진 문제 '+ms.length+'건: '+nm.slice(0,2).map(function(x){return '「'+x.slice(0,24)+'」';}).join(' ')+(nm.length>2?' 외':'');}
   function draw(){
-    var t=stale();
+    var t=need();
     [].forEach.call(document.querySelectorAll('.m52-bn'),function(x){x.remove();});
     if(!t)return;
     var gen=$('m28-gen');if(gen)gen.insertAdjacentHTML('afterend',bnHTML(t));
@@ -15307,6 +15315,7 @@ body:has(.m51-ov.on) #hhcAuthChip{display:none!important}
   var STOP=/^(발견|확인|있음|없음|사용상|사용|지장|상태|필요|요망|권장|부분|약간|조금|현장|에어컨|실내기|해당|관련|문제|추후|관찰)$/;
   function miss(t){var T=String(t||'').replace(/\s+/g,''),out=[],d=cd(),L=[];
     (d.problemPhotos||[]).forEach(function(p){String(p.memo||'').split(/\n/).forEach(function(x){if(x.trim())L.push(x.trim());});});
+    (d.defects||[]).forEach(function(f){var x=String(f.defect||'').trim();if(x&&L.indexOf(x)<0)L.push(x);});
     memo().split(/\n/).forEach(function(line){line.split(/[.,;]\s*(?=[^\s:：.,]{1,12}\s*[:：])/).forEach(function(x){x=x.trim();if(x&&!/^고객\s*[:：]/.test(x)&&!/이상\s*없|정상|양호/.test(x)&&/압축기|컴프|냉매|누설|배관|단열|가스|드레인|배수|물\s*샘|물\s*떨어|응축|콘덴서|실외기|필터|패널|커버|덮개|케이스|그릴|외관|앞판|전면|에바|증발|열교환|냄새|곰팡|블로워|송풍|팬|소음|진동|전기|전원|결선|리모컨|기판|PCB|컨트롤|파손|고장|불량|깨짐|금\s*감/i.test(x))L.push(x);});});
     L.forEach(function(x){var body=x.replace(/^[^:：]{1,12}[:：]\s*/,''),tk=body.split(/[\s,.()\[\]\-—:·\/~>》→]+/).map(function(w){return w.replace(/(을|를|이|가|은|는|에|의|로|으로|도)$/,'');}).filter(function(w){return w.length>=2&&!STOP.test(w)&&!/^\d/.test(w);});
       if(tk.length&&!tk.some(function(w){return T.indexOf(w)>=0;}))out.push('의견에 빠진 것 같은 문제: 「'+x.slice(0,40)+'」 — 확인 후 고치거나 다시 작성해 주세요');});
@@ -15368,15 +15377,15 @@ body:has(.m51-ov.on) #hhcAuthChip{display:none!important}
   (function wrap(n){var sv=window.saveReport;if(typeof sv!=='function'||sv.__m52||n<12){if(n<80&&!(sv&&sv.__m52))setTimeout(function(){wrap(n+1);},300);return;}   /* 다른 저장 감싸기(m42~m48)가 모두 끝난 뒤 맨 바깥에 */
     var w=function(){if(!passSave&&!window.__m50mid){var G=gateInfo();if(G){askSave(G);return;}}passSave=false;return sv.apply(this,arguments);};
     Object.keys(sv).forEach(function(k){if(/^__m/.test(k))w[k]=sv[k];});w.__m52=true;window.saveReport=w;})(0);
-  window.__m52={base:base,stale:stale,miss:miss,regen:regen,fail:fail};
+  window.__m52={need:need,base:base,stale:stale,miss:miss,regen:regen,fail:fail};
   /* 기준 잡기: 보고서를 열거나 새로 만들 때(지금 의견은 지금 내용과 맞는 것으로 봄) */
   function later(){setTimeout(function(){var o=$('f-opinion');BASE=o&&o.value.trim()?fp():null;draw();},1600);}
   ['editReport','newReport'].forEach(function(k){var o=window[k];if(typeof o!=='function')return;window[k]=function(){var r=o.apply(this,arguments);Promise.resolve(r).then(later,later);return r;};});
   /* 의견이 비어 있다가 처음 채워지면(자동 작성 · 직접 쓰기) 그때를 기준으로 */
   var tm=0;function tick(){clearTimeout(tm);tm=setTimeout(function(){var o=$('f-opinion');if(o&&o.value.trim()&&BASE==null)BASE=fp();if(o&&!o.value.trim())BASE=null;draw();},700);}
   document.addEventListener('input',tick,true);document.addEventListener('change',tick,true);
-  var mb=$('m45');if(mb)new MutationObserver(function(){if(!mb.querySelector('.m52-bn')&&stale())draw();}).observe(mb,{childList:true});
-  else setTimeout(function(){var x=$('m45');if(x)new MutationObserver(function(){if(!x.querySelector('.m52-bn')&&stale())draw();}).observe(x,{childList:true});},3000);
+  var mb=$('m45');if(mb)new MutationObserver(function(){if(!mb.querySelector('.m52-bn')&&need())draw();}).observe(mb,{childList:true});
+  else setTimeout(function(){var x=$('m45');if(x)new MutationObserver(function(){if(!x.querySelector('.m52-bn')&&need())draw();}).observe(x,{childList:true});},3000);
   setInterval(tick,4000);
 })();
 </script>
