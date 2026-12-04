@@ -2025,7 +2025,7 @@ var RANK={nc:0,ok:1,done:2,wn:3,bad:4};
 var COL={bad:'#DC2626',wn:'#C98B0A',done:'#0F766E',ok:'#0E9B63',nc:'#98A1B4'};
 /* 점검 문구 → 부위 (앞에 있는 규칙이 먼저) */
 var RULES=[['ofan',/실외기?\s*(?:의\s*)?(?:팬|프로펠러)|outdoor\s*fan|propeller/i],['comp',/압축기|컴프|compressor/i],['drain',/드레인|배수|물\s*샘|물\s*떨어|drain|leak(ing)? water/i],['cond',/응축|콘덴서|실외기|condens|outdoor/i],['pipe',/냉매|누설|배관|단열|가스|압력|refrig|leak|pipe|insulat|pressure/i],
-  ['filter',/필터|패널|filter|panel/i],['evap',/에바|증발|열교환|온도차|ΔT|냄새|곰팡|evap|coil|odou?r|mou?ld/i],['fan',/블로워|송풍|팬|소음|진동|blower|fan|noise|vibrat/i],['elec',/전기|전원|결선|절연|컨트롤|리모컨|전류|elec|power|wiring|remote|control/i]];
+  ['filter',/필터|패널|커버|덮개|케이스|그릴|외관|filter|panel|cover|casing|grille/i],['evap',/에바|증발|열교환|온도차|ΔT|냄새|곰팡|evap|coil|odou?r|mou?ld/i],['fan',/블로워|송풍|팬|소음|진동|blower|fan|noise|vibrat/i],['elec',/전기|전원|결선|절연|컨트롤|리모컨|전류|elec|power|wiring|remote|control/i]];
 function partOf(s){s=String(s||'');for(var i=0;i<RULES.length;i++)if(RULES[i][1].test(s))return RULES[i][0];return null;}
 function tagOf(o){var g=tagRaw(o);return LANG==='en'?g.replace(/(\d+)호기/g,'Unit $1'):g;}
 function tagRaw(o){var u=arr(o.units);if(u.length)return u.join('·');var m=String((o.loc||'')+' '+(o.note||'')).match(/\d+\s*호기|A\d+|Unit\s*\d+/i);var g=m?m[0].replace(/\s+/g,''):'';return g;}
@@ -2162,12 +2162,18 @@ function memoEntries(d){var out=[];
   return out;}
 function memoMine(e,u){if(e.units.length)return e.units.indexOf(u.label)>-1;if(e.loc)return e.loc===u.label||unitHit(e.loc,u);return unitHit(e.t,u)||U.length===1;}
 function memoIss(d,u){var out=[];
-  memoEntries(d).forEach(function(e){if(!memoMine(e,u)||!partOf(e.t))return;var bad=sevOf(e.t)==='bad';
+  memoEntries(d).forEach(function(e){if(!memoMine(e,u)||!partOf(e.t))return;var sv=sevOf(e.t);if(sv==='ok')return;var bad=sv==='bad';
     out.push({defect:e.t,defect_en:LANG==='en'?e.show:'',risk:bad?'h':'m',status:bad?'':'watch',units:[u.label],_memo:true});});
   return out;}
 var _bu2=buildUnits;
 window.buildUnits=buildUnits=function(d,ac){var r=_bu2(d,ac);if(!(d&&String(d.createdAt||'')>=V2_FROM))return r;
   var keep=U;U=r;   /* unitHit · 에어컨 한 대 판단에 새 목록 사용 */
+  /* 2026-12-04 에어컨을 고르지 않은 문제 사진이라도 메모가 「안방: 커버 파손」처럼 위치를 말하면 그 에어컨 카드(상세)로 보냄 — 공통 「현장 사진」에서는 빠짐 */
+  var moved=false;
+  arr(d.problemPhotos).forEach(function(p){if(arr(p.units).length||p._inRec||!String(p.memo||'').trim())return;
+    var es=memoEntries({problemPhotos:[{memo:p.memo}]}),hit=r.filter(function(u){return es.some(function(e){return memoMine(e,u);});});
+    if(hit.length&&(hit.length<r.length||r.length===1)){p.units=hit.map(function(u){return u.label;});p._autoU=true;moved=true;}});
+  if(moved){r=_bu2(d,ac);U=r;}
   r.forEach(function(u){memoIss(d,u).forEach(function(f){u.iss.push(f);u.lv=Math.max(u.lv,f.risk==='h'?2:1);});u.l=LVN[u.lv];});
   U=keep;return r;};
 /* ── 끼워 넣기 ── */
@@ -2214,7 +2220,15 @@ var SELU={},PU={};
 function unitHit(line,u){var s=String(line).replace(/\s+/g,'');var tk=[u.label].concat(String(unitName(u)||'').split(/[·,\/()\s\-]+/)).map(function(t){return String(t||'').replace(/\s+/g,'');}).filter(function(t){return t.length>=2;});
   return tk.some(function(t){return s.indexOf(t)>-1;});}
 /* 메모 문구로 심각도: 불량 · 고장 · 누설 · 파손 … = 정비 필요, 그 밖 = 주의 */
-function sevOf(s){return /불량|고장|누설|부족|새는|샘|파손|손상|막힘|부식|소손|작동\s*안|안\s*돌|멈춤|broken|fault|leak|damag|block|not\s*work/i.test(s)?'bad':'wn';}
+/* 2026-12-04 메모 심각도: 문제 낱말 = 정비 필요 · 「사용상 지장 없음 · 사용 가능 · 경미 · 관찰 · 추후」가 붙으면 주의(관찰 요망) · 문제 낱말 없이 「이상 없음 · 정상 · 양호」 = 양호 */
+function sevOf(s){s=String(s||'');
+  var bad=/불량|고장|누설|부족|새는|샘|파손|손상|막힘|부식|소손|작동\s*안|안\s*돌|멈춤|broken|fault|leak|damag|block|not\s*work/i,
+      mild=/지장\s*(?:이\s*)?없|사용\s*(?:에\s*)?(?:가능|문제\s*없)|경미|관찰|추후|minor|no\s*impact|still\s*usable|monitor/i,
+      fine=/이상\s*(?:이\s*)?없|정상|양호|no\s*issue|normal|good\s*condition/i;
+  if(bad.test(s))return mild.test(s)?'wn':'bad';
+  if(mild.test(s))return 'wn';
+  if(fine.test(s))return 'ok';
+  return 'wn';}
 function worst(P){return ORDER.slice().sort(function(a,b){return RANK[P[b].lv]-RANK[P[a].lv];})[0];}
 function unitParts(u){
   var i=U.indexOf(u),P=collectU(u);P._kind=acKind(u.c&&u.c._type);PU[i]=P;if(!ORDER.some(function(k){return P[k].lv!=='nc';}))return '';
