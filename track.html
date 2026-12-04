@@ -1,0 +1,221 @@
+<!DOCTYPE html>
+<html lang="ko"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="robots" content="noindex,nofollow">
+<meta name="theme-color" content="#0E2350">
+<title>기사님 위치 보기 · Happy Home Care</title>
+<meta property="og:title" content="해피홈케어 · 기사님 위치 보기">
+<meta property="og:description" content="실시간 위치와 도착 예정 시간을 확인하세요 · Track your technician live">
+<!-- 🚐 고객용 「기사님 위치 보기」 (2026-12-04)
+     주소: /track?t={토큰}  (토큰은 /api/loc?op=trip 이 만듦 — 직원 「출발」 또는 관리자 「📡 고객 링크」)
+     · 15초마다 /api/loc?trip= 을 다시 받음. 상태: wait(위치 확인 중) · moving · near(2분 이내) · arrived · ended
+     · 지도: 구글 지도(/api/travel?cfg=1 키) — 주황 차량 · 금색 집 핀 · 파란 경로(Routes 경로 선)
+     · 고객에게는 「해피홈케어 팀」으로만 표시 (직원 이름·전화번호 없음). 도착·종료 뒤에는 차량 위치를 보여 주지 않음
+     · 언어: ?lang=en|ko, 없으면 휴대폰 언어(한국어면 한국어, 그 밖은 영어) -->
+<style>
+:root{--n:#0E2350;--n2:#16346E;--bl:#2563EB;--ink:#14192A;--ink2:#5A6478;--ink3:#98A1B4;--line:#E4E9F2;--soft:#F6F8FC;--ok:#0E9B63;--red:#DC2626;--gold:#B98A16;
+--g5:#c9a44c;--g3:#e3c98a;--g50:#fbf5e6;
+--e1:0 1px 2px rgba(11,24,51,.09),0 5px 12px -3px rgba(11,24,51,.14);
+--e2:0 1px 2px rgba(11,24,51,.10),0 8px 16px -4px rgba(11,24,51,.16),0 26px 44px -14px rgba(11,24,51,.34)}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{height:100%}
+body{font-family:Pretendard,"Apple SD Gothic Neo","Noto Sans KR",system-ui,sans-serif;background:#E9EDF4;color:var(--ink);font-variant-numeric:tabular-nums;-webkit-font-smoothing:antialiased}
+.trk{max-width:520px;margin:0 auto;min-height:100%;position:relative;background:var(--soft);overflow:hidden}
+/* 상단바 */
+.trk-top{position:absolute;left:0;right:0;top:0;z-index:5;padding:calc(12px + env(safe-area-inset-top)) 14px 22px;
+  background:linear-gradient(180deg,rgba(14,35,80,.96),rgba(14,35,80,.82) 70%,rgba(14,35,80,0));color:#fff;display:flex;align-items:center;gap:10px}
+.trk-lg{width:34px;height:34px;border-radius:10px;background:linear-gradient(160deg,#E3C98A,#B98A16);display:grid;place-items:center;font-weight:900;color:#1B1405;font-size:15px;box-shadow:0 4px 10px -4px rgba(0,0,0,.5)}
+.trk-tt{flex:1;min-width:0}.trk-tt b{display:block;font-size:15.5px;letter-spacing:-.02em}.trk-tt small{display:block;font-size:11px;letter-spacing:.08em;color:rgba(255,255,255,.62);margin-top:1px}
+.trk-lang{display:flex;background:rgba(255,255,255,.14);border-radius:999px;padding:3px}
+.trk-lang i{font-style:normal;font-size:12px;font-weight:800;padding:4px 10px;border-radius:999px;color:rgba(255,255,255,.7)}
+.trk-lang i.on{background:#fff;color:var(--n)}
+/* 지도 (미리보기 그림 — 실제는 구글 지도) */
+.trk-map{position:relative;height:58vh;min-height:400px;background:#EAEFE6}
+.trk-map #gm{position:absolute;inset:0}
+.trk-map .ph{position:absolute;inset:0;display:grid;place-items:center;color:var(--ink3);font-size:13px;background:linear-gradient(180deg,#EEF1EA,#E6EBE2)}
+.trk-wait{display:flex;align-items:center;gap:10px;margin-top:12px;font-size:14.5px;line-height:1.5;color:rgba(255,255,255,.85)}
+.trk-wait i{flex:none;width:18px;height:18px;border-radius:50%;border:2.5px solid rgba(227,201,138,.35);border-top-color:#E3C98A;animation:sp 1s linear infinite}
+@keyframes sp{to{transform:rotate(360deg)}}
+.trk.end .trk-eta{background:linear-gradient(160deg,#3A4256,#262C3B)}
+.trk-none{padding:120px 24px;text-align:center;color:var(--ink2);font-size:15px;line-height:1.7}.trk-none b{display:block;font-size:19px;color:var(--n);margin-bottom:6px}
+.trk-fit{position:absolute;right:12px;bottom:150px;z-index:3;width:42px;height:42px;border:0;border-radius:12px;background:#fff;box-shadow:var(--e1);display:grid;place-items:center;font-size:18px;color:var(--n);cursor:pointer}
+/* 아래 카드 */
+.trk-sheet{position:relative;z-index:4;margin-top:-132px;padding:0 12px calc(96px + env(safe-area-inset-bottom))}
+.trk-eta{border-radius:18px;padding:16px 18px 15px;color:#fff;position:relative;overflow:hidden;
+  background:radial-gradient(120% 140% at 100% 0%,#24468A 0%,#0E2350 58%,#0A1A3E 100%);box-shadow:var(--e2)}
+.trk-eta:after{content:"";position:absolute;inset:0;border-radius:inherit;box-shadow:inset 0 1px 0 rgba(255,255,255,.18);pointer-events:none}
+.trk-st{display:inline-flex;align-items:center;gap:6px;font-size:12px;font-weight:800;color:#E3C98A;background:rgba(227,201,138,.12);border:1px solid rgba(227,201,138,.28);border-radius:999px;padding:4px 10px}
+.trk-st i{width:7px;height:7px;border-radius:50%;background:#E3C98A;box-shadow:0 0 0 0 rgba(227,201,138,.6);animation:pl 1.8s infinite}
+@keyframes pl{0%{box-shadow:0 0 0 0 rgba(227,201,138,.55)}70%{box-shadow:0 0 0 8px rgba(227,201,138,0)}100%{box-shadow:0 0 0 0 rgba(227,201,138,0)}}
+.trk-big{display:flex;align-items:baseline;gap:8px;margin-top:10px}
+.trk-big b{font-size:44px;font-weight:900;letter-spacing:-.04em;line-height:1}
+.trk-big span{font-size:17px;font-weight:800;color:rgba(255,255,255,.85)}
+.trk-at{margin-top:6px;font-size:14px;color:rgba(255,255,255,.72)}.trk-at b{color:#fff}
+.trk-bar{margin-top:14px;height:6px;border-radius:999px;background:rgba(255,255,255,.14);position:relative}
+.trk-bar i{position:absolute;left:0;top:0;bottom:0;border-radius:999px;background:linear-gradient(90deg,#c9a44c,#E3C98A)}
+.trk-bar em{position:absolute;top:50%;width:16px;height:16px;margin:-8px 0 0 -8px;border-radius:50%;background:#fff;box-shadow:0 0 0 3px rgba(227,201,138,.8)}
+.trk-ends{display:flex;justify-content:space-between;margin-top:7px;font-size:11.5px;color:rgba(255,255,255,.55)}
+.trk-ends b{color:rgba(255,255,255,.85);font-weight:700}
+.trk-card{background:#fff;border-radius:14px;box-shadow:0 1px 2px rgba(14,35,80,.06),0 8px 18px -8px rgba(14,35,80,.16);padding:14px 15px;margin-top:10px}
+.trk-tech{display:flex;align-items:center;gap:12px}
+.trk-av{width:46px;height:46px;border-radius:14px;flex:none;display:grid;place-items:center;font-size:20px;font-weight:900;color:#1B1405;background:linear-gradient(160deg,#E3C98A,#B98A16);box-shadow:inset 0 1px 0 rgba(255,255,255,.5),0 4px 10px -4px rgba(185,138,22,.6)}
+.trk-tech b{display:block;font-size:16px;letter-spacing:-.02em}.trk-tech small{display:block;font-size:12.5px;color:var(--ink3);margin-top:2px}
+.trk-row{display:flex;gap:10px;padding:10px 0 0;margin-top:12px;border-top:1px solid #EEF1F7;font-size:13.5px;line-height:1.45}
+.trk-row+.trk-row{margin-top:0}
+.trk-row span{flex:none;width:58px;color:var(--ink3);font-size:12px;padding-top:1px}
+.trk-row b{font-weight:700}
+.trk-note{text-align:center;font-size:11.5px;color:var(--ink3);margin-top:12px;line-height:1.6}
+/* 하단바 */
+.trk-btm{position:fixed;left:50%;transform:translateX(-50%);bottom:0;width:100%;max-width:520px;z-index:6;display:flex;gap:8px;padding:10px 12px calc(10px + env(safe-area-inset-bottom));
+  background:rgba(246,248,252,.86);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);border-top:1px solid rgba(228,233,242,.9)}
+.trk-btm a{flex:1;display:flex;align-items:center;justify-content:center;gap:7px;height:50px;border-radius:13px;text-decoration:none;font-size:15.5px;font-weight:800}
+.trk-btm .c{background:#fff;color:var(--n);box-shadow:0 0 0 1px var(--line),var(--e1)}
+.trk-btm .w{background:linear-gradient(160deg,#24468A,#0E2350);color:#fff;box-shadow:inset 0 1px 0 rgba(255,255,255,.2),0 10px 18px -10px rgba(14,35,80,.8)}
+/* 도착 상태 */
+.trk.arr .trk-eta{background:radial-gradient(120% 140% at 100% 0%,#14A574 0%,#0B7A57 60%,#075A41 100%)}
+.trk.arr .trk-st{color:#fff;background:rgba(255,255,255,.16);border-color:rgba(255,255,255,.3)}
+.trk.arr .trk-st i{background:#fff;animation:none}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+</style></head><body>
+<div class="trk" id="trk">
+  <div class="trk-top"><div class="trk-lg">H</div><div class="trk-tt"><b id="t-tt">기사님 위치 보기</b><small>HAPPY HOME CARE</small></div>
+    <div class="trk-lang"><i id="l-ko" data-l="ko">한국어</i><i id="l-en" data-l="en">EN</i></div></div>
+  <div class="trk-map"><div class="ph" id="ph"></div><div id="gm"></div><button class="trk-fit" id="fit" type="button" aria-label="Fit">⌖</button></div>
+  <div class="trk-sheet">
+    <div class="trk-eta" id="eta"></div>
+    <div class="trk-card">
+      <div class="trk-tech"><div class="trk-av">H</div><div><b id="t-nm"></b><small id="t-nmS"></small></div></div>
+      <div class="trk-row"><span id="t-r1"></span><b id="t-r1v"></b></div>
+      <div class="trk-row" id="row2"><span id="t-r2"></span><b id="t-r2v"></b></div>
+      <div class="trk-row" id="row3"><span id="t-r3"></span><b id="t-r3v"></b></div>
+    </div>
+    <p class="trk-note" id="t-note"></p>
+  </div>
+  <div class="trk-btm"><a class="c" id="b-call" href="tel:+60172472774">📞 <span id="t-b1"></span></a><a class="w" id="b-wa" href="https://api.whatsapp.com/send?phone=60172472774" target="_blank" rel="noopener">💬 <span id="t-b2"></span></a></div>
+</div>
+<script>
+(function(){
+var Q=new URLSearchParams(location.search),TOKEN=Q.get('t')||'';
+var L=(function(){var l=Q.get('lang');if(l==='en'||l==='ko')return l;try{var s=localStorage.getItem('hhc_trk_lang');if(s)return s;}catch(e){}return /^ko/i.test(navigator.language||'')?'ko':'en';})();
+var T={ko:{tt:'기사님 위치 보기',st:'기사님이 이동 중입니다',stN:'곧 도착합니다',chA:'도착 완료',stA:'기사님이 도착했습니다',stW:'기사님 위치를 확인하는 중입니다',stE:'위치 공유가 끝났습니다',
+    mu:'분 후 도착',at:function(a,k){return '<b>'+a+'</b> 도착 예정'+(k?' · 남은 거리 '+k+' km':'')+' · 구글맵 교통 반영';},
+    atA:function(a,d){return '<b>'+a+'</b> 도착'+(d>1?' · 예정보다 '+d+'분 빨리 도착했습니다':'');},
+    wait:'출발하셨습니다. 차량 위치가 곧 표시됩니다.',ended:'이 링크는 종료되었습니다. 문의는 아래 단추를 눌러 주세요.',
+    e1:'출발',e2:'도착',nm:'해피홈케어 팀',nmS:'전문 기사팀이 방문합니다',r1:'방문 일정',r2:'서비스',r3:'방문 장소',
+    note:'위치는 이동 중에만 공유되며, 도착하면 자동으로 종료됩니다.',upd:function(s){return '15초마다 새로 고침 · '+(s<20?'방금 갱신':Math.round(s/60)?Math.round(s/60)+'분 전 위치':s+'초 전 위치');},
+    noteA:'위치 공유가 종료되었습니다. 이용해 주셔서 감사합니다.',b1:'전화하기',b2:'왓츠앱 문의',none:'<b>링크를 찾을 수 없습니다</b>주소가 바르게 열렸는지 확인해 주세요.',net:'인터넷 연결을 확인하는 중…',
+    dow:['일','월','화','수','목','금','토'],cat:{ac_home:'에어컨 세척',ac_shop:'에어컨 세척',washer:'세탁기 세척',dryer:'건조기 세척',mattress:'매트리스 청소',sofa:'쇼파 청소',curtain:'커튼 세탁',hood:'주방후드 세척',fridge:'냉장고 청소',purifier:'공기청정기 청소',fan:'실링팬 청소',chair:'식탁의자 세탁',carpet:'카페트 세탁'},unit:'대',etc:'기타 서비스'},
+  en:{tt:'Track your technician',st:'Your technician is on the way',stN:'Arriving soon',chA:'Arrived',stA:'Your technician has arrived',stW:'Locating your technician',stE:'Sharing has ended',
+    mu:'min away',at:function(a,k){return 'Arriving <b>'+a+'</b>'+(k?' · '+k+' km left':'')+' · live traffic';},
+    atA:function(a,d){return 'Arrived <b>'+a+'</b>'+(d>1?' · '+d+' min earlier than expected':'');},
+    wait:'Your technician has departed. The vehicle will appear on the map shortly.',ended:'This link has ended. Please contact us using the buttons below.',
+    e1:'Departed',e2:'Arrival',nm:'Happy Home Care Team',nmS:'Our professional team is on the way',r1:'Visit',r2:'Service',r3:'Address',
+    note:'Location is shared only while on the way and stops on arrival.',upd:function(s){return 'Updates every 15 s · '+(s<20?'just now':Math.round(s/60)?Math.round(s/60)+' min ago':s+' s ago');},
+    noteA:'Location sharing has ended. Thank you!',b1:'Call',b2:'WhatsApp',none:'<b>Link not found</b>Please check that the link opened correctly.',net:'Checking connection…',
+    dow:['Sun','Mon','Tue','Wed','Thu','Fri','Sat'],cat:{ac_home:'Aircon cleaning',ac_shop:'Aircon cleaning',washer:'Washer cleaning',dryer:'Dryer cleaning',mattress:'Mattress cleaning',sofa:'Sofa cleaning',curtain:'Curtain cleaning',hood:'Kitchen hood cleaning',fridge:'Fridge cleaning',purifier:'Air purifier cleaning',fan:'Ceiling fan cleaning',chair:'Dining chair cleaning',carpet:'Carpet cleaning'},unit:'',etc:'Other service'}};
+var $=function(i){return document.getElementById(i);},D=null,LAST=0,MAP=null,CAR=null,HOME=null,LINE=null,FITTED=false,CARP=null,ANIM=0;
+function hm(ms){var d=new Date(ms);return String(d.getHours()).padStart(2,'0')+':'+String(d.getMinutes()).padStart(2,'0');}
+function esc(t){return String(t==null?'':t).replace(/[&<>"]/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c];});}
+function svcText(items,t){var g={},o=[];(items||[]).forEach(function(x){var k=t.cat[x.catId]?t.cat[x.catId]:t.etc;if(!(k in g)){g[k]=0;o.push(k);}g[k]+=(+x.qty||1);});
+  return o.map(function(k){return k+(L==='ko'?' '+g[k]+t.unit:' × '+g[k]);}).join(', ');}
+function dateText(ds,i,t){if(!ds)return '';var d=new Date(ds+'T00:00:00'),w=t.dow[d.getDay()];
+  var tm=(i.time_s||'')+(i.time_e?(L==='ko'?' ~ ':' – ')+i.time_e:'');
+  return L==='ko'?(d.getMonth()+1)+'월 '+d.getDate()+'일 ('+w+')'+(tm?' '+tm:''):w+', '+d.getDate()+' '+['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'][d.getMonth()]+(tm?' · '+tm:'');}
+function render(){
+  var t=T[L];document.documentElement.lang=L;
+  if(D&&D.none){$('t-tt').textContent=t.tt;document.querySelector('.trk-sheet').innerHTML='<div class="trk-none">'+t.none+'</div>';$('ph').textContent='';
+    if(TIMER){clearInterval(TIMER);TIMER=null;}return;}
+  $('l-ko').classList.toggle('on',L==='ko');$('l-en').classList.toggle('on',L==='en');
+  $('t-tt').textContent=t.tt;$('t-nm').textContent=t.nm;$('t-nmS').textContent=t.nmS;$('t-b1').textContent=t.b1;$('t-b2').textContent=t.b2;
+  $('t-r1').textContent=t.r1;$('t-r2').textContent=t.r2;$('t-r3').textContent=t.r3;
+  if(!D){$('eta').innerHTML='<span class="trk-st"><i></i><span>'+esc(t.stW)+'</span></span><div class="trk-wait"><i></i><span>'+esc(t.net)+'</span></div>';return;}
+  var i=D.info||{},s=D.status,el=$('trk');
+  $('t-r1v').textContent=dateText(D.date,i,t);
+  var sv=svcText(i.items,t);$('row2').hidden=!sv;$('t-r2v').textContent=sv;
+  var pl=(i.place||'')+(i.unit?' '+i.unit:'');$('row3').hidden=!pl;$('t-r3v').textContent=pl;
+  el.classList.toggle('arr',s==='arrived');el.classList.toggle('end',s==='ended');
+  var dep=D.dep?hm(D.dep):'',h='';
+  if(s==='moving'||s==='near'){
+    var e=D.eta;
+    h='<span class="trk-st"><i></i><span>'+esc(s==='near'?t.stN:t.st)+'</span></span>';
+    if(e){var p=D.dep&&e.at>D.dep?Math.max(.04,Math.min(.97,(Date.now()-D.dep)/(e.at-D.dep))):.5;
+      h+='<div class="trk-big"><b>'+e.min+'</b><span>'+esc(t.mu)+'</span></div><div class="trk-at">'+t.at(hm(e.at),e.km)+'</div>'+
+        '<div class="trk-bar"><i style="width:'+(p*100)+'%"></i><em style="left:'+(p*100)+'%"></em></div><div class="trk-ends"><span>'+t.e1+' <b>'+dep+'</b></span><span>'+t.e2+' <b>'+hm(e.at)+'</b></span></div>';}
+    else h+='<div class="trk-wait"><i></i><span>'+esc(t.wait)+'</span></div>';
+  }else if(s==='wait'){
+    h='<span class="trk-st"><i></i><span>'+esc(t.stW)+'</span></span><div class="trk-wait"><i></i><span>'+esc(t.wait)+'</span></div>'+(dep?'<div class="trk-ends" style="margin-top:12px"><span>'+t.e1+' <b>'+dep+'</b></span><span></span></div>':'');
+  }else if(s==='arrived'){
+    var early=D.eta&&D.eta.at?Math.round((D.eta.at-D.arrAt)/60000):0;
+    h='<span class="trk-st"><i></i><span>'+esc(t.chA)+'</span></span><div class="trk-big"><b>✓</b><span>'+esc(t.stA)+'</span></div><div class="trk-at">'+t.atA(hm(D.arrAt),early)+'</div>'+
+      '<div class="trk-bar"><i style="width:100%"></i><em style="left:100%"></em></div><div class="trk-ends"><span>'+t.e1+' <b>'+dep+'</b></span><span>'+t.e2+' <b>'+hm(D.arrAt)+'</b></span></div>';
+  }else{
+    h='<span class="trk-st"><i></i><span>'+esc(t.stE)+'</span></span><div class="trk-at" style="margin-top:12px">'+esc(t.ended)+'</div>';
+  }
+  $('eta').innerHTML=h;
+  var ago=D.pos&&D.pos.t?Math.max(0,Math.round((Date.now()-D.pos.t)/1000)):0;
+  $('t-note').innerHTML=(s==='arrived'||s==='ended')?esc(t.noteA):esc(t.note)+(D.pos?'<br>'+esc(t.upd(ago)):'');
+  drawMap();
+}
+// ── 구글 지도 ──
+var MAPS=null;
+function loadMaps(){
+  if(MAPS)return MAPS;
+  MAPS=fetch('/api/travel?cfg=1',{cache:'no-store'}).then(function(r){return r.json();}).then(function(c){
+    if(!c||!c.ready||!c.key)throw new Error('off');
+    return new Promise(function(res,rej){window.__trkInit=function(){res(true);};var s=document.createElement('script');
+      s.src='https://maps.googleapis.com/maps/api/js?key='+encodeURIComponent(c.key)+'&v=weekly&libraries=geometry&language='+(L==='ko'?'ko':'en')+'&region=MY&loading=async&callback=__trkInit';
+      s.async=true;s.onerror=function(){rej(new Error('off'));};document.head.appendChild(s);});
+  });
+  return MAPS;
+}
+var CAR_SVG='data:image/svg+xml;charset=utf-8,'+encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="56" height="56" viewBox="0 0 56 56"><circle cx="28" cy="28" r="26" fill="#FF5A00" fill-opacity=".22"/><circle cx="28" cy="28" r="17" fill="#FF5A00" stroke="#fff" stroke-width="3.5"/><g transform="translate(18 20)" fill="#fff"><rect x="0" y="3" width="15" height="10" rx="2"/><path d="M15 6h3.2l2.3 3v4H15z"/><circle cx="4" cy="14.5" r="2.2" fill="#FF5A00" stroke="#fff" stroke-width="1.4"/><circle cx="15.5" cy="14.5" r="2.2" fill="#FF5A00" stroke="#fff" stroke-width="1.4"/></g></svg>');
+var HOME_SVG='data:image/svg+xml;charset=utf-8,'+encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="40" height="50" viewBox="0 0 40 50"><path d="M20 48C8 32 3 25 3 18a17 17 0 1 1 34 0c0 7-5 14-17 30z" fill="#B98A16" stroke="#fff" stroke-width="3"/><path d="M12 19l8-7 8 7v8h-5v-5h-6v5h-5z" fill="#fff"/></svg>');
+function drawMap(){
+  var ph=$('ph');
+  if(!D||D.none){ph.textContent='';return;}
+  loadMaps().then(function(){
+    ph.style.display='none';
+    if(!MAP){MAP=new google.maps.Map($('gm'),{center:D.dest||{lat:3.15,lng:101.65},zoom:14,disableDefaultUI:true,zoomControl:true,gestureHandling:'greedy',clickableIcons:false,
+      styles:[{featureType:'poi',stylers:[{visibility:'off'}]},{featureType:'transit',stylers:[{visibility:'off'}]}]});}
+    if(D.dest&&!HOME)HOME=new google.maps.Marker({map:MAP,position:D.dest,icon:{url:HOME_SVG,scaledSize:new google.maps.Size(40,50),anchor:new google.maps.Point(20,48)},zIndex:5});
+    var live=(D.status==='moving'||D.status==='near')&&D.pos;
+    if(live){
+      var to=new google.maps.LatLng(D.pos.lat,D.pos.lng);
+      if(!CAR){CAR=new google.maps.Marker({map:MAP,position:to,icon:{url:CAR_SVG,scaledSize:new google.maps.Size(56,56),anchor:new google.maps.Point(28,28)},zIndex:9});CARP=to;}
+      else moveCar(to);
+    }else if(CAR){CAR.setMap(null);CAR=null;}
+    var poly=live&&D.eta&&D.eta.poly&&google.maps.geometry?google.maps.geometry.encoding.decodePath(D.eta.poly):null;
+    if(poly){if(!LINE)LINE=new google.maps.Polyline({map:MAP,strokeColor:'#2563EB',strokeOpacity:.9,strokeWeight:6,zIndex:2});LINE.setPath(poly);}
+    else if(LINE){LINE.setMap(null);LINE=null;}
+    if(!FITTED)fit();
+  }).catch(function(){ph.style.display='grid';ph.textContent=L==='ko'?'지도를 불러오지 못했습니다':'Map unavailable';});
+}
+function moveCar(to){   // 1초 동안 부드럽게 이동
+  var from=CARP||to,t0=performance.now();cancelAnimationFrame(ANIM);CARP=to;
+  (function step(n){var k=Math.min(1,(n-t0)/1000);CAR.setPosition(new google.maps.LatLng(from.lat()+(to.lat()-from.lat())*k,from.lng()+(to.lng()-from.lng())*k));if(k<1)ANIM=requestAnimationFrame(step);})(t0);
+}
+function fit(){
+  if(!MAP)return;var b=new google.maps.LatLngBounds(),n=0;
+  if(CAR){b.extend(CAR.getPosition());n++;}if(D&&D.dest){b.extend(D.dest);n++;}
+  if(n>1){MAP.fitBounds(b,{top:90,bottom:170,left:40,right:40});FITTED=true;}else if(n===1){MAP.setCenter(b.getCenter());MAP.setZoom(15);FITTED=true;}
+}
+$('fit').onclick=function(){FITTED=false;fit();};
+// ── 자료 받기 ──
+function load(){
+  if(!TOKEN){D={none:true};render();return;}
+  fetch('/api/loc?trip='+encodeURIComponent(TOKEN),{cache:'no-store'}).then(function(r){return r.json().then(function(j){return {s:r.status,j:j};});}).then(function(x){
+    if(x.s===404||(x.j&&x.j.error==='none')){D={none:true};render();return;}
+    if(!x.j||!x.j.ok)return;
+    var first=!D;D=x.j;LAST=Date.now();render();
+    if(D.status==='ended'||D.status==='arrived'){clearInterval(TIMER);TIMER=null;}
+    if(first&&D.status==='wait')FITTED=false;
+  }).catch(function(){});
+}
+document.querySelectorAll('.trk-lang i').forEach(function(b){b.onclick=function(){L=b.dataset.l;try{localStorage.setItem('hhc_trk_lang',L);}catch(e){}render();};});
+var TIMER=setInterval(function(){if(!document.hidden)load();},15000);
+document.addEventListener('visibilitychange',function(){if(!document.hidden&&TIMER)load();});
+setInterval(function(){if(D&&!document.hidden&&(D.status==='moving'||D.status==='near'))render();},30000);   // 갱신 시각·진행 막대
+render();load();
+})();
+</script>
+</body></html>

@@ -1080,8 +1080,24 @@ async function etaCalc(){
     ETA.x={min:d.minutes,km:d.km,lat:pt.lat,lng:pt.lng,at:Date.now()};etaShow('ok',ETA.x);
   }catch(e){if(my===ETA.run)etaShow('err',t.eNet);}
 }
+// 🚐 고객용 「기사님 위치 보기」 링크 (2026-12-04) — 출발할 때 만들어 출발 알림(대표 왓츠앱)에 함께 넣음 → 대표가 고객에게 전달
+//  · /api/loc?op=trip — 같은 일정 링크가 이미 있으면 그대로. 이 직원에게 위치 앱(Traccar)이 연결돼 있을 때만 문구에 넣음
+var TRIP={};
+function tripMake(j){
+  if(!DATA||DATA.mode==='pick'||!window.__WK)return Promise.resolve(null);
+  if(TRIP[j.id])return Promise.resolve(TRIP[j.id]);
+  var l=j.loc&&isFinite(j.loc.lat)?{lat:+j.loc.lat,lng:+j.loc.lng}:null;
+  var body={job:j.id,date:DATA.date,dest:l,info:{place:placeOf(j),unit:j.unit||'',time_s:j.time_s||'',time_e:j.time_e||'',
+    items:(j.items||[]).map(function(x){return {catId:x.catId||(x.free?'etc':''),qty:+x.qty||1};})}};
+  return fetch('/api/loc?op=trip&k='+encodeURIComponent(window.__WK),{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(body)})
+    .then(function(r){return r.json();}).then(function(d){
+      if(!d||!d.ok||!d.token||!d.dev)return null;
+      var u=location.origin+'/track?t='+d.token;TRIP[j.id]=u;return u;
+    }).catch(function(){return null;});
+}
 function depOpen(j,t0){
-  var t=stT(),ov=document.getElementById('wk-eta');ETA.j=j;ETA.mode='dep';ETA.t0=t0;
+  var t=stT(),ov=document.getElementById('wk-eta');ETA.j=j;ETA.mode='dep';ETA.t0=t0;ETA.link=null;
+  tripMake(j).then(function(u){if(ETA.j===j)ETA.link=u;});
   document.getElementById('wk-eta-t').textContent=t.dpT;document.querySelector('#wk-eta .wk-eta-h i').textContent='🚗';
   document.getElementById('wk-eta-p').textContent=placeOf(j)+(j.unit?' '+j.unit:'')+' · '+t.sub;
   ov.classList.add('on');ov.setAttribute('aria-hidden','false');etaCalc();
@@ -1096,7 +1112,8 @@ function etaClose(){var ov=document.getElementById('wk-eta');ov.classList.remove
 document.getElementById('wk-eta').addEventListener('click',function(e){if(e.target.id==='wk-eta'||e.target.id==='wk-eta-x')etaClose();});
 document.getElementById('wk-eta-re').addEventListener('click',etaCalc);
 document.getElementById('wk-eta-go').addEventListener('click',function(){
-  if(ETA.mode==='dep'&&ETA.j){var jd=ETA.j;if(ETA.x)tkEta(jd,ETA.x);stOpenWa(stMsg('dep',jd,ETA.t0,ETA.x));etaClose();stRedraw();return;}   // 🚗 출발 + 도착 예상
+  if(ETA.mode==='dep'&&ETA.j){var jd=ETA.j;if(ETA.x)tkEta(jd,ETA.x);
+    stOpenWa(stMsg('dep',jd,ETA.t0,ETA.x)+(ETA.link?'\n\n📡 고객 위치 링크 (Customer tracking link):\n'+ETA.link:''));etaClose();stRedraw();return;}   // 🚗 출발 + 도착 예상
   if(!ETA.x||!ETA.j)return;var j=ETA.j,x=ETA.x;tkEta(j,x);
   stOpenWa(stMsg('eta',j,x.at,x));
   var m=stLoad(),key=stKey(j);m[key]=Object.assign({},m[key]||{},{eta:Date.now(),etm:x.min});try{localStorage.setItem('hhc_work_st',JSON.stringify(m));}catch(e){}

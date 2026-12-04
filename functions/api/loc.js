@@ -1,0 +1,239 @@
+// /api/loc — 🚐 실시간 차량 위치 · 고객용 「기사님 위치 보기」 (2026-12-04)
+//
+//  ① 위치 받기 (직원 휴대폰의 무료 앱 「Traccar Client」 → 우리 서버, OsmAnd 방식)
+//     · 앱 설정: 서버 주소 = https://happyhomecare.com.my/api/loc , 기기 번호(Device identifier) = 직원별 dev
+//     · GET/POST ?id=dev&lat=..&lon=..&timestamp=..&speed=..&bearing=..&accuracy=..&batt=..   (옛 방식)
+//     · POST JSON {device_id, location:{timestamp, coords:{latitude,longitude,accuracy,speed,heading}, battery:{level}}} (새 앱)
+//     · dev 는 관리자 앱 「직원 일정표 → 🔗 직원 링크 → 📡 위치 앱」에서 만듦 → settings/work_link.staff[].dev
+//     · 직원별 마지막 위치 1건만 덮어씀: work_pos/{직원ID} — 같은 직원은 10초에 한 번만 저장(쓰기 횟수 절약)
+//     · 모르는 기기 번호도 200 으로 답함 (앱이 같은 자료를 계속 다시 보내지 않게)
+//
+//  ② 고객 링크 만들기  POST /api/loc?op=trip&k={직원 열쇠|관리자 열쇠}
+//     {job,date,sid?,dest:{lat,lng},info:{place,unit,time_s,time_e,items:[{catId,qty}]}}
+//     → work_trip/{토큰} — 같은 날·같은 일정·같은 직원의 살아 있는 링크가 있으면 그것을 돌려줌
+//     · 직원 열쇠면 그 직원, 관리자 열쇠면 sid(없으면 위치 앱이 연결된 첫 직원)
+//     · 3시간 뒤 자동 종료. 도착(방문 위치 150m 이내) 30분 뒤에도 종료
+//
+//  ③ 고객 화면 자료  GET /api/loc?trip={토큰}   (track.html 이 15초마다 부름)
+//     → {ok,status:'wait'|'moving'|'near'|'arrived'|'ended', pos, dest, eta:{min,km,at,poly}, dep, info}
+//     · 도착 예정은 구글 Routes(교통 반영)로 계산 — 화면이 열려 있을 때만, 150초에 한 번(또는 300m 넘게 움직였을 때)
+//       그 사이에는 지난 계산에서 흐른 시간만큼 빼서 보여 줌
+//     · 도착 후·종료 후에는 차량 위치를 내려보내지 않음 (개인정보)
+//     · near = 도착 예정 2분 이내 (대표님 결정 2026-12-04)
+//
+//  ④ 관리자 지도 자료  GET /api/loc?pos=1&k={관리자 열쇠}  → {ok, staff:[{id,name,dev,lat,lng,acc,spd,batt,t}]}
+//
+//  Secrets: GMAPS_SERVER_KEY (Routes) — travel.js 와 같은 키
+import { getDoc, patchDoc, queryEq, json, fail, rateLimited, originAllowed } from './_lib/fs.js';
+
+const ROUTES_URL = 'https://routes.googleapis.com/directions/v2:computeRoutes';
+const TRIP_HOURS = 3;            // 링크 유효 시간
+const ARRIVE_M = 150;            // 방문 위치 이 거리 안이면 도착
+const AFTER_ARRIVE_MIN = 30;     // 도착 뒤 이 시간이 지나면 링크 종료
+const ETA_EVERY_MS = 150e3;      // 도착 예정 다시 계산 간격
+const ETA_MOVE_M = 300;          // 이만큼 움직이면 간격 전이라도 다시 계산
+const NEAR_MIN = 2;              // 「곧 도착」 기준 (분)
+const STALE_MS = 10 * 60e3;      // 위치가 이보다 오래되면 「위치 확인 중」
+const SAVE_EVERY_MS = 10e3;      // 같은 직원 위치 저장 최소 간격
+
+// ── 설정(직원 목록) 1분 기억 ──
+let ST = null, ST_AT = 0;
+async function settings(env){
+  if (ST && Date.now() - ST_AT < 60e3) return ST;
+  ST = (await getDoc(env, 'settings', 'work_link').catch(() => null)) || {};
+  ST_AT = Date.now();
+  return ST;
+}
+function staffList(st){ return Array.isArray(st.staff) ? st.staff.filter(x => x && x.off !== true) : []; }
+async function whoKey(env, k){
+  if (!k) return null;
+  const st = await settings(env);
+  if (st.admin_key && st.admin_key === k) return { admin: true };
+  const s = staffList(st).find(x => x.key === k);
+  return s ? { admin: false, staff: s } : null;
+}
+
+function dist(a, b){
+  const R = 6371000, r = Math.PI / 180, dl = (b.lat - a.lat) * r, dg = (b.lng - a.lng) * r;
+  const x = Math.sin(dl / 2) ** 2 + Math.cos(a.lat * r) * Math.cos(b.lat * r) * Math.sin(dg / 2) ** 2;
+  return 2 * R * Math.asin(Math.sqrt(x));
+}
+const okLL = (lat, lng) => isFinite(lat) && isFinite(lng) && Math.abs(lat) <= 90 && Math.abs(lng) <= 180 && !(lat === 0 && lng === 0);
+function tsMs(v){
+  if (v === undefined || v === null || v === '') return Date.now();
+  if (/^\d+(\.\d+)?$/.test(String(v))) { const n = +v; return n < 1e12 ? n * 1000 : n; }
+  const d = Date.parse(String(v)); return isFinite(d) ? d : Date.now();
+}
+function newToken(){
+  const a = new Uint8Array(12); crypto.getRandomValues(a);
+  let s = ''; a.forEach(b => s += String.fromCharCode(b));
+  return btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+function ymdMY(ms){ return new Date(ms + 8 * 3600e3).toISOString().slice(0, 10); }
+function addDays(ds, n){ const d = new Date(ds + 'T00:00:00Z'); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); }
+
+// ── ① 위치 받기 ──
+const LAST_SAVE = new Map();
+async function ingest(request, env, q){
+  let p = {};
+  q.forEach((v, k) => { p[k] = v; });
+  if (request.method === 'POST') {
+    const ct = request.headers.get('content-type') || '';
+    try {
+      if (ct.includes('json')) {
+        const b = await request.json();
+        const loc = b && (b.location || (Array.isArray(b.locations) ? b.locations[b.locations.length - 1] : null));
+        if (loc && loc.coords) {
+          p.id = p.id || b.device_id || b.deviceid || b.id;
+          p.lat = loc.coords.latitude; p.lon = loc.coords.longitude; p.accuracy = loc.coords.accuracy;
+          p.speed = loc.coords.speed; p.bearing = loc.coords.heading; p.timestamp = loc.timestamp;
+          if (loc.battery && loc.battery.level !== undefined) p.batt = loc.battery.level <= 1 ? Math.round(loc.battery.level * 100) : loc.battery.level;
+        } else if (b) { p = Object.assign(p, b); }
+      } else if (ct.includes('form')) {
+        const f = await request.formData(); f.forEach((v, k) => { p[k] = String(v); });
+      }
+    } catch (e) {}
+  }
+  const dev = String(p.id || p.deviceid || p.device_id || '').trim().slice(0, 60);
+  const lat = +p.lat, lng = +(p.lon !== undefined ? p.lon : p.lng);
+  const ok = new Response('OK', { status: 200, headers: { 'cache-control': 'no-store' } });
+  if (!dev || !okLL(lat, lng)) return ok;
+  const st = await settings(env);
+  const s = staffList(st).find(x => x.dev && x.dev === dev);
+  if (!s) return ok;   // 모르는 기기 — 저장 안 함
+  const t = Math.min(tsMs(p.timestamp), Date.now() + 60e3);
+  const last = LAST_SAVE.get(s.id) || 0;
+  if (t - last < SAVE_EVERY_MS && t >= last) return ok;
+  LAST_SAVE.set(s.id, t);
+  const rec = { lat: +lat.toFixed(6), lng: +lng.toFixed(6), t, at: new Date(t).toISOString(), name: String(s.name || ''), dev };
+  if (isFinite(+p.accuracy)) rec.acc = Math.round(+p.accuracy);
+  if (isFinite(+p.speed) && +p.speed >= 0) rec.spd = Math.round(+p.speed * 10) / 10;          // m/s (앱마다 다를 수 있음 — 화면 표시용 아님)
+  if (isFinite(+p.bearing) && +p.bearing >= 0) rec.hdg = Math.round(+p.bearing);
+  if (isFinite(+p.batt)) rec.batt = Math.round(+p.batt);
+  await patchDoc(env, 'work_pos', s.id, rec).catch(() => {});
+  return ok;
+}
+
+// ── 구글 Routes: 소요시간 + 경로 선 ──
+async function route(env, from, to){
+  if (!env.GMAPS_SERVER_KEY) return null;
+  try {
+    const r = await fetch(ROUTES_URL, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Goog-Api-Key': env.GMAPS_SERVER_KEY,
+        'X-Goog-FieldMask': 'routes.distanceMeters,routes.duration,routes.polyline.encodedPolyline' },
+      body: JSON.stringify({
+        origin: { location: { latLng: { latitude: from.lat, longitude: from.lng } } },
+        destination: { location: { latLng: { latitude: to.lat, longitude: to.lng } } },
+        travelMode: 'DRIVE', routingPreference: 'TRAFFIC_AWARE', regionCode: 'MY', units: 'METRIC'
+      })
+    });
+    if (!r.ok) return null;
+    const d = await r.json().catch(() => ({}));
+    const b = (d.routes || [])[0];
+    if (!b || !b.duration) return null;
+    return { sec: parseInt(String(b.duration), 10) || 0, km: Math.round((b.distanceMeters || 0) / 100) / 10,
+      poly: (b.polyline && b.polyline.encodedPolyline) || '' };
+  } catch (e) { return null; }
+}
+
+// ── ③ 고객 화면 자료 ──
+async function tripView(env, token){
+  if (!/^[A-Za-z0-9_-]{10,40}$/.test(token)) return fail('none', 404);
+  const tr = await getDoc(env, 'work_trip', token).catch(() => null);
+  if (!tr || !tr.job) return fail('none', 404);
+  const now = Date.now();
+  const info = tr.info || {}, dest = tr.dest && okLL(+tr.dest.lat, +tr.dest.lng) ? { lat: +tr.dest.lat, lng: +tr.dest.lng } : null;
+  const base = { ok: true, date: tr.date, info, dest, dep: tr.created || 0, exp: tr.exp || 0 };
+  if (tr.arrAt && now - tr.arrAt > AFTER_ARRIVE_MIN * 60e3) return json(Object.assign(base, { status: 'ended', arrAt: tr.arrAt }));
+  if (tr.arrAt) return json(Object.assign(base, { status: 'arrived', arrAt: tr.arrAt, eta: tr.eta ? { at: tr.eta.at } : null }));
+  if (now > (tr.exp || 0) || tr.off) return json(Object.assign(base, { status: 'ended' }));
+  const ps = tr.sid ? await getDoc(env, 'work_pos', tr.sid).catch(() => null) : null;
+  if (!ps || !okLL(+ps.lat, +ps.lng) || now - (+ps.t || 0) > STALE_MS) return json(Object.assign(base, { status: 'wait' }));
+  const pos = { lat: +ps.lat, lng: +ps.lng, hdg: ps.hdg === undefined ? null : +ps.hdg, t: +ps.t };
+  if (dest && dist(pos, dest) <= ARRIVE_M) {   // 도착 — 한 번만 기록
+    await patchDoc(env, 'work_trip', token, { arrAt: now }).catch(() => {});
+    return json(Object.assign(base, { status: 'arrived', arrAt: now, eta: tr.eta ? { at: tr.eta.at } : null }));
+  }
+  let eta = tr.eta && tr.eta.calc ? tr.eta : null;
+  const moved = eta && eta.from ? dist(pos, eta.from) : Infinity;
+  if (dest && (!eta || now - eta.calc > ETA_EVERY_MS || moved > ETA_MOVE_M)) {
+    const r = await route(env, pos, dest);
+    if (r) {
+      eta = { calc: now, sec: r.sec, km: r.km, poly: r.poly, from: pos, at: now + r.sec * 1000 };
+      await patchDoc(env, 'work_trip', token, { eta }).catch(() => {});
+    }
+  }
+  let out = null;
+  if (eta) {   // 지난 계산 뒤 흐른 시간만큼 줄임
+    const left = Math.max(0, eta.sec - (now - eta.calc) / 1000);
+    out = { min: Math.max(1, Math.round(left / 60)), km: eta.km, at: now + left * 1000, poly: eta.poly };
+  }
+  const status = out && out.min <= NEAR_MIN ? 'near' : 'moving';
+  return json(Object.assign(base, { status, pos, eta: out }));
+}
+
+// ── ② 고객 링크 만들기 ──
+async function makeTrip(request, env, q){
+  if (!originAllowed(request)) return fail('forbidden', 403);
+  if (rateLimited(request, 'loc-trip', 30)) return fail('too many requests', 429);
+  const who = await whoKey(env, q.get('k'));
+  if (!who) return fail('forbidden', 403);
+  let b = null; try { b = await request.json(); } catch (e) {}
+  if (!b) return fail('bad-input');
+  const job = String(b.job || '').slice(0, 80), date = String(b.date || '');
+  if (!/^[A-Za-z0-9_-]+$/.test(job) || !/^\d{4}-\d{2}-\d{2}$/.test(date)) return fail('bad-input');
+  const tdy = ymdMY(Date.now());
+  if (date < addDays(tdy, -1) || date > addDays(tdy, 1)) return fail('bad-date');
+  const st = await settings(env), L = staffList(st);
+  let s = who.admin ? (L.find(x => x.id === b.sid) || L.find(x => x.dev)) : who.staff;
+  if (!s) return fail('no-staff');
+  // 같은 일정의 살아 있는 링크가 있으면 그대로
+  const now = Date.now();
+  const ex = await queryEq(env, 'work_trip', 'jk', date + '|' + job, 20).catch(() => []);
+  const live = ex.find(t => t.sid === s.id && !t.off && (t.exp || 0) > now && !(t.arrAt && now - t.arrAt > AFTER_ARRIVE_MIN * 60e3));
+  if (live) return json({ ok: true, token: live.__id, reused: true, sid: s.id, dev: !!s.dev });
+  const d = b.dest || {}, inf = b.info || {};
+  const clip = (v, n) => String(v || '').slice(0, n);
+  const items = (Array.isArray(inf.items) ? inf.items : []).slice(0, 12).map(x => ({ catId: clip(x && x.catId, 20), qty: Math.max(1, Math.min(99, +(x && x.qty) || 1)) }));
+  const token = newToken();
+  const rec = {
+    date, job, jk: date + '|' + job, sid: s.id, sname: String(s.name || ''), created: now, exp: now + TRIP_HOURS * 3600e3,
+    by: who.admin ? 'admin' : 'staff', del: addDays(tdy, 30),
+    info: { place: clip(inf.place, 80), unit: clip(inf.unit, 30), time_s: clip(inf.time_s, 8), time_e: clip(inf.time_e, 8), items }
+  };
+  if (okLL(+d.lat, +d.lng)) rec.dest = { lat: +(+d.lat).toFixed(6), lng: +(+d.lng).toFixed(6) };
+  await patchDoc(env, 'work_trip', token, rec);
+  return json({ ok: true, token, sid: s.id, dev: !!s.dev });
+}
+
+// ── ④ 관리자 지도 ──
+async function adminPos(env, q){
+  const who = await whoKey(env, q.get('k'));
+  if (!who || !who.admin) return fail('forbidden', 403);
+  ST_AT = 0;   // 관리자는 늘 최신 직원 목록
+  const L = staffList(await settings(env));
+  const out = await Promise.all(L.map(async s => {
+    const p = await getDoc(env, 'work_pos', s.id).catch(() => null);
+    return { id: s.id, name: String(s.name || ''), dev: !!s.dev,
+      ...(p && okLL(+p.lat, +p.lng) ? { lat: +p.lat, lng: +p.lng, acc: p.acc || 0, batt: p.batt === undefined ? null : p.batt, t: +p.t || 0 } : {}) };
+  }));
+  return json({ ok: true, now: Date.now(), staff: out });
+}
+
+export async function onRequest(context){
+  const { request, env } = context;
+  const q = new URL(request.url).searchParams;
+  try {
+    if (q.get('trip')) {
+      if (rateLimited(request, 'loc-view', 40)) return fail('too many requests', 429);
+      return await tripView(env, q.get('trip'));
+    }
+    if (q.get('pos')) return await adminPos(env, q);
+    if (q.get('op') === 'trip' && request.method === 'POST') return await makeTrip(request, env, q);
+    if (rateLimited(request, 'loc-in', 120)) return new Response('OK', { status: 200 });
+    return await ingest(request, env, q);
+  } catch (e) {
+    return fail('server-error', 500);
+  }
+}
