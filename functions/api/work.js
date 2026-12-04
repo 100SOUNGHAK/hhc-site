@@ -183,12 +183,16 @@ let _cidx = null, _cidxAt = 0, _cidxP = null;
 //   · 다른 직원 링크에는 지금처럼 고객 연락처를 내려보내지 않음
 //   · 연락 경로(ch: K=카카오톡, W=왓츠앱)는 고객관리 customers.ch, 언어는 예약 customer_lang
 let _chIdx = null, _chIdxAt = 0;
-async function custChIndex(env){
-  if (_chIdx && Date.now() - _chIdxAt < 10 * 60e3) return _chIdx;
-  const cs = await listAll(env, 'customers', 300, ['phone', 'ch']).catch(() => []);
-  const byP = {};
-  for (const c of cs){ const p = pn(c && c.phone); const v = String(c && c.ch || '').toUpperCase(); if (p.length >= 6 && (v === 'K' || v === 'W') && !byP[p]) byP[p] = v; }
-  _chIdx = byP; _chIdxAt = Date.now(); return byP;
+async function custChIndex(env){   // 고객관리 연락 경로 = customers.ca_ch (W 왓츠앱 · K 카카오톡 · O 기타) — 2026-12-04 고침(예전에 ch 를 읽어 반영 안 됨)
+  if (_chIdx && Date.now() - _chIdxAt < 2 * 60e3) return _chIdx;   // 고객관리에서 바꾸면 최대 2분 뒤 반영
+  const cs = await listAll(env, 'customers', 300, ['phone', 'name', 'aliases', 'ca_ch']).catch(() => []);
+  const byP = {}, byN = {};
+  for (const c of cs){
+    const v = String(c && c.ca_ch || '').toUpperCase(), o = { ch: (v === 'K' || v === 'W') ? v : '', phone: String(c && c.phone || '') };
+    const p = pn(o.phone); if (p.length >= 6 && !byP[p]) byP[p] = o;
+    [c && c.name].concat(Array.isArray(c && c.aliases) ? c.aliases : []).forEach(a => { const k = nn(a); if (k && !byN[k]) byN[k] = o; });
+  }
+  _chIdx = { byP, byN }; _chIdxAt = Date.now(); return _chIdx;
 }
 function waNum(raw){   // customer-admin.html hhcWaNum 과 같은 규칙 (말레이시아 기본 · 한국 010 · +국가번호)
   const s0 = String(raw == null ? '' : raw).trim(); let d = s0.replace(/[^0-9]/g, '');
@@ -496,12 +500,16 @@ export async function onRequestGet(context){
       const src = {};
       for (const b of bRows){ if (b && b.status === 'confirmed') src['bk_' + b.__id] = b; }
       for (const s2 of sRows){ if (s2 && !s2.booking_id) src[s2.__id] = s2; }
-      const chI = await custChIndex(env).catch(() => ({}));
+      const chI = await custChIndex(env).catch(() => ({ byP: {}, byN: {} }));
       jobs.forEach(j => {
         const o = src[j.id]; if (!o) return;
-        const ph = String(o.customer_phone || ''), nm = String(o.customer_name || '').replace(/^✅\s*/, '').trim();
+        let ph = String(o.customer_phone || '');
+        const nm = String(o.customer_name || o.title || '').replace(/^✅\s*/, '').trim();
         if (!ph && !nm) return;
-        j.cust = { n: nm.slice(0, 80), p: waNum(ph), l: String(o.customer_lang || '') === 'en' ? 'en' : 'ko', ch: chI[pn(ph)] || '' };
+        // 고객관리에서 찾기: 연락처 → 이름·별칭 (일정에 전화번호가 없으면 고객관리 번호를 씀)
+        const c = (pn(ph).length >= 6 && chI.byP[pn(ph)]) || chI.byN[nn(nm)] || null;
+        if (!ph && c) ph = c.phone;
+        j.cust = { n: nm.slice(0, 80), p: waNum(ph), l: String(o.customer_lang || '') === 'en' ? 'en' : 'ko', ch: c ? c.ch : '' };
       });
     }
     return json(Object.assign({ ok: true, date: day.date, mode: day.mode, at: Date.now(), staff: who, cust: custOn, jobs }, ext));
