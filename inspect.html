@@ -2139,7 +2139,7 @@ function seal(){
 }
 function certHTML(d){
   var ek=typeof evalOf==='function'?evalOf(d):'',no='INS-'+String(d.date||'').replace(/-/g,'').slice(2)+'-001';
-  var eng=d.engineer?v(d,'engineer'):(d.dispatchTech||t('team'));
+  var eng=d.engineer?v(d,'engineer'):(d.dispatchTech||'Alex Baek');   /* 2026-12-04 대표님 지정: 점검 확인서 담당 기사 — 기사를 골랐으면 그 이름, 안 골랐으면 Alex Baek */
   var link=(typeof RID!=='undefined'&&RID)?location.origin+location.pathname+'?id='+encodeURIComponent(RID):'https://happyhomecare.com.my/inspect';
   return '<section class="ct2" id="s-cert"><div class="ct2-h"><small>'+l2('cK')+'</small><b>'+l2('cT')+'</b><p>'+l2('cP')+'</p></div>'+
    '<div class="ct2-g"><div><span>'+l2('cNo')+'</span><b class="num">'+no+'</b></div><div><span>'+l2('cDate')+'</span><b class="num">'+fdate(d.date)+'</b></div>'+
@@ -2345,13 +2345,15 @@ import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 
 const MOB=(window.matchMedia&&matchMedia('(max-width:700px)').matches)||/iPhone|iPad|Android/i.test(navigator.userAgent);
 const COL={bad:0xDC2626,wn:0xE0A21B,done:0x0F766E,ok:0x0E9B63,nc:0x98A1B4};
-let cur=null;
+let cur=null,RR=null;
 
 function cvs(w,h,fn){const c=document.createElement('canvas');c.width=w;c.height=h;fn(c.getContext('2d'),w,h);const t=new THREE.CanvasTexture(c);t.colorSpace=THREE.SRGBColorSpace;t.anisotropy=8;return t}
 
 function build(stage,opt){
-  const cv=stage.querySelector('canvas'),bx=stage.querySelector('.pm3-bs');
-  const R=new THREE.WebGLRenderer({canvas:cv,antialias:true,alpha:true,preserveDrawingBuffer:!!opt.pdf});
+  /* 2026-12-04 그림판(WebGL) 하나를 계속 다시 씀 — 옆으로 넘길 때마다 새로 만들면 휴대폰이 그림판 수 제한으로 거절해 평면 그림이 나오던 문제 */
+  const bx=stage.querySelector('.pm3-bs'),old=stage.querySelector('canvas');
+  if(!RR)RR=new THREE.WebGLRenderer({antialias:true,alpha:true,preserveDrawingBuffer:true});
+  const R=RR,cv=R.domElement;if(old&&old!==cv)old.replaceWith(cv);else if(!old)stage.insertBefore(cv,stage.firstChild);
   R.setPixelRatio(Math.min(MOB?1.75:2,window.devicePixelRatio||1));
   R.outputColorSpace=THREE.SRGBColorSpace;R.toneMapping=THREE.ACESFilmicToneMapping;R.toneMappingExposure=1.05;
   R.shadowMap.enabled=true;R.shadowMap.type=THREE.PCFSoftShadowMap;
@@ -2641,8 +2643,9 @@ function build(stage,opt){
 
   /* 손가락으로 좌우 돌리기 (세로 스크롤은 그대로) · 누르면 고르기 */
   let yaw=0,yawV=0,drag=null,auto=1;const ray=new THREE.Raycaster(),nd=new THREE.Vector2();
-  cv.addEventListener('mousedown',e=>e.stopPropagation());   // 상세 화면 PC 좌우 넘기기와 겹치지 않게
-  cv.addEventListener('pointerdown',e=>{drag={x:e.clientX,y:e.clientY,yaw:yaw,mv:0};auto=0});
+  const onMd=e=>e.stopPropagation(),onPd=e=>{drag={x:e.clientX,y:e.clientY,yaw:yaw,mv:0};auto=0};
+  cv.addEventListener('mousedown',onMd);   // 상세 화면 PC 좌우 넘기기와 겹치지 않게
+  cv.addEventListener('pointerdown',onPd);
   window.addEventListener('pointermove',e=>{if(!drag||!alive)return;const dx=e.clientX-drag.x;drag.mv=Math.max(drag.mv,Math.abs(dx),Math.abs(e.clientY-drag.y));if(Math.abs(dx)>4)yaw=Math.max(-.75,Math.min(.75,drag.yaw+dx*.006))});
   window.addEventListener('pointerup',e=>{if(!drag||!alive)return;const mv=drag.mv;drag=null;if(mv>6)return;
     const r=cv.getBoundingClientRect();nd.set((e.clientX-r.left)/r.width*2-1,-(e.clientY-r.top)/r.height*2+1);ray.setFromCamera(nd,C);
@@ -2682,13 +2685,15 @@ function build(stage,opt){
   function loop(now){if(!alive)return;if(!document.hidden){try{apply(now)}catch(e){window.__pm3err=String(e)}}requestAnimationFrame(loop)}
   stage.classList.add('r3');stage.classList.remove('nog');
   requestAnimationFrame(loop);
-  return {select(k){sel=k;if(!opt.pdf)focus={k:k,t0:performance.now()}},dispose(){alive=false;ro.disconnect();try{R.dispose();pm.dispose();R.forceContextLoss()}catch(e){}stage.classList.remove('r3')},renderNow(){apply(performance.now()+4000)}};
+  return {select(k){sel=k;if(!opt.pdf)focus={k:k,t0:performance.now()}},dispose(){alive=false;ro.disconnect();cv.removeEventListener('mousedown',onMd);cv.removeEventListener('pointerdown',onPd);
+    try{S.traverse(o=>{if(o.geometry)o.geometry.dispose();const m=o.material;(Array.isArray(m)?m:m?[m]:[]).forEach(x=>{['map'].forEach(k=>x[k]&&x[k].dispose());x.dispose()})});if(S.environment)S.environment.dispose();pm.dispose();R.renderLists.dispose()}catch(e){}stage.classList.remove('r3')},renderNow(){apply(performance.now()+4000)}};
 }
 
 window.PM3={
   mount(stage,opt){
     if(cur){try{cur.dispose()}catch(e){}cur=null}
-    try{cur=build(stage,opt);}catch(e){stage.classList.add('nog');stage.classList.remove('r3');cur=null}
+    try{cur=build(stage,opt);}catch(e){   /* 한 번 실패하면 그림판을 새로 만들어 다시 시도, 그래도 안 되면 평면 그림 */
+      try{if(RR){RR.dispose();RR=null}cur=build(stage,opt);}catch(e2){stage.classList.add('nog');stage.classList.remove('r3');cur=null}}
     return cur;
   },
   select(k){cur&&cur.select(k)},
