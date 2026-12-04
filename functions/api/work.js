@@ -179,6 +179,27 @@ function cleanPhotos(a){
 
 // ── 고객 위치 목록 (연락처 · 이름/별칭 → 위치) — 인스턴스에 10분 기억 ──
 let _cidx = null, _cidxAt = 0, _cidxP = null;
+// 📨 고객 안내 직접 보내기 (2026-12-04) — 「고객 안내」를 켠 직원 링크(공용 링크·Alex)에만 고객 이름·연락처·언어·연락 경로를 내려줌
+//   · 다른 직원 링크에는 지금처럼 고객 연락처를 내려보내지 않음
+//   · 연락 경로(ch: K=카카오톡, W=왓츠앱)는 고객관리 customers.ch, 언어는 예약 customer_lang
+let _chIdx = null, _chIdxAt = 0;
+async function custChIndex(env){
+  if (_chIdx && Date.now() - _chIdxAt < 10 * 60e3) return _chIdx;
+  const cs = await listAll(env, 'customers', 300, ['phone', 'ch']).catch(() => []);
+  const byP = {};
+  for (const c of cs){ const p = pn(c && c.phone); const v = String(c && c.ch || '').toUpperCase(); if (p.length >= 6 && (v === 'K' || v === 'W') && !byP[p]) byP[p] = v; }
+  _chIdx = byP; _chIdxAt = Date.now(); return byP;
+}
+function waNum(raw){   // customer-admin.html hhcWaNum 과 같은 규칙 (말레이시아 기본 · 한국 010 · +국가번호)
+  const s0 = String(raw == null ? '' : raw).trim(); let d = s0.replace(/[^0-9]/g, '');
+  if (!d) return '';
+  if (/^\+/.test(s0)) return d.length >= 8 ? d : '';
+  if (/^00/.test(d)){ d = d.replace(/^00/, ''); return d.length >= 8 ? d : ''; }
+  if (/^010\d{8}$/.test(d)) return '82' + d.slice(1);
+  if (/^8210\d{8}$/.test(d)) return d;
+  if (d.indexOf('60') === 0) return d.length >= 8 ? d : '';
+  d = d.replace(/^0+/, ''); return d.length >= 6 ? '60' + d : '';
+}
 async function custLocIndex(env){
   if (_cidx && Date.now() - _cidxAt < 10 * 60e3) return _cidx;
   if (_cidxP) return _cidxP;
@@ -404,6 +425,7 @@ export async function onRequestGet(context){
     const staff = isAdmin ? null : (Array.isArray(st.staff) ? st.staff : []).find(x => x && x.key === k && x.off !== true);
     if (!isAdmin && !staff) return fail('bad-key', 403);
     const who = staff ? String(staff.name || '') : '';
+    const custOn = !!(staff && staff.cust === true);   // 📨 고객 안내 직접 보내기 켠 링크
 
     const day = (isAdmin && pick) ? pick : auto;          // 날짜 지정(&d=)은 관리자 열쇠만
     if (day.mode === 'soon') return json(Object.assign({ ok: true, date: day.date, mode: 'soon', at: Date.now(), staff: who, jobs: [] }, ext));
@@ -470,7 +492,19 @@ export async function onRequestGet(context){
     jobs.forEach(j => { const l = locOf(j); if (l) j.loc = l; const ph = cleanPhotos(photos[j.id]); if (ph.length) j.photos = ph;
       if (site[j.id]) j.site = site[j.id].map(x => ({ id: x.id, cat: x.cat, url: x.url, t: x.t, mine: x.mine })); });
     jobs.sort(bySort);
-    return json(Object.assign({ ok: true, date: day.date, mode: day.mode, at: Date.now(), staff: who, jobs }, ext));
+    if (custOn){   // 📨 고객 이름·연락처·언어·연락 경로 (이 링크에만)
+      const src = {};
+      for (const b of bRows){ if (b && b.status === 'confirmed') src['bk_' + b.__id] = b; }
+      for (const s2 of sRows){ if (s2 && !s2.booking_id) src[s2.__id] = s2; }
+      const chI = await custChIndex(env).catch(() => ({}));
+      jobs.forEach(j => {
+        const o = src[j.id]; if (!o) return;
+        const ph = String(o.customer_phone || ''), nm = String(o.customer_name || '').replace(/^✅\s*/, '').trim();
+        if (!ph && !nm) return;
+        j.cust = { n: nm.slice(0, 80), p: waNum(ph), l: String(o.customer_lang || '') === 'en' ? 'en' : 'ko', ch: chI[pn(ph)] || '' };
+      });
+    }
+    return json(Object.assign({ ok: true, date: day.date, mode: day.mode, at: Date.now(), staff: who, cust: custOn, jobs }, ext));
   }catch(e){
     return fail(e.message === 'env-missing' ? 'server-not-configured' : 'server-error', 500);
   }
