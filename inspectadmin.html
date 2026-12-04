@@ -9634,6 +9634,8 @@ kind==='washer'?'- 체크리스트에서 정상인 결과를 한 줄로. 마지�
   function aiKey(){var k='';try{k=localStorage.getItem('hhc_ak')||'';}catch(e){}
     if(!k){k=(prompt('보고서 작성에 쓸 Claude API 키를 한 번만 넣어 주세요.\n(일정표 번역에 쓰는 키와 같습니다 · 이 기기에만 저장됩니다)')||'').trim();if(k)try{localStorage.setItem('hhc_ak',k);}catch(e){}}
     return k;}
+  /* 2026-12-04 최종 의견 작성 생각 깊이 — 대표님 결정: 예전처럼 깊게(null = 기본, 예전과 똑같음). 빠르게 하려면 'low' */
+  var OP_EFF=null,_opNoEff=false;
   async function aiCompose(kind){
     var tone=toneGet(),fx=factsFor(kind),key=aiKey();
     var fall=function(why){var R=makeOpinion(kind);R.chk=['Claude 작성을 못 해서('+why+') 기본 방식으로 만들었습니다. 문장을 꼭 다듬어 주세요.'].concat(R.chk);R.ai=false;R.why=why;return R;};
@@ -9642,9 +9644,10 @@ kind==='washer'?'- 체크리스트에서 정상인 결과를 한 줄로. 마지�
     try{
       var res=await fetch('https://api.anthropic.com/v1/messages',{method:'POST',signal:ctrl?ctrl.signal:undefined,
         headers:{'Content-Type':'application/json','x-api-key':key,'anthropic-version':'2023-06-01','anthropic-dangerous-direct-browser-access':'true'},
-        body:JSON.stringify({model:AI_MODEL,max_tokens:6000,system:aiPrompt(kind,tone),messages:[{role:'user',content:'[입력 자료]\n'+fx.text}]})});
+        body:JSON.stringify(Object.assign({model:AI_MODEL,max_tokens:6000,system:aiPrompt(kind,tone),messages:[{role:'user',content:'[입력 자료]\n'+fx.text}]},OP_EFF&&!_opNoEff?{output_config:{effort:OP_EFF}}:{}))});
       clearTimeout(timer);
       var data=await res.json();
+      if(OP_EFF&&!_opNoEff&&res.status===400&&/output_config|effort/i.test(String((data.error||{}).message||''))){_opNoEff=true;return aiCompose(kind);}   /* effort 를 안 받으면 빼고 한 번 더 */
       if(res.status===401){try{localStorage.removeItem('hhc_ak');}catch(e){}return fall('API 키가 맞지 않음 — 다음에 다시 물어봅니다');}
       if(data.error)return fall(String(data.error.message||'오류').slice(0,40));
       var out=(data.content||[]).filter(function(b){return b.type==='text';}).map(function(b){return b.text;}).join('');
@@ -10934,9 +10937,12 @@ kind==='washer'?'- 체크리스트에서 정상인 결과를 한 줄로. 마지�
   PAIRS.forEach(function(P){[P.b,P.a].forEach(function(id){var c=$(id);if(c)mo.observe(c,{childList:true});});});
   window.__m35={open:function(i){openSheet(PAIRS[i||0],[]);},
     /* m38 직원 사진 가져오기: list=[{src,t,h:'b'|'a'}] — 직원이 고른 전·후는 그대로, 🤖 로 같은 부위끼리 줄만 맞춤 */
-    bulkHint:async function(i,list){var P=PAIRS[i||0];if(!P||!list||!list.length)return;
+    /* 2026-12-04 m38 가져오기에서 온도 읽는 동안 미리 짝 맞추기 시작 (같은 1회 · 추가 비용 없음) */
+    pre:function(list){return classify(list);},
+    bulkHint:async function(i,list,pre){var P=PAIRS[i||0];if(!P||!list||!list.length)return;
       var w=document.createElement('div');w.className='m35-wait';w.textContent='🤖 같은 부위끼리 짝 맞추는 중… ('+list.length+'장)';document.body.appendChild(w);
-      var r=await classify(list);w.remove();
+      var r=null;if(pre){try{r=await pre;}catch(_){r=null;}}
+      if(!r||!r.B)r=await classify(list);w.remove();
       var n=Math.min(r.B.length,r.A.length),B=[],A=[],rest=[];
       for(var k=0;k<n;k++){if(r.B[k].h==='b'&&r.A[k].h==='a'){B.push(r.B[k]);A.push(r.A[k]);}else rest.push(r.B[k],r.A[k]);}
       rest=rest.concat(r.B.slice(n),r.A.slice(n));
@@ -11778,13 +11784,18 @@ body.m38q .m38-drain{display:block}
     cv.width=Math.round(im.width*r);cv.height=Math.round(im.height*r);cv.getContext('2d').drawImage(im,0,0,cv.width,cv.height);try{res(cv.toDataURL('image/jpeg',.85));}catch(e){res(null);}};im.onerror=function(){res(null);};im.src=src;});}
   /* 2026-11-29 서버 혼잡 · 사용량 초과 · 연결 오류는 잠깐 쉬었다가 최대 3번 더 (2초 · 5초 · 9초) — 예전엔 바로 「읽지 못함」 */
   function _slp(ms){return new Promise(function(r){setTimeout(r,ms);});}
-  async function askClaude(sys,content,maxTok,last){
+  /* 2026-12-04 속도: eff = 생각 깊이(effort). 첫 번째 읽기(화면 위치 + 대략 값)는 'low' 로 빠르게, 확대해서 다시 읽는 두 번째(최종 값)는 기본(medium) 그대로.
+     이 키 · 계정에서 effort 를 받지 않으면 한 번만 확인하고 그 뒤로는 빼고 보냄 */
+  var _noEff=false;
+  async function askClaude(sys,content,maxTok,last,eff){
     var W=[2000,5000,9000],r;
-    for(var t=0;t<=W.length;t++){r=await askClaude1(sys,content,maxTok,last);if(!r||!r.busy)break;if(t<W.length)await _slp(W[t]);}
+    for(var t=0;t<=W.length;t++){r=await askClaude1(sys,content,maxTok,last,_noEff?null:eff);
+      if(r&&r.effBad){_noEff=true;r=await askClaude1(sys,content,maxTok,last,null);}
+      if(!r||!r.busy)break;if(t<W.length)await _slp(W[t]);}
     if(r&&r.busy)delete r.busy;
     return r;
   }
-  async function askClaude1(sys,content,maxTok,last){
+  async function askClaude1(sys,content,maxTok,last,eff){
     var key=aiKey(true);if(!key)return {err:'키 없음'};
     var ctrl=(typeof AbortController!=='undefined')?new AbortController():null,timer=setTimeout(function(){try{ctrl&&ctrl.abort();}catch(e){}},90000);
     try{
@@ -11793,10 +11804,11 @@ body.m38q .m38-drain{display:block}
         body:JSON.stringify(last===true?
           /* 2026-11-29 온도 판독은 정해진 칸(도구 응답)으로만 받음 — 예전엔 「과정 + 맨 끝 JSON」 글을 700토큰 안에 받아 한국어 설명이 길면 잘려서 「답 형식 오류」 */
           /* 2026-11-29 tool_choice 강제(tool)는 Opus 5.5 기본 생각하기(thinking)와 함께 쓸 수 없어 거절됨 → auto + 안내. 생각하기 토큰까지 감안해 4000 */
-          {model:AI_MODEL,max_tokens:Math.max(4000,maxTok||0),system:sys+'\n[보내는 방법] 답은 반드시 temps 도구로만 보냅니다(글로 답하지 마십시오). process 칸에 줄마다 읽은 과정을 한두 줄로 짧게 먼저 적고, 나머지 칸을 채우십시오.',
-           tools:[TEMP_TOOL],tool_choice:{type:'auto'},messages:[{role:'user',content:content}]}:
-          {model:AI_MODEL,max_tokens:maxTok||800,system:sys,messages:[{role:'user',content:content}]})});
+          Object.assign({model:AI_MODEL,max_tokens:Math.max(4000,maxTok||0),system:sys+'\n[보내는 방법] 답은 반드시 temps 도구로만 보냅니다(글로 답하지 마십시오). process 칸에 줄마다 읽은 과정을 한두 줄로 짧게 먼저 적고, 나머지 칸을 채우십시오.',
+           tools:[TEMP_TOOL],tool_choice:{type:'auto'},messages:[{role:'user',content:content}]},eff?{output_config:{effort:eff}}:{}):
+          Object.assign({model:AI_MODEL,max_tokens:maxTok||800,system:sys,messages:[{role:'user',content:content}]},eff?{output_config:{effort:eff}}:{}))});
       clearTimeout(timer);var data=await res.json();
+      if(eff&&res.status===400&&/output_config|effort/i.test(String((data.error||{}).message||'')))return {effBad:true};
       if(res.status===401){try{localStorage.removeItem('hhc_ak');}catch(e){}return {err:'API 키가 맞지 않음'};}
       if(res.status===429||res.status===529||res.status>=500||(data.error&&/overloaded|rate_limit|api_error/.test(String(data.error.type||''))))
         return {err:res.status===429?'사용량 초과(잠시 후 다시)':'Claude 서버 혼잡',busy:true};
@@ -11867,8 +11879,8 @@ body.m38q .m38-drain{display:block}
     var W=im.naturalWidth||im.width,H=im.naturalHeight||im.height,r=Math.min(1,T_FULL/Math.max(W,H));
     var full=cvJpg(drawTo(im,0,0,W,H,W*r,H*r),.9);if(!full)return {err:'사진 읽기 실패'};
     var q1=[{type:'text',text:'에어컨 냉방 점검 계측기 사진입니다. 화면의 온도를 읽고 화면 위치(box)도 알려 주십시오.'},imgPart(full)];
-    var j1=await askClaude(TEMP_SYS,q1,700,true);
-    if(j1&&j1.err&&!/키/.test(j1.err))j1=await askClaude(TEMP_SYS,q1,700,true);   /* 연결·형식 오류는 한 번 더 */
+    var j1=await askClaude(TEMP_SYS,q1,700,true,'low');   /* 2026-12-04 첫 읽기는 빠르게(low) — 최종 값은 아래 확대 읽기(기본)가 정함 */
+    if(j1&&j1.err&&!/키/.test(j1.err))j1=await askClaude(TEMP_SYS,q1,700,true);   /* 연결·형식 오류는 한 번 더 (이때는 기본) */
     if(!j1||j1.err)return j1||{err:'답 형식 오류'};
     var p1=tpass(j1);
     /* ② 화면만 잘라 크게 */
@@ -12465,8 +12477,11 @@ async function importNow(jobs,again){
   let AUTO=false;window.__m38autoInfo=null;
   try{
     const k=await adminKey();if(!k)throw new Error('직원 일정표 관리자 열쇠가 없습니다 — 관리자 앱 「직원 일정표」를 한 번 열어 주세요');
-    const files=[];let n=0;
-    for(const p of ph){files.push({p,f:await blobUrl(p,k),c:p.cat});w.textContent='📥 직원 사진 받는 중… ('+(++n)+'/'+ph.length+')';}
+    /* 2026-12-04 속도: 사진 받기 · 줄이기를 한 장씩 → 여러 장 동시에 (pool) */
+    const pool=async(L,c,fn)=>{let i=0;await Promise.all(Array.from({length:Math.min(c,L.length)},async()=>{while(i<L.length){const x=L[i++];await fn(x);}}));};
+    const cmp=x=>x.u?Promise.resolve(x.u):(x.up||(x.up=compressImage(x.f,1600,0.78).then(u=>(x.u=u))));   /* 같은 사진을 두 번 줄이지 않게 */
+    const files=new Array(ph.length);let n=0;
+    await pool(ph.map((p,i)=>({p,i})),5,async o=>{files[o.i]={p:o.p,f:await blobUrl(o.p,k),c:o.p.cat};w.textContent='📥 직원 사진 받는 중… ('+(++n)+'/'+ph.length+')';});
     /* 2026-11-26 단계 화면: ① 확인(구분 · 대수 · ⚠) → ② 온도 → 에어컨 → ③ 전·후 정리 → 넣은 뒤 8초 되돌리기 */
     const rt=RT(),acRep=isAC()&&rt!=='install'&&rt!=='washer'&&rt!=='hood';
     let U=[];
@@ -12475,15 +12490,22 @@ async function importNow(jobs,again){
       if(!U.length&&typeof addCoolUnit==='function'){for(let i=0;i<nT;i++)addCoolUnit();U=[...document.querySelectorAll('#cool-units .cu-item')];}};
     /* 🌡️ 온도 사진 → 사진마다 숫자를 읽음 (판독은 줄이기 전 사진으로 · 3장씩 함께). 보고서에 넣는 사진은 1600px */
     const readAll=async L=>{if(!L.length)return;let nDone=0,nx=0;w.textContent='🤖 온도 사진 읽는 중… (0/'+L.length+')';
-      const one=async x=>{const u=x.u||await compressImage(x.f,1600,0.78);let r={err:'판독 도구 없음'};
+      const one=async x=>{const u=await cmp(x);let r={err:'판독 도구 없음'};
         if(window.__m38t){const src=URL.createObjectURL(x.f);try{r=await window.__m38t.read([src]);}catch(_){r={err:'판독 오류'};}try{URL.revokeObjectURL(src);}catch(_){}}
         x.u=u;x.R={u,f:x.f,r,by:x.p.by||''};w.textContent='🤖 온도 사진 읽는 중… ('+(++nDone)+'/'+L.length+')';};
-      await Promise.all([0,1].map(async()=>{while(nx<L.length){const x=L[nx++];await one(x);}}));};   /* 2026-11-29 동시 3장 → 2장 (혼잡 줄이기) */
+      await Promise.all([0,1,2,3].map(async()=>{while(nx<L.length){const x=L[nx++];await one(x);}}));};   /* 2026-12-04 동시 2장 → 4장 (혼잡 · 사용량 초과는 askClaude 가 2·5·9초 쉬고 다시 시도) */
     if(acRep){
       const T0=files.filter(x=>x.c==='temp');if(T0.length)prepU(T0.length);
       document.body.appendChild(w);
-      let m=0;for(const x of files){if(!x.u)x.u=await compressImage(x.f,1600,0.78);w.textContent='🖼 사진 준비 중… ('+(++m)+'/'+files.length+')';}
-      await readAll(T0);w.remove();
+      /* 2026-12-04 속도: 예전엔 「사진 전부 줄이기 → 온도 읽기 → (나중에) 전·후 짝 맞추기」를 차례로 했음.
+         이제 온도 읽기 · 세척 전·후 짝 맞추기(Claude) · 나머지 사진 줄이기를 동시에 시작 — 결과 · 비용은 같고 기다리는 시간만 줄어듦 */
+      const BA0=files.filter(x=>x.c==='before'||x.c==='after');
+      const baStart=(async()=>{if(!BA0.length||!window.__m35||!window.__m35.pre)return;
+        await pool(BA0,4,cmp);
+        files.baSig=BA0.map(x=>x.p.id+x.c).join('|');
+        files.baList=BA0.map(x=>({src:x.u,t:x.f.lastModified,h:x.c==='after'?'a':'b'}));
+        files.baPre=window.__m35.pre(files.baList);})().catch(()=>{});
+      await Promise.all([readAll(T0),baStart,pool(files,3,cmp)]);w.remove();
       /* 2026-11-29 바로 넣기(초안 만들기에서 부를 때 window.__m38auto): 온도가 모두 또렷하면 ① 확인 · ② 온도 · ③ 전·후 창을 건너뜀 */
       const bad=T0.filter(x=>!x.R||x.R.r.err||x.R.r.c<0.7||x.R.r.dif);
       AUTO=!!window.__m38auto&&!bad.length;
@@ -12525,9 +12547,13 @@ async function importNow(jobs,again){
     /* 🧽 세척 전 · ✨ 후 → 청소 사진 정리 창 (직원이 고른 전·후 그대로 · 반대로 보이면 ⚠ 만) */
     const BA=files.filter(x=>x.c==='before'||x.c==='after');
     if(BA.length){
-      const list=[];for(const x of BA){const u=x.u||await compressImage(x.f,1600,0.78);list.push({src:u,t:x.f.lastModified,h:x.c==='after'?'a':'b'});}
+      /* 2026-12-04 미리 시작해 둔 짝 맞추기가 있고, 확인 창에서 구분을 바꾸지 않았으면 그 결과를 씀 */
+      const same=files.baPre&&files.baSig===BA.map(x=>x.p.id+x.c).join('|');
+      let list;
+      if(same)list=files.baList;
+      else{list=[];for(const x of BA){const u=await cmp(x);list.push({src:u,t:x.f.lastModified,h:x.c==='after'?'a':'b'});}}
       window.__m38stepHTML=stepBar(2);
-      if(window.__m35&&window.__m35.bulkHint)await window.__m35.bulkHint(0,list);
+      if(window.__m35&&window.__m35.bulkHint)await window.__m35.bulkHint(0,list,same?files.baPre:null);
       if(AUTO){const ok=document.querySelector('.m35-ov .m35-ft .ok');if(ok)ok.click();}   /* 2026-11-29 바로 넣기: 정리 창 「적용」 자동 */
     }
     /* 🧾 기타 사진 (2026-11-25) → 보고서 종류별 기타 사진 칸 */
@@ -13823,7 +13849,7 @@ body .phm-bg{z-index:9700}
     /* 판정 추천 — 최신 상태로 다시 계산하게 한 뒤 읽음 (2026-11-30) */
     var evTxt='';
     try{var vf0=document.getElementById('view-form');if(vf0)vf0.dispatchEvent(new Event('change',{bubbles:true}));}catch(e){}
-    await wait(900);
+    await wait(500);   /* 2026-12-04 900 → 500 (판정 추천은 0.3초 뒤 다시 계산됨) */
     var eb=document.querySelector('#m28-evs [data-ev]');
     if(eb){var k=eb.getAttribute('data-ev');eb.click();evTxt={normal:'정상',preventive:'예방 정비',repair:'정비 필요',urgent:'긴급'}[k]||k;}
     else{var same=document.querySelector('#m28-evs .same');var cur=document.querySelector('#ev-row .ev-btn.sel');evTxt=same&&cur?(cur.textContent||'').trim():'';}
@@ -13836,7 +13862,7 @@ body .phm-bg{z-index:9700}
       if(g){
         var md=document.querySelector('#m28-gen [data-mode="auto"]');if(md&&!md.classList.contains('on'))md.click();
         g.click();
-        for(var i=0;i<120;i++){await wait(500);if(op.value.trim()&&!g.disabled)break;}
+        for(var i=0;i<300;i++){await wait(200);if(op.value.trim()&&!g.disabled)break;}
         opTxt=op.value.trim()?'최종 의견 작성됨 — 읽어 보고 필요하면 고쳐 주세요':'의견을 만들지 못했습니다 — 최종 의견 칸에서 다시 눌러 주세요';
       }else opTxt='자동 작성 버튼을 찾지 못했습니다';
     }else opTxt='이미 적힌 최종 의견은 그대로 둠';
@@ -14142,14 +14168,14 @@ body.m45f #m45-back{display:flex}
   async function finish(){
     busyFin=true;drawBar();
     try{var vf=$('view-form');if(vf)vf.dispatchEvent(new Event('change',{bubbles:true}));}catch(e){}
-    await wait(900);
+    await wait(500);   /* 2026-12-04 900 → 500 (판정 추천은 0.3초 뒤 다시 계산됨) */
     var eb=document.querySelector('#m28-evs [data-ev]');if(eb)eb.click();
     var op=$('f-opinion');
     try{if(op&&op.value.trim()&&window.__m52&&window.__m52.need()&&confirm('⚠️ '+window.__m52.need()+'\n\n추가된 문제를 넣어 최종 의견을 다시 쓸까요?\n(지금 의견 · 직접 고친 내용은 바뀝니다)')){op.value='';op.dispatchEvent(new Event('input',{bubbles:true}));}}catch(e){}
     if(op&&!op.value.trim()){
       var g=document.querySelector('#m28-gen .m28-go');
       if(g){var md=document.querySelector('#m28-gen [data-mode="auto"]');if(md&&!md.classList.contains('on'))md.click();g.click();
-        for(var i=0;i<120;i++){await wait(500);if(op.value.trim()&&!g.disabled)break;}}
+        for(var i=0;i<300;i++){await wait(200);if(op.value.trim()&&!g.disabled)break;}}
     }
     busyFin=false;render(true);
     toastM(op&&op.value.trim()?'✓ 판정 · 의견 완성':'의견을 못 만들었습니다 — 「자세히」에서 다시');
@@ -14295,7 +14321,7 @@ body.m45f #m45-back{display:flex}
       if(ta&&ta.value.trim()&&!confirm('지금 의견을 지우고 다시 작성할까요?'))return;
       opPut('');b.disabled=true;b.textContent='✨ 작성 중… (15~40초)';
       var md=document.querySelector('#m28-gen [data-mode="auto"]');if(md&&!md.classList.contains('on'))md.click();g.click();
-      var op=$('f-opinion');for(var i=0;i<120;i++){await wait(500);if(op.value.trim()&&!g.disabled)break;}
+      var op=$('f-opinion');for(var i=0;i<300;i++){await wait(200);if(op.value.trim()&&!g.disabled)break;}
       b.disabled=false;b.textContent='✨ 다시 작성';if(ta&&shMode==='op')ta.value=op.value;
     }
   });
