@@ -2248,13 +2248,19 @@ document.addEventListener('pointerdown',function(e){var pp=document.getElementBy
 var curSt=null;
 function mountUnit(i){
   var sl=svTrack.children[i],card=sl&&sl.querySelector('.pm2u'),st=card&&card.querySelector('.pm3');
-  if(!st||st===curSt)return;
+  if(!st||(st===curSt&&st.classList.contains('r3')))return;
+  st.classList.remove('nog');
   if(!window.PM3){window.addEventListener('pm3ready',function(){mountUnit(ST.openIdx);},{once:true});setTimeout(function(){if(!st.classList.contains('r3'))st.classList.add('nog');},8000);return;}
   if(curSt){curSt.classList.remove('r3');}
   curSt=st;var P=PU[i],lvm={};ORDER.forEach(function(k){lvm[k]=P[k].lv;});
   window.PM3.mount(st,{order:ORDER,lv:lvm,sel:SELU[i],pdf:false,kind:acKind(U[i].c&&U[i].c._type),onPick:function(k){pickU(card,k);}});
 }
 svTrack.addEventListener('click',function(e){var card=e.target.closest('.pm2u');if(!card)return;var el=e.target.closest('[data-p]');if(el&&card.contains(el))pickU(card,el.getAttribute('data-p'));});
+/* 2026-12-04 지켜보기: 상세 화면이 열려 있는데 지금 보는 에어컨의 3D가 꺼져 있으면(넘겼다 돌아옴 · 화면 다시 그림 · 휴대폰이 그림판을 거둠) 다시 띄움 */
+setInterval(function(){if(document.hidden||!window.PM3||!sheet.classList.contains('on')||ST.openIdx<0)return;
+  var sl=svTrack.children[ST.openIdx],st=sl&&sl.querySelector('.pm2u .pm3');if(!st||st.classList.contains('r3'))return;
+  if((st._fail||0)>=3)return;   /* 3D가 정말 안 되는 기기는 세 번까지만 다시 시도 */
+  var r=st.getBoundingClientRect();if(r.width<10)return;mountUnit(ST.openIdx);if(!st.classList.contains('r3'))st._fail=(st._fail||0)+1;},1200);
 var _svs=svSync;
 svSync=function(i){_svs(i);hidePop();clearTimeout(mountUnit._t);mountUnit._t=setTimeout(function(){if(ST.openIdx===i)mountUnit(i);},180);};
 var _ob=svBuild;svBuild=function(){curSt=null;if(window.PM3)window.PM3.dispose();_ob();};
@@ -2352,7 +2358,8 @@ function cvs(w,h,fn){const c=document.createElement('canvas');c.width=w;c.height
 function build(stage,opt){
   /* 2026-12-04 그림판(WebGL) 하나를 계속 다시 씀 — 옆으로 넘길 때마다 새로 만들면 휴대폰이 그림판 수 제한으로 거절해 평면 그림이 나오던 문제 */
   const bx=stage.querySelector('.pm3-bs'),old=stage.querySelector('canvas');
-  if(!RR)RR=new THREE.WebGLRenderer({antialias:true,alpha:true,preserveDrawingBuffer:true});
+  if(RR&&RR.getContext().isContextLost()){try{RR.dispose()}catch(e){}RR=null}   /* 휴대폰이 3D 그림판을 거둬 가면 새로 만듦 */
+  if(!RR){RR=new THREE.WebGLRenderer({antialias:true,alpha:true,preserveDrawingBuffer:true});RR.domElement.addEventListener('webglcontextlost',e=>e.preventDefault())}
   const R=RR,cv=R.domElement;if(old&&old!==cv)old.replaceWith(cv);else if(!old)stage.insertBefore(cv,stage.firstChild);
   R.setPixelRatio(Math.min(MOB?1.75:2,window.devicePixelRatio||1));
   R.outputColorSpace=THREE.SRGBColorSpace;R.toneMapping=THREE.ACESFilmicToneMapping;R.toneMappingExposure=1.05;
@@ -2693,7 +2700,7 @@ window.PM3={
   mount(stage,opt){
     if(cur){try{cur.dispose()}catch(e){}cur=null}
     try{cur=build(stage,opt);}catch(e){   /* 한 번 실패하면 그림판을 새로 만들어 다시 시도, 그래도 안 되면 평면 그림 */
-      try{if(RR){RR.dispose();RR=null}cur=build(stage,opt);}catch(e2){stage.classList.add('nog');stage.classList.remove('r3');cur=null}}
+      try{if(RR){try{RR.forceContextLoss();RR.dispose()}catch(x){}RR=null}cur=build(stage,opt);}catch(e2){stage.classList.add('nog');stage.classList.remove('r3');cur=null}}
     return cur;
   },
   select(k){cur&&cur.select(k)},
