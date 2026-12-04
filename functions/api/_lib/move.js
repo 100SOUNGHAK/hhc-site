@@ -13,6 +13,15 @@ export async function once(env, key){
   return true;
 }
 
+// 🔎 진단 기록 (2026-12-05) — 알림이 어디서 멈추는지 보려고 마지막 40건만 남김 (개인정보 없음: 단계·직원ID·결과)
+export async function trace(env, ev){
+  try {
+    const d = await getDoc(env, 'work_move', '_trace').catch(() => null);
+    const a = Array.isArray(d && d.ev) ? d.ev : [];
+    a.push(Object.assign({ at: new Date(Date.now() + 8 * 3600e3).toISOString().slice(11, 19) }, ev));
+    await patchDoc(env, 'work_move', '_trace', { ev: a.slice(-40) });
+  } catch (e) {}
+}
 const hm = ms => { const d = new Date(ms + 8 * 3600e3); return String(d.getUTCHours()).padStart(2, '0') + ':' + String(d.getUTCMinutes()).padStart(2, '0'); };
 export { hm };
 
@@ -25,7 +34,9 @@ export async function adminMove(env, name, kind, info, o, url){
   if (kind === 'dep'){ title = '🚗 ' + nm + ' 출발'; body = (pl || '방문지') + (info && info.time_s ? ' · 예약 ' + info.time_s : '') + (o && o.min ? ' · 약 ' + o.min + '분 (도착 예정 ' + hm(o.at) + ')' : '') + ' — 눌러서 실시간 이동 보기'; }
   else if (kind === 'near'){ title = '⏱ ' + nm + ' 곧 도착'; body = (pl || '방문지') + ' · 약 ' + (o && o.min || 2) + '분 후 도착 — 눌러서 실시간 이동 보기'; }
   else { title = '📍 ' + nm + ' 도착' + (kind === 'arr_auto' ? ' (자동 감지)' : ''); body = (pl || '방문지') + ' · ' + hm(Date.now()) + ' 도착' + (o && typeof o.late === 'number' ? (o.late > 2 ? ' · 예약보다 ' + o.late + '분 늦음' : o.late < -2 ? ' · 예약보다 ' + (-o.late) + '분 일찍' : ' · 예약 시각') : '') + ' — 눌러서 이동 기록 보기'; }
-  return sendAdminPush(env, 'request', { title, body, url: url || '/work-admin.html?v=track', tab: 'move' }).catch(() => null);
+  const r = await sendAdminPush(env, 'request', { title, body, url: url || '/work-admin.html?v=track', tab: 'move' }).catch(e => ({ ok: false, error: String(e && e.message || e).slice(0, 120) }));
+  await trace(env, { st: 'admin-' + kind, ok: !!(r && r.ok), sent: r && r.sent, total: r && r.total, err: r && r.error ? String(r.error).slice(0, 120) : undefined });
+  return r;
 }
 
 // ── 📲 마이페이지 앱 고객 ──

@@ -25,7 +25,7 @@
 //
 //  Secrets: GMAPS_SERVER_KEY (Routes) — travel.js 와 같은 키
 import { getDoc, patchDoc, queryEq, json, fail, rateLimited, originAllowed } from './_lib/fs.js';
-import { once, adminMove, custMove, hm } from './_lib/move.js';
+import { once, adminMove, custMove, hm, trace } from './_lib/move.js';
 
 const ROUTES_URL = 'https://routes.googleapis.com/directions/v2:computeRoutes';
 const TRIP_HOURS = 3;            // 링크 유효 시간
@@ -252,7 +252,7 @@ async function tripView(env, token, wait){
 
 // ── ② 고객 링크 만들기 ──
 async function makeTrip(request, env, q, wait){
-  if (!originAllowed(request)) return fail('forbidden', 403);
+  if (!originAllowed(request)) { await trace(env, { st: 'trip-origin' }); return fail('forbidden', 403); }
   if (rateLimited(request, 'loc-trip', 30)) return fail('too many requests', 429);
   const who = await whoKey(env, q.get('k'));
   if (!who) return fail('forbidden', 403);
@@ -301,8 +301,9 @@ async function makeTrip(request, env, q, wait){
 }
 // 🔔 관리자 앱 「출발」 · 📲 마이페이지 앱 고객 「출발 + 위치 링크」 — 도착 예정을 먼저 한 번 계산해서 함께
 async function departPush(env, token, tr, s){
+  await trace(env, { st: 'dep-start', sid: s.id, notify: s.notify === true, capp: s.capp === true, dev: !!s.dev, job: String(tr.job || '').slice(0, 12) });
   if (s.notify !== true && s.capp !== true) return;
-  if (!(await once(env, 'dep-' + tr.jk))) return;
+  if (!(await once(env, 'dep-' + tr.jk))) { await trace(env, { st: 'dep-already', sid: s.id }); return; }
   let o = null;
   const ps = await getDoc(env, 'work_pos', s.id).catch(() => null);
   if (s.dev && ps && okLL(+ps.lat, +ps.lng) && Date.now() - (+ps.t || 0) < STALE_MS && (tr.dest || tr.daddr)) {
@@ -366,11 +367,16 @@ export async function onRequest(context){
       return await tripView(env, q.get('trip'), wait);
     }
     if (q.get('pos')) return await adminPos(env, q);
+    if (q.get('dbg') === 'move') {   // 🔎 진단 기록 보기 (단계·결과만)
+      const d = await getDoc(env, 'work_move', '_trace').catch(() => null);
+      return json({ ok: true, ev: (d && d.ev) || [] });
+    }
     if (q.get('op') === 'trip' && request.method === 'POST') return await makeTrip(request, env, q, wait);
     if (q.get('op') === 'arr' && request.method === 'POST') return await arrTap(request, env, q, wait);
     if (rateLimited(request, 'loc-in', 120)) return new Response('OK', { status: 200 });
     return await ingest(request, env, q, wait);
   } catch (e) {
+    await trace(env, { st: 'error', op: q.get('op') || (q.get('trip') ? 'view' : 'in'), err: String(e && e.message || e).slice(0, 160) });
     return fail('server-error', 500);
   }
 }
