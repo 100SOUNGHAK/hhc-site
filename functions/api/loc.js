@@ -9,7 +9,7 @@
 //     · 모르는 기기 번호도 200 으로 답함 (앱이 같은 자료를 계속 다시 보내지 않게)
 //
 //  ② 고객 링크 만들기  POST /api/loc?op=trip&k={직원 열쇠|관리자 열쇠}
-//     {job,date,sid?,dest:{lat,lng},info:{place,unit,time_s,time_e,items:[{catId,qty}]}}
+//     {job,date,sid?,dest:{lat,lng},daddr(좌표 없을 때 주소·콘도명),info:{place,unit,time_s,time_e,items:[{catId,qty}]}}
 //     → work_trip/{토큰} — 같은 날·같은 일정·같은 직원의 살아 있는 링크가 있으면 그것을 돌려줌
 //     · 직원 열쇠면 그 직원, 관리자 열쇠면 sid(없으면 위치 앱이 연결된 첫 직원)
 //     · 3시간 뒤 자동 종료. 도착(방문 위치 150m 이내) 30분 뒤에도 종료
@@ -115,16 +115,17 @@ async function ingest(request, env, q){
 }
 
 // ── 구글 Routes: 소요시간 + 경로 선 ──
-async function route(env, from, to){
+async function route(env, from, to){   // to = {lat,lng} 또는 {addr:'주소·콘도명'} (좌표가 없을 때 — 2026-12-04)
   if (!env.GMAPS_SERVER_KEY) return null;
+  const dst = to.addr ? { address: String(to.addr).slice(0, 200) + ', Malaysia' } : { location: { latLng: { latitude: to.lat, longitude: to.lng } } };
   try {
     const r = await fetch(ROUTES_URL, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'X-Goog-Api-Key': env.GMAPS_SERVER_KEY,
-        'X-Goog-FieldMask': 'routes.distanceMeters,routes.duration,routes.polyline.encodedPolyline' },
+        'X-Goog-FieldMask': 'routes.distanceMeters,routes.duration,routes.polyline.encodedPolyline,routes.legs.endLocation' },
       body: JSON.stringify({
         origin: { location: { latLng: { latitude: from.lat, longitude: from.lng } } },
-        destination: { location: { latLng: { latitude: to.lat, longitude: to.lng } } },
+        destination: dst,
         travelMode: 'DRIVE', routingPreference: 'TRAFFIC_AWARE', regionCode: 'MY', units: 'METRIC'
       })
     });
@@ -132,8 +133,9 @@ async function route(env, from, to){
     const d = await r.json().catch(() => ({}));
     const b = (d.routes || [])[0];
     if (!b || !b.duration) return null;
+    const el = b.legs && b.legs[0] && b.legs[0].endLocation && b.legs[0].endLocation.latLng;
     return { sec: parseInt(String(b.duration), 10) || 0, km: Math.round((b.distanceMeters || 0) / 100) / 10,
-      poly: (b.polyline && b.polyline.encodedPolyline) || '' };
+      poly: (b.polyline && b.polyline.encodedPolyline) || '', end: el && okLL(+el.latitude, +el.longitude) ? { lat: +el.latitude, lng: +el.longitude } : null };
   } catch (e) { return null; }
 }
 
@@ -143,8 +145,10 @@ async function tripView(env, token){
   const tr = await getDoc(env, 'work_trip', token).catch(() => null);
   if (!tr || !tr.job) return fail('none', 404);
   const now = Date.now();
-  const info = tr.info || {}, dest = tr.dest && okLL(+tr.dest.lat, +tr.dest.lng) ? { lat: +tr.dest.lat, lng: +tr.dest.lng } : null;
-  const base = { ok: true, date: tr.date, info, dest, dep: tr.created || 0, exp: tr.exp || 0 };
+  const info = tr.info || {};
+  let dest = tr.dest && okLL(+tr.dest.lat, +tr.dest.lng) ? { lat: +tr.dest.lat, lng: +tr.dest.lng } : null;
+  const daddr = String(tr.daddr || '').trim();
+  const base = { ok: true, date: tr.date, info, dest, dep: tr.created || 0, exp: tr.exp || 0, noDest: !dest && !daddr };
   if (tr.arrAt && now - tr.arrAt > AFTER_ARRIVE_MIN * 60e3) return json(Object.assign(base, { status: 'ended', arrAt: tr.arrAt }));
   if (tr.arrAt) return json(Object.assign(base, { status: 'arrived', arrAt: tr.arrAt, eta: tr.eta ? { at: tr.eta.at } : null }));
   if (now > (tr.exp || 0) || tr.off) return json(Object.assign(base, { status: 'ended' }));
@@ -157,12 +161,14 @@ async function tripView(env, token){
   }
   let eta = tr.eta && tr.eta.calc ? tr.eta : null;
   const moved = eta && eta.from ? dist(pos, eta.from) : Infinity;
-  if (dest && (!eta || now - eta.calc > ETA_EVERY_MS || moved > ETA_MOVE_M)) {
-    const r = await route(env, pos, dest);
+  if ((dest || daddr) && (!eta || now - eta.calc > ETA_EVERY_MS || moved > ETA_MOVE_M)) {
+    const r = await route(env, pos, dest || { addr: daddr });
     if (r) {
       eta = { calc: now, sec: r.sec, km: r.km, poly: r.poly, from: pos, at: now + r.sec * 1000 };
-      await patchDoc(env, 'work_trip', token, { eta }).catch(() => {});
-    }
+      const up = { eta };
+      if (!dest && r.end) { dest = r.end; up.dest = r.end; base.dest = r.end; }   // 주소로 찾은 도착 지점 → 집 핀·도착 판정에 씀
+      await patchDoc(env, 'work_trip', token, up).catch(() => {});
+    } else base.etaFail = true;
   }
   let out = null;
   if (eta) {   // 지난 계산 뒤 흐른 시간만큼 줄임
@@ -192,8 +198,15 @@ async function makeTrip(request, env, q){
   const now = Date.now();
   const ex = await queryEq(env, 'work_trip', 'jk', date + '|' + job, 20).catch(() => []);
   const live = ex.find(t => t.sid === s.id && !t.off && (t.exp || 0) > now && !(t.arrAt && now - t.arrAt > AFTER_ARRIVE_MIN * 60e3));
-  if (live) return json({ ok: true, token: live.__id, reused: true, sid: s.id, dev: !!s.dev });
   const d = b.dest || {}, inf = b.info || {};
+  const daddr = String(b.daddr || '').trim().slice(0, 200);
+  if (live) {   // 예전 링크에 방문 위치가 없으면 이번에 받은 위치·주소로 채움
+    const fix = {};
+    if (!live.dest && okLL(+d.lat, +d.lng)) fix.dest = { lat: +(+d.lat).toFixed(6), lng: +(+d.lng).toFixed(6) };
+    if (!live.daddr && daddr) fix.daddr = daddr;
+    if (Object.keys(fix).length) await patchDoc(env, 'work_trip', live.__id, fix).catch(() => {});
+    return json({ ok: true, token: live.__id, reused: true, sid: s.id, dev: !!s.dev });
+  }
   const clip = (v, n) => String(v || '').slice(0, n);
   const items = (Array.isArray(inf.items) ? inf.items : []).slice(0, 12).map(x => ({ catId: clip(x && x.catId, 20), qty: Math.max(1, Math.min(99, +(x && x.qty) || 1)) }));
   const token = newToken();
@@ -203,6 +216,7 @@ async function makeTrip(request, env, q){
     info: { place: clip(inf.place, 80), unit: clip(inf.unit, 30), time_s: clip(inf.time_s, 8), time_e: clip(inf.time_e, 8), items }
   };
   if (okLL(+d.lat, +d.lng)) rec.dest = { lat: +(+d.lat).toFixed(6), lng: +(+d.lng).toFixed(6) };
+  if (daddr) rec.daddr = daddr;   // 좌표가 없을 때 길찾기에 쓸 주소·콘도명
   await patchDoc(env, 'work_trip', token, rec);
   return json({ ok: true, token, sid: s.id, dev: !!s.dev });
 }
