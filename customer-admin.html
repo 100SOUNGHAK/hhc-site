@@ -1618,6 +1618,7 @@ body{font-family:'Pretendard','Apple SD Gothic Neo','Noto Sans KR',-apple-system
     <button class="btn p nw" onclick="openNewModal()">＋ 신규<span class="nwt"> 고객</span></button>
   </div>
   <div class="stats" id="stats"></div>
+  <div id="pq-host"></div><!-- 💰 결제 대기 바로가기 띠 (2026-12-05) -->
   <div class="panel" id="ca-panel">
     <div class="search-row">
       <div class="qbox"><input id="q" type="search" placeholder="이름 · 연락처 · 콘도명 검색" oninput="renderList();caQx()" autocomplete="off"><button type="button" class="qx" id="qx" onclick="caQclear()" aria-label="검색어 지우기">✕</button></div>
@@ -2344,6 +2345,7 @@ function scheduleRebuild(){clearTimeout(_rbTimer);_rbTimer=setTimeout(rebuildAnd
 function rebuildAndPaint(){
   setTimeout(()=>{try{caRefBadge();}catch(e){}},0);   // 🤝 추천 보상 대기 건수
   setTimeout(()=>{try{rvSubscribe();caRvBadge();}catch(e){}},0);   // ⭐ 리뷰 보상 대기 건수 (2026-11-27)
+  setTimeout(()=>{try{caPqBadge();caPqDraw();}catch(e){}},0);   // 💰 결제 대기 건수 · 열려 있으면 다시 그리기 (2026-12-05)
   // 상세 화면이 열려 있으면 같은 고객으로 다시 그린다.
   // 목록 순서가 바뀌어도, 수정 과정에서 연락처·이름이 바뀌어도 놓치지 않도록
   // 「고객 문서 id → 연락처 → 이름」 순서로 다시 찾습니다.
@@ -8508,6 +8510,310 @@ window.caMemoDel=async function(idx,mid){
   }catch(err){toast('삭제 실패: '+err.message);}
 };
 
+// ═══════════════════════════════════════════════════════════════════════
+// 💰 결제 대기 — 결제 확인 후 인보이스 「결제완료」 빠른 처리 (2026-12-05)
+// ═══════════════════════════════════════════════════════════════════════
+//  · 상단 「💰 결제 대기」 → 청구중·연체 인보이스(남은 금액 있는 것)만 모아 보기 · 연체/청구중 걸러 보기
+//  · 검색 : 입금 금액(같은 금액 맨 위 · 「금액 일치」) · 고객명 · 콘도 · 인보이스 번호 · 품목
+//  · 「✅ 결제완료」 → 결제 방식(섞어서) · 받은 금액 · 결제일 · 고객 안내(왓츠앱/앱 알림/보내지 않음) → 확인
+//      전액 : status 'paid' + paidDate  (해피포인트는 원래 규칙대로 결제완료 인보이스에서 자동 적립 · 결제 기한 자동 알림도 자동 중지)
+//             결제 방식이 비어 있던 인보이스에만 payMix 기록 · 기결제(일부 입금)가 있던 인보이스는 payments 에 마지막 입금 추가
+//      일부 : payments 에 {amt,date} 추가 · paidAmount = 합계 · 「청구중」 유지 (잔액이 0 이 되면 결제완료)
+//  · 처리 기록 : 인보이스 pay_q [{at,by,amt,m,date,part,prev}] — prev = 처리 전 값 → 「되돌리기」·「결제 취소」로 그대로 복원
+//  · 인보이스 작성 화면(hhc-invoice)·마이페이지는 그대로 — 같은 필드(status·paidDate·payments·paidAmount·payMix)를 읽습니다
+const PQ_MTH=[['transfer','🏦','이체'],['cash','💵','현금'],['card','💳','카드'],['qr','📱','QR']];
+const PQ={f:'',q:'',cur:null,s:null,undoId:null,tmr:null};
+(function(){
+  const st=document.createElement('style');st.id='pq-css';
+  st.textContent=`
+.pq-bar{display:flex;align-items:center;gap:11px;width:100%;margin:2px 0 12px;background:linear-gradient(150deg,#16346E,#0E2350);color:#fff;border:none;border-radius:14px;padding:12px 14px;font-family:inherit;text-align:left;cursor:pointer;box-shadow:0 1px 2px rgba(11,24,51,.10),0 8px 16px -6px rgba(11,24,51,.28)}
+.pq-bar:active{transform:scale(.99)}
+.pq-bar .i{font-size:22px}.pq-bar .t{flex:1;min-width:0}
+.pq-bar b{display:block;font-size:14.5px;font-weight:900;font-variant-numeric:tabular-nums}
+.pq-bar small{display:block;font-size:11px;font-weight:700;opacity:.75;margin-top:2px}
+.pq-bar small em{font-style:normal;color:#FCA5A5;font-weight:900}
+.pq-bar .g{flex-shrink:0;background:#C9A44C;color:#0E2350;font-weight:900;font-size:12.5px;border-radius:9px;padding:7px 11px}
+#pq-ov{position:fixed;inset:0;z-index:900;background:#f4f6fa;overflow:auto;-webkit-overflow-scrolling:touch;display:none}
+#pq-ov.on{display:block}
+#pq-ov .pq-w{max-width:560px;margin:0 auto;padding:calc(10px + env(safe-area-inset-top)) 12px calc(90px + env(safe-area-inset-bottom))}
+.pq-top{display:flex;align-items:center;gap:8px;margin-bottom:10px}
+.pq-top h2{flex:1;font-size:18px;font-weight:900;color:var(--ink)}
+.pq-top button{border:1.5px solid var(--bdr);background:#fff;border-radius:10px;padding:8px 13px;font-family:inherit;font-size:13px;font-weight:800;color:var(--ink2);cursor:pointer}
+.pq-hero{background:linear-gradient(150deg,#16346E,#0E2350);color:#fff;border-radius:16px;padding:15px 15px 13px;box-shadow:0 1px 2px rgba(11,24,51,.10),0 8px 16px -4px rgba(11,24,51,.16),0 26px 44px -14px rgba(11,24,51,.34)}
+.pq-hero .t{font-size:12px;font-weight:800;opacity:.75}
+.pq-hero .big{font-size:27px;font-weight:900;letter-spacing:-.03em;font-variant-numeric:tabular-nums;margin:3px 0 11px}
+.pq-hero .big small{font-size:13px;font-weight:800;opacity:.7;margin-left:6px;letter-spacing:0}
+.pq-hero .row{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.pq-cell{background:rgba(255,255,255,.09);border:1px solid rgba(255,255,255,.14);border-radius:11px;padding:8px 10px;cursor:pointer;text-align:left;color:#fff;font-family:inherit}
+.pq-cell .k{font-size:10.5px;font-weight:800}
+.pq-cell .v{font-size:15px;font-weight:900;font-variant-numeric:tabular-nums;margin-top:2px}
+.pq-cell.od .k{color:#FCA5A5}.pq-cell.bl .k{color:#FCD34D}
+.pq-cell.on{background:rgba(255,255,255,.22);border-color:rgba(255,255,255,.45)}
+.pq-sr{position:sticky;top:0;z-index:3;background:#f4f6fa;padding:11px 0 6px;margin-top:-1px}
+.pq-in{display:flex;align-items:center;gap:8px;background:#fff;border:1.5px solid var(--bdr);border-radius:12px;padding:0 12px}
+.pq-in:focus-within{border-color:var(--pri)}
+.pq-in input{flex:1;border:none;outline:none;font-family:inherit;font-size:15px;padding:12px 0;background:none;color:var(--ink);min-width:0}
+.pq-in .x{border:none;background:#eef1f6;color:var(--ink2);border-radius:50%;width:22px;height:22px;font-size:12px;cursor:pointer}
+.pq-hint{font-size:11px;color:var(--ink3);margin:6px 2px 0}
+.pq-sec{font-size:11.5px;font-weight:900;color:var(--ink3);margin:10px 2px 7px;display:flex;justify-content:space-between}
+.pq-it{background:#fff;border-radius:14px;padding:12px 12px 12px 14px;margin-bottom:8px;display:flex;align-items:center;gap:10px;box-shadow:0 1px 2px rgba(14,35,80,.06),0 8px 18px -8px rgba(14,35,80,.16)}
+.pq-it.mt{box-shadow:0 0 0 2px var(--ok),0 8px 18px -8px rgba(5,150,105,.35)}
+.pq-m{flex:1;min-width:0;cursor:pointer}
+.pq-nm{font-size:15px;font-weight:900;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--ink)}
+.pq-sub{font-size:11.5px;color:var(--ink3);margin-top:3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pq-tg{display:flex;gap:5px;margin-top:6px;flex-wrap:wrap}
+.pq-tg span{font-size:10.5px;font-weight:800;border-radius:6px;padding:2px 7px}
+.pq-tg .od{background:var(--bad-bg);color:var(--bad)}.pq-tg .bl{background:#FFFBEB;color:#92600A}
+.pq-tg .pt{background:var(--pri-bg);color:var(--pri)}.pq-tg .mt{background:var(--ok-bg);color:var(--ok)}
+.pq-tg .hd{background:#F1F5F9;color:#64748B}
+.pq-r{text-align:right;flex-shrink:0}
+.pq-am{font-size:16px;font-weight:900;font-variant-numeric:tabular-nums;letter-spacing:-.02em;color:var(--ink)}
+.pq-go{margin-top:6px;border:none;background:var(--ok);color:#fff;font-family:inherit;font-weight:900;font-size:12.5px;border-radius:10px;padding:8px 12px;cursor:pointer;box-shadow:0 2px 6px -1px rgba(5,150,105,.45)}
+.pq-go:active{transform:scale(.96)}
+.pq-emp{background:#fff;border-radius:14px;padding:22px;text-align:center;color:var(--ink2);font-size:13px}
+.pq-emp b{display:block;font-size:15px;color:var(--ink);margin-bottom:4px}
+.pq-dn{background:#fff;border-radius:14px;padding:2px 12px;box-shadow:0 1px 2px rgba(14,35,80,.06)}
+.pq-dr{display:flex;align-items:center;gap:8px;padding:10px 0;border-bottom:1px solid #eef1f6;font-size:12.5px}
+.pq-dr:last-child{border-bottom:none}
+.pq-dr .ck{color:var(--ok);font-weight:900}.pq-dr .m{flex:1;min-width:0}
+.pq-dr .m div:first-child{font-weight:800;color:var(--ink)}.pq-dr .m div:last-child{font-size:11px;color:var(--ink3);margin-top:2px}
+.pq-dr button{border:1.5px solid var(--bdr);background:#fff;color:var(--ink2);font-family:inherit;font-size:11px;font-weight:800;border-radius:8px;padding:5px 9px;cursor:pointer}
+#pq-bg{position:fixed;inset:0;background:rgba(10,20,40,.45);z-index:910;display:none}
+#pq-bg.on{display:block}
+#pq-sh{position:fixed;left:0;right:0;bottom:0;max-width:560px;margin:0 auto;background:#fff;border-radius:20px 20px 0 0;padding:8px 16px calc(16px + env(safe-area-inset-bottom));transform:translateY(105%);transition:transform .3s cubic-bezier(.22,.61,.36,1);z-index:911;max-height:92vh;overflow:auto;color:var(--ink)}
+#pq-sh.on{transform:none}
+#pq-sh .grab{width:40px;height:4px;border-radius:4px;background:#d9dee8;margin:4px auto 12px}
+.pq-hd{display:flex;justify-content:space-between;align-items:flex-start;gap:10px}
+.pq-hd .nm{font-size:17px;font-weight:900}.pq-hd .no{font-size:11.5px;color:var(--ink3);margin-top:3px}
+.pq-hd .am{font-size:22px;font-weight:900;font-variant-numeric:tabular-nums;letter-spacing:-.03em;text-align:right;white-space:nowrap}
+.pq-hd .am small{display:block;font-size:10.5px;color:var(--ink3);font-weight:800;letter-spacing:0}
+.pq-lb{font-size:11.5px;font-weight:900;color:var(--ink3);margin:15px 0 7px}
+.pq-mth{display:grid;grid-template-columns:repeat(4,1fr);gap:6px}
+.pq-mth button{border:1.5px solid var(--bdr);background:#fff;border-radius:11px;padding:10px 0 8px;font-family:inherit;font-size:12px;font-weight:800;color:var(--ink2);cursor:pointer}
+.pq-mth button i{display:block;font-style:normal;font-size:17px;margin-bottom:2px}
+.pq-mth button.on{border-color:var(--pri);background:var(--pri-bg);color:var(--pri)}
+.pq-mx{display:flex;align-items:center;gap:8px;margin-top:6px;font-size:12.5px;font-weight:800}
+.pq-mx>span{width:50px;color:var(--ink2)}
+.pq-fd{display:flex;align-items:center;border:1.5px solid var(--bdr);border-radius:11px;padding:0 11px;flex:1;background:#fff;min-width:0}
+.pq-fd b{font-size:12px;color:var(--ink3);margin-right:6px}
+.pq-fd input{border:none;outline:none;font-family:inherit;font-size:15px;font-weight:800;padding:10px 0;width:100%;background:none;font-variant-numeric:tabular-nums;color:var(--ink);min-width:0}
+.pq-two{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.pq-pn{font-size:11.5px;font-weight:800;color:var(--pri);background:var(--pri-bg);border-radius:9px;padding:8px 10px;margin-top:8px}
+.pq-auto{background:#f7f9fc;border-radius:12px;padding:10px 12px;font-size:12.5px;line-height:1.75}
+.pq-auto div{display:flex;gap:7px}.pq-auto .ic{width:18px;text-align:center;flex-shrink:0}
+.pq-snd{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}
+.pq-snd button{border:1.5px solid var(--bdr);background:#fff;border-radius:10px;padding:9px 0;font-family:inherit;font-size:12px;font-weight:800;color:var(--ink2);cursor:pointer}
+.pq-snd button.on{border-color:var(--ok);background:var(--ok-bg);color:var(--ok)}
+.pq-snd button:disabled{opacity:.4;cursor:default}
+.pq-msg{font-size:11.5px;color:var(--ink2);background:#f7f9fc;border-radius:10px;padding:9px 11px;margin-top:7px;line-height:1.6;white-space:pre-line;word-break:break-all}
+.pq-ok{width:100%;margin-top:16px;border:none;background:var(--ok);color:#fff;font-family:inherit;font-size:16px;font-weight:900;border-radius:13px;padding:15px 0;cursor:pointer;box-shadow:0 4px 12px -3px rgba(5,150,105,.5)}
+.pq-ok.pt{background:var(--pri);box-shadow:0 4px 12px -3px rgba(37,99,235,.5)}
+.pq-ok:disabled{opacity:.6}
+.pq-cl{width:100%;margin-top:8px;border:none;background:none;color:var(--ink3);font-family:inherit;font-size:13px;font-weight:800;padding:8px;cursor:pointer}
+#pq-ts{position:fixed;left:50%;bottom:calc(18px + env(safe-area-inset-bottom));transform:translate(-50%,160%);background:#1a2233;color:#fff;border-radius:12px;padding:11px 12px 11px 16px;font-size:13px;font-weight:800;display:flex;align-items:center;gap:12px;transition:transform .3s;z-index:920;width:calc(100% - 28px);max-width:520px}
+#pq-ts.on{transform:translate(-50%,0)}
+#pq-ts span{flex:1}
+#pq-ts button{border:none;background:rgba(255,255,255,.14);color:#FCD34D;font-family:inherit;font-weight:900;font-size:12.5px;border-radius:8px;padding:7px 11px;cursor:pointer;flex-shrink:0}
+@media (prefers-reduced-motion:reduce){#pq-sh,#pq-ts{transition:none}}`;
+  document.head.appendChild(st);
+})();
+const pqRM=n=>'RM '+(Math.round((parseFloat(n)||0)*100)/100).toLocaleString('en-MY',{maximumFractionDigits:2});
+const pqMd=s=>{const m=/^(\d{4})-(\d{2})-(\d{2})/.exec(String(s||''));return m?(+m[2])+'/'+(+m[3]):'';};
+const pqDays=(a,b)=>Math.round((new Date(b)-new Date(a))/864e5);
+const pqR2=n=>Math.round((parseFloat(n)||0)*100)/100;
+function pqLate(x){const d=String(x.due||'');return x.status==='overdue'||(/^\d{4}-\d{2}-\d{2}$/.test(d)&&d<caToday());}
+function pqOwner(x){for(let i=0;i<entries.length;i++){const e=entries[i];if(e.docs&&e.docs.invoices&&e.docs.invoices.indexOf(x)>=0)return {e:e,idx:i};}return null;}
+function pqName(x){const o=pqOwner(x);return (o&&o.e.name)||(x.customer&&x.customer.name)||'(이름 없음)';}
+function pqOpenList(){return (RAW.invoices||[]).filter(x=>(x.status==='billing'||x.status==='overdue')&&invDue(x)>0.005);}
+function pqWho(){const em=String((window.HHCAuth&&window.HHCAuth.email)||'').toLowerCase();return em==='kopeco100@gmail.com'?'대표':(em?em.split('@')[0]:'관리자');}
+function pqTodayRecs(){
+  const t=caToday(),out=[];
+  (RAW.invoices||[]).forEach(x=>(x.pay_q||[]).forEach((r,i)=>{if(r&&!r.undone&&String(r.at||'').slice(0,10)===t)out.push({x:x,r:r,i:i});}));
+  return out.sort((a,b)=>String(b.r.at).localeCompare(String(a.r.at)));
+}
+// 상단 버튼 숫자 (남은 금액이 있는 청구중·연체 건수)
+function caPqBadge(){
+  const h=document.getElementById('pq-host');if(!h)return;
+  const o=pqOpenList(),od=o.filter(pqLate).length,sm=o.reduce((t,x)=>t+invDue(x),0);
+  h.innerHTML=o.length?'<button class="pq-bar" onclick="caPqOpen()"><span class="i">💰</span><span class="t"><b>결제 대기 '+o.length+'건 · '+pqRM(sm)+'</b><small>'+(od?'<em>연체 '+od+'건</em> · ':'')+'입금 확인되면 여기서 바로 결제완료</small></span><span class="g">처리 ›</span></button>':'';
+}
+window.caPqOpen=function(){
+  let ov=document.getElementById('pq-ov');
+  if(!ov){
+    ov=document.createElement('div');ov.id='pq-ov';
+    ov.innerHTML='<div class="pq-w"><div class="pq-top"><h2>💰 결제 대기</h2><button onclick="caPqClose()">닫기</button></div>'+
+      '<div class="pq-hero"><div class="t">결제 기다리는 금액</div><div class="big" id="pq-sum"></div><div class="row">'+
+      '<button class="pq-cell od" id="pq-fod" onclick="caPqF(\'od\')"><div class="k">⏰ 연체</div><div class="v" id="pq-od"></div></button>'+
+      '<button class="pq-cell bl" id="pq-fbl" onclick="caPqF(\'bl\')"><div class="k">🧾 청구중</div><div class="v" id="pq-bl"></div></button></div></div>'+
+      '<div class="pq-sr"><div class="pq-in"><span>🔍</span><input id="pq-q" type="text" enterkeyhint="search" placeholder="입금 금액 · 고객명 · 콘도 · 번호" autocomplete="off" oninput="caPqDraw()"><button class="x" id="pq-qx" onclick="var q=document.getElementById(\'pq-q\');q.value=\'\';caPqDraw();q.focus()">✕</button></div>'+
+      '<div class="pq-hint" id="pq-hint"></div></div><div id="pq-list"></div><div id="pq-done"></div></div>';
+    document.body.appendChild(ov);
+    const bg=document.createElement('div');bg.id='pq-bg';bg.onclick=()=>caPqShClose();document.body.appendChild(bg);
+    const sh=document.createElement('div');sh.id='pq-sh';document.body.appendChild(sh);
+    const ts=document.createElement('div');ts.id='pq-ts';ts.innerHTML='<span id="pq-tm"></span><button onclick="caPqUndoLast()">되돌리기</button>';document.body.appendChild(ts);
+  }
+  ov.classList.add('on');document.documentElement.style.overflow='hidden';
+  caPqDraw();
+};
+window.caPqClose=function(){const ov=document.getElementById('pq-ov');if(ov)ov.classList.remove('on');document.documentElement.style.overflow='';caPqShClose();};
+window.caPqF=function(f){PQ.f=(PQ.f===f?'':f);caPqDraw();};
+function pqNum(raw){return /^[\sRMrm.,\d]+$/.test(raw)?(parseFloat(String(raw).replace(/[^\d.]/g,''))||0):0;}
+window.caPqDraw=function(){
+  const ov=document.getElementById('pq-ov');if(!ov||!ov.classList.contains('on'))return;
+  const o=pqOpenList(),od=o.filter(pqLate),bl=o.filter(x=>!pqLate(x)),sm=a=>a.reduce((t,x)=>t+invDue(x),0);
+  document.getElementById('pq-sum').innerHTML=pqRM(sm(o))+'<small>'+o.length+'건</small>';
+  document.getElementById('pq-od').textContent=od.length+'건 · '+pqRM(sm(od));
+  document.getElementById('pq-bl').textContent=bl.length+'건 · '+pqRM(sm(bl));
+  document.getElementById('pq-fod').classList.toggle('on',PQ.f==='od');document.getElementById('pq-fbl').classList.toggle('on',PQ.f==='bl');
+  const raw=document.getElementById('pq-q').value.trim(),num=pqNum(raw);
+  document.getElementById('pq-qx').style.display=raw?'':'none';
+  let a=o.filter(x=>PQ.f==='od'?pqLate(x):PQ.f==='bl'?!pqLate(x):true),mt=[];
+  if(raw){
+    if(num>0){mt=a.filter(x=>Math.abs(invDue(x)-num)<0.01||Math.abs(invTotal(x)-num)<0.01);
+      const ns=String(num);a=mt.concat(a.filter(x=>mt.indexOf(x)<0&&(String(pqR2(invDue(x))).indexOf(ns)>=0||String(x.id||'').indexOf(raw)>=0)));}
+    else{const k=nn(raw);a=a.filter(x=>nn(pqName(x)+' '+((x.customer&&x.customer.name)||'')+' '+(x.id||x.__id)+' '+invItemLine(x)).indexOf(k)>=0);}
+  }
+  a.sort((p,r)=>((mt.indexOf(r)>=0)-(mt.indexOf(p)>=0))||(pqLate(r)-pqLate(p))||String(p.due||p.date||'').localeCompare(String(r.due||r.date||'')));
+  document.getElementById('pq-hint').innerHTML=num>0?(mt.length?'<b style="color:var(--ok)">'+pqRM(num)+'</b> 와 금액이 같은 인보이스 '+mt.length+'건':'<b>'+pqRM(num)+'</b> 와 같은 금액이 없어요 — 일부 입금이면 고객명으로 찾아 주세요')
+    :'은행 알림의 <b>입금 금액</b>을 넣으면 같은 금액 인보이스를 바로 찾아 드려요';
+  const lab=PQ.f==='od'?'연체':PQ.f==='bl'?'청구중':'전체';
+  document.getElementById('pq-list').innerHTML=a.length?('<div class="pq-sec"><span>'+lab+' '+a.length+'건</span><span>연체 · 기한 순</span></div>'+a.map(x=>{
+    const late=pqLate(x),dd=String(x.due||''),pd=invPaid(x),id=esc(x.__id),it=invItemLine(x);
+    return '<div class="pq-it'+(mt.indexOf(x)>=0?' mt':'')+'"><div class="pq-m" onclick="caPqSh(\''+id+'\')"><div class="pq-nm">'+esc(pqName(x))+'</div>'+
+      '<div class="pq-sub">'+esc(x.id||x.__id)+(it?' · '+esc(it):'')+'</div><div class="pq-tg">'+
+      (mt.indexOf(x)>=0?'<span class="mt">✓ 금액 일치</span>':'')+
+      (late?'<span class="od">⏰ 연체'+(/^\d{4}-\d{2}-\d{2}$/.test(dd)?' '+pqDays(dd,caToday())+'일':'')+'</span>':(dd?'<span class="bl">기한 '+pqMd(dd)+'</span>':'<span class="bl">발행 '+pqMd(x.date)+'</span>'))+
+      (pd>0.005?'<span class="pt">일부 입금 '+pqRM(pd)+'</span>':'')+(x.cust_hidden===true?'<span class="hd">미확정</span>':'')+'</div></div>'+
+      '<div class="pq-r"><div class="pq-am">'+pqRM(invDue(x))+'</div><button class="pq-go" onclick="caPqSh(\''+id+'\')">✅ 결제완료</button></div></div>';
+  }).join('')):'<div class="pq-emp">'+(o.length?'<b>찾는 인보이스가 없어요</b>고객명이나 번호로 다시 찾아 보세요':'<b>🎉 결제 대기가 없습니다</b>모든 인보이스가 결제완료 상태예요')+'</div>';
+  const dn=pqTodayRecs();
+  document.getElementById('pq-done').innerHTML=dn.length?('<div class="pq-sec"><span>✅ 오늘 처리한 결제</span><span>'+dn.length+'건</span></div><div class="pq-dn">'+dn.map(d=>{
+    const r=d.r,t=String(r.at||'').slice(11,16);
+    return '<div class="pq-dr"><span class="ck">✓</span><div class="m"><div>'+esc(pqName(d.x))+' · '+pqRM(r.amt)+(r.part?' (일부)':'')+'</div><div>'+esc(r.ml||'')+' · '+pqMd(r.date)+' 입금 · '+esc(r.by||'')+' '+t+'</div></div>'+
+      '<button onclick="caPqCancel(\''+esc(d.x.__id)+'\','+d.i+')">결제 취소</button></div>';
+  }).join('')+'</div>'):'';
+};
+// ── 결제완료 확인 창 ──
+function pqPts(x,amtAll){const o=pqOwner(x);if(!o||!amtAll)return 0;if(PT_START&&String(x.date||'')<PT_START)return 0;
+  const ov=(o.e.master&&o.e.master.pt_ovr)||{};if(ov[x.__id]!=null&&ov[x.__id]!=='')return Math.max(0,Math.floor(parseFloat(ov[x.__id])||0));
+  return ptEarn(ptBase(x,isPkg(o.e)));}
+window.caPqSh=function(id){
+  const x=(RAW.invoices||[]).find(z=>z.__id===id);if(!x)return;
+  const d=pqR2(invDue(x)),num=pqNum(document.getElementById('pq-q').value.trim());
+  const o=pqOwner(x),hasWa=!!(o&&hhcWaNum(o.e.phone||(x.customer&&x.customer.phone)));
+  PQ.cur=x;PQ.s={m:['transfer'],mix:{},amt:(num>0&&num<d)?num:d,date:caToday(),send:hasWa?'wa':'none',wa:hasWa,pn:0};
+  pqShDraw();document.getElementById('pq-sh').classList.add('on');document.getElementById('pq-bg').classList.add('on');
+  // 🔔 앱 알림 받을 기기가 있는지 (관리자 기기 제외 — 발송 창과 같은 규칙)
+  const mid=o&&o.e.master&&o.e.master.__id;
+  if(mid)Promise.all([getDocs(query(collection(db,'cust_push'),where('c','==',mid))),getDocs(collection(db,'push_subs')).catch(()=>null)]).then(([s,a])=>{
+    const adm=new Set();if(a)a.forEach(q=>{const ep=(q.data()||{}).endpoint;if(ep)adm.add(ep);});
+    let n=0;s.forEach(q=>{const v=q.data()||{};if(v.explicit===true||!adm.has(v.endpoint))n++;});
+    if(PQ.cur===x){PQ.s.pn=n;if(!PQ.s.wa&&n&&PQ.s.send==='none')PQ.s.send='push';pqShDraw();}
+  }).catch(()=>{});
+};
+window.caPqShClose=function(){const s=document.getElementById('pq-sh'),b=document.getElementById('pq-bg');if(s)s.classList.remove('on');if(b)b.classList.remove('on');};
+function pqMsg(x,S,part,pts,en){
+  const o=pqOwner(x),mid=o&&o.e.master&&o.e.master.__id,d=invDue(x),link=mid?BASE+'/my?c='+encodeURIComponent(mid):'';
+  if(en)return part?'Hello, this is Happy Home Care 😊\nWe have received your payment of '+pqRM(S.amt)+' ('+pqMd(S.date)+').\nRemaining balance: '+pqRM(d-S.amt)+'.'+(link?'\n👉 '+link:'')
+    :'Hello, this is Happy Home Care 😊\nPayment for invoice '+(x.id||x.__id)+' ('+pqRM(S.amt)+') has been confirmed.'+(pts>0?'\nHappy Points RM '+pts+' have been added.':'')+'\nThank you!'+(link?'\n👉 '+link:'');
+  return part?'안녕하세요, 해피홈케어입니다 😊\n'+pqMd(S.date)+' 입금하신 '+pqRM(S.amt)+' 확인되었습니다.\n남은 금액은 '+pqRM(d-S.amt)+'입니다.'+(link?'\n👉 '+link:'')
+    :'안녕하세요, 해피홈케어입니다 😊\n인보이스 '+(x.id||x.__id)+' 결제('+pqRM(S.amt)+')가 확인되었습니다.'+(pts>0?'\n해피포인트 RM '+pts+' 적립되었어요.':'')+'\n이용해 주셔서 감사합니다!'+(link?'\n👉 '+link:'');
+}
+function pqMixRes(S){const k=S.m[S.m.length-1];let o=0;S.m.slice(0,-1).forEach(z=>o+=(S.mix[z]||0));
+  return S.m.map(z=>({m:z,amt:pqR2(z===k?Math.max(0,S.amt-o):(S.mix[z]||0))}));}
+function pqShDraw(){
+  const x=PQ.cur,S=PQ.s;if(!x)return;
+  const d=pqR2(invDue(x)),part=S.amt<d-0.005,o=pqOwner(x),pts=pqPts(x,!part),en=o?caCareEn(o.e):false;
+  const ml=S.m.map(k=>PQ_MTH.find(z=>z[0]===k)[2]).join('+'),mix=S.m.length>1,rs=pqMixRes(S);
+  document.getElementById('pq-sh').innerHTML='<div class="grab"></div>'+
+   '<div class="pq-hd"><div style="min-width:0"><div class="nm">'+esc(pqName(x))+'</div><div class="no">'+esc(x.id||x.__id)+(invItemLine(x)?' · '+esc(invItemLine(x)):'')+'</div></div>'+
+   '<div class="am">'+pqRM(d)+'<small>'+(invPaid(x)>0.005?'남은 금액':'결제할 금액')+'</small></div></div>'+
+   '<div class="pq-lb">결제 방식 · 여러 개 고르면 섞어서 결제</div><div class="pq-mth">'+PQ_MTH.map(m=>'<button class="'+(S.m.indexOf(m[0])>=0?'on':'')+'" onclick="caPqM(\''+m[0]+'\')"><i>'+m[1]+'</i>'+m[2]+'</button>').join('')+'</div>'+
+   (mix?rs.map((r,i)=>{const lk=i===rs.length-1,lab=PQ_MTH.find(z=>z[0]===r.m)[2];
+      return '<div class="pq-mx"><span>'+lab+'</span><div class="pq-fd"><b>RM</b><input inputmode="decimal" id="pq-mx-'+r.m+'" value="'+(lk?r.amt:(S.mix[r.m]||''))+'"'+(lk?' readonly style="color:var(--ink3)"':' oninput="caPqMx(\''+r.m+'\',this.value)"')+'></div></div>';}).join('')+
+      '<div style="font-size:10.5px;color:var(--ink3);margin-top:5px">마지막 방식은 나머지 금액이 자동으로 들어가요</div>':'')+
+   '<div class="pq-two"><div><div class="pq-lb">받은 금액</div><div class="pq-fd"><b>RM</b><input id="pq-amt" inputmode="decimal" value="'+S.amt+'" oninput="caPqAmt(this.value)"></div></div>'+
+   '<div><div class="pq-lb">결제일</div><div class="pq-fd"><input type="date" value="'+S.date+'" onchange="PQ_set(\'date\',this.value)" style="font-size:14px"></div></div></div>'+
+   (part?'<div class="pq-pn">일부 입금 — 인보이스에 기결제 '+pqRM(S.amt)+'로 기록되고, 남은 '+pqRM(d-S.amt)+'은 「청구중」으로 남아요</div>':'')+
+   '<div class="pq-lb">함께 처리되는 일</div><div class="pq-auto">'+
+   (part?'<div><span class="ic">🧾</span><span>인보이스에 기결제 줄 추가 · 남은 금액 갱신</span></div><div><span class="ic">⏸</span><span>해피포인트는 전액 결제 때 적립</span></div>'
+        :'<div><span class="ic">✅</span><span>인보이스·마이페이지 「결제완료」 · '+esc(ml)+' 기록</span></div>'+
+         '<div><span class="ic">💎</span><span>'+(pts>0?'해피포인트 <b>RM '+pts+'</b> 자동 적립':'해피포인트 적립 없음 (규칙상 대상 아님)')+'</span></div>'+
+         '<div><span class="ic">🔕</span><span>결제 기한 자동 알림 중지</span></div>')+'</div>'+
+   '<div class="pq-lb">고객 안내 '+(en?'· 영어':'· 한국어')+'</div><div class="pq-snd">'+
+     '<button class="'+(S.send==='wa'?'on':'')+'"'+(S.wa?'':' disabled title="연락처가 없습니다"')+' onclick="PQ_set(\'send\',\'wa\')">💬 왓츠앱</button>'+
+     '<button class="'+(S.send==='push'?'on':'')+'"'+(S.pn?'':' disabled title="앱 알림을 켠 기기가 없습니다"')+' onclick="PQ_set(\'send\',\'push\')">🔔 앱 알림'+(S.pn>1?' '+S.pn+'대':'')+'</button>'+
+     '<button class="'+(S.send==='none'?'on':'')+'" onclick="PQ_set(\'send\',\'none\')">보내지 않음</button></div>'+
+   (S.send!=='none'?'<div class="pq-msg">'+esc(pqMsg(x,S,part,pts,en))+'</div>':'')+
+   '<button class="pq-ok'+(part?' pt':'')+'" id="pq-ok" onclick="caPqOk()">'+(part?'💳 일부 입금 '+pqRM(S.amt)+' 기록':'✅ '+pqRM(S.amt)+' 결제완료')+'</button>'+
+   '<button class="pq-cl" onclick="caPqShClose()">닫기</button>';
+}
+window.PQ_set=function(k,v){PQ.s[k]=v;pqShDraw();};
+window.caPqM=function(k){const S=PQ.s,i=S.m.indexOf(k);if(i>=0){if(S.m.length>1)S.m.splice(i,1);}else S.m.push(k);pqShDraw();};
+window.caPqMx=function(k,v){PQ.s.mix[k]=Math.abs(parseFloat(v)||0);const rs=pqMixRes(PQ.s),l=rs[rs.length-1],el=document.getElementById('pq-mx-'+l.m);if(el)el.value=l.amt;};
+window.caPqAmt=function(v){const d=pqR2(invDue(PQ.cur));PQ.s.amt=Math.min(d,Math.max(0,pqR2(v)));
+  clearTimeout(PQ.tmr);PQ.tmr=setTimeout(()=>{pqShDraw();const e=document.getElementById('pq-amt');if(e){e.focus();const L=e.value.length;try{e.setSelectionRange(L,L);}catch(_){}}},600);};
+// ── 저장 ──
+window.caPqOk=async function(){
+  const x0=PQ.cur,S=PQ.s;if(!x0||!S)return;
+  if(!(S.amt>0)){toast('받은 금액을 넣어 주세요');return;}
+  if(!/^\d{4}-\d{2}-\d{2}$/.test(S.date)){toast('결제일을 넣어 주세요');return;}
+  const o=pqOwner(x0),en=o?caCareEn(o.e):false,d0=pqR2(invDue(x0)),part0=S.amt<d0-0.005,pts0=pqPts(x0,!part0);
+  const msg=pqMsg(x0,S,part0,pts0,en),send=S.send;
+  // 💬 왓츠앱은 누른 순간 열어야 휴대폰에서 막히지 않습니다
+  if(send==='wa'&&o){const num=hhcWaNum(o.e.phone||(x0.customer&&x0.customer.phone));if(num)window.open(hhcWaUrl(num,msg),'_blank');}
+  const btn=document.getElementById('pq-ok');if(btn)btn.disabled=true;
+  try{
+    const ref=doc(db,'invoices',x0.__id),fs=await getDoc(ref);
+    if(!fs.exists()){toast('⚠️ 인보이스를 찾지 못했습니다 — 새로고침 후 다시 해 주세요');if(btn)btn.disabled=false;return;}
+    const x=Object.assign({__id:x0.__id},fs.data()||{});
+    if(x.status!=='billing'&&x.status!=='overdue'){toast('이미 처리된 인보이스입니다');caPqShClose();loadAll(true);return;}
+    const d=pqR2(invDue(x)),amt=Math.min(S.amt,d),part=amt<d-0.005;
+    const prevPays=(x.payments&&x.payments.length)?x.payments.map(p=>Object.assign({},p)):((parseFloat(x.paidAmount)||0)>0?[{amt:parseFloat(x.paidAmount)||0,date:x.paidDate||''}]:[]);
+    const rec={at:new Date(Date.now()+8*3600e3).toISOString().replace('Z','+08:00'),by:pqWho(),amt:amt,m:S.m.slice(),ml:S.m.map(k=>PQ_MTH.find(z=>z[0]===k)[2]).join('+'),date:S.date,part:part,send:send,
+      prev:{status:x.status,paidDate:x.paidDate==null?null:x.paidDate,payments:x.payments==null?null:x.payments,paidAmount:x.paidAmount==null?null:x.paidAmount,payMix:x.payMix==null?null:x.payMix}};
+    const upd={pay_q:(x.pay_q||[]).concat([rec])};
+    if(part||prevPays.length){
+      const np=prevPays.concat([{amt:amt,date:S.date}]);
+      upd.payments=np;upd.paidAmount=pqR2(np.reduce((t,p)=>t+(parseFloat(p.amt)||0),0));
+    }
+    if(!part){
+      upd.status='paid';upd.paidDate=S.date;
+      if(!(x.payMix&&x.payMix.length)&&!prevPays.length)upd.payMix=pqMixRes(Object.assign({},S,{amt:amt}));
+    }
+    await updateDoc(ref,upd);
+    caPqShClose();
+    PQ.undoId=x0.__id;
+    const tm=document.getElementById('pq-tm');tm.textContent=pqName(x0)+(part?' · '+pqRM(amt)+' 일부 입금 기록':' · 결제완료')+(send==='wa'?' · 왓츠앱 열림':'');
+    const ts=document.getElementById('pq-ts');ts.classList.add('on');clearTimeout(ts._h);ts._h=setTimeout(()=>ts.classList.remove('on'),6000);
+    if(send==='push'&&o&&o.e.master&&o.e.master.__id){
+      const body=Array.from(msg.split('\n').slice(1).filter(s=>!/https?:\/\//.test(s)).join(' ')).slice(0,170).join('');
+      try{const r=await pnSendOut({c:o.e.master.__id,name:o.e.name||'',title:en?'Happy Home Care':'해피홈케어',body:body,url:'/my?c='+encodeURIComponent(o.e.master.__id),tpl:'paid',lang:en?'en':'ko',via:'payq'});
+        setTimeout(()=>toast(r&&r.ok&&r.sent?'🔔 앱 알림을 보냈습니다 ('+r.sent+'대)':'⚠️ 앱 알림을 보내지 못했습니다'),1500);}catch(_){}
+    }
+    await loadAll(true);caPqDraw();
+  }catch(err){toast('⚠️ 저장하지 못했습니다: '+(err.message||''));if(btn)btn.disabled=false;}
+};
+// ── 되돌리기 · 결제 취소 : 처리 전 값(prev) 그대로 복원 ──
+async function pqRestore(id,i){
+  const ref=doc(db,'invoices',id),fs=await getDoc(ref);if(!fs.exists())throw new Error('인보이스 없음');
+  const x=fs.data()||{},q=(x.pay_q||[]).map(r=>Object.assign({},r));
+  if(i==null){for(let k=q.length-1;k>=0;k--)if(!q[k].undone){i=k;break;}}
+  const r=q[i];if(!r||r.undone)throw new Error('취소할 처리 기록이 없습니다');
+  for(let k=q.length-1;k>i;k--)if(!q[k].undone)throw new Error('이 인보이스에 나중에 처리한 결제가 있습니다 — 그것부터 취소해 주세요');
+  const upd=Object.assign({},r.prev);r.undone=true;r.undone_at=new Date().toISOString();r.undone_by=pqWho();upd.pay_q=q;
+  await updateDoc(ref,upd);
+}
+window.caPqUndoLast=async function(){
+  const ts=document.getElementById('pq-ts');ts.classList.remove('on');
+  if(!PQ.undoId)return;const id=PQ.undoId;PQ.undoId=null;
+  try{await pqRestore(id,null);toast('↩️ 처리 전으로 되돌렸습니다');await loadAll(true);caPqDraw();}catch(e){toast('⚠️ '+(e.message||'되돌리지 못했습니다'));}
+};
+window.caPqCancel=async function(id,i){
+  const x=(RAW.invoices||[]).find(z=>z.__id===id),r=x&&(x.pay_q||[])[i];if(!r)return;
+  if(!confirm(pqName(x)+' · '+pqRM(r.amt)+(r.part?' 일부 입금':' 결제완료')+'을(를) 취소할까요?\n\n인보이스가 처리 전 상태(「'+((INV_ST[r.prev&&r.prev.status]||['청구중'])[0])+'」)로 돌아갑니다.'+(r.part?'':'\n이 인보이스로 적립된 해피포인트도 함께 빠집니다.')+'\n(고객에게 이미 보낸 안내는 취소되지 않습니다)'))return;
+  try{await pqRestore(id,i);toast('↩️ 결제를 취소했습니다');await loadAll(true);caPqDraw();}catch(e){toast('⚠️ '+(e.message||'취소하지 못했습니다'));}
+};
 function genericModal(title,bodyHTML,footHTML){
   const old=document.getElementById('ca-doc-mask');if(old)old.remove();
   const mk=document.createElement('div');mk.id='ca-doc-mask';mk.className='mask open';
