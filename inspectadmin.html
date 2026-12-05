@@ -5832,6 +5832,49 @@ function hhcFastDb(app){
   catch(e){return getFirestore(app);}
 }
 
+/* ══ 2026-12-05 저장 안전장치 — 「FIRESTORE INTERNAL ASSERTION FAILED: Unexpected state」
+   인터넷 문제가 아니라, 이 기기 안 데이터베이스 보관함(빠른 열기용 · 관리자 앱 여러 화면이 함께 씀)이 꼬여
+   이 화면의 데이터베이스 연결이 멈춘 상태. 한 번 생기면 새로고침 전까지 같은 오류가 반복됨.
+   → 이 오류가 나면 보관함을 거치지 않고 서버에 직접 저장(같은 로그인 · 같은 권한 · 같은 내용).
+   한 번 꼬이면 이 화면에서는 계속 직접 저장으로 감. 되돌리기: 이 블록 + 아래 fsSet · fsAdd · fsUpd 부른 곳 3줄 ══ */
+const FS_URL='https://firestore.googleapis.com/v1/projects/happywork-packageplan/databases/(default)/documents/';
+window.__fsBroken=false;
+function fsBad(e){return /INTERNAL ASSERTION FAILED|Unexpected state/i.test(String((e&&e.message)||e||''));}
+function fsVal(v){
+  if(v===null||v===undefined)return {nullValue:null};
+  if(typeof v==='boolean')return {booleanValue:v};
+  if(typeof v==='number')return Number.isInteger(v)?{integerValue:String(v)}:{doubleValue:isFinite(v)?v:String(v)};
+  if(typeof v==='string')return {stringValue:v};
+  if(v instanceof Date)return {timestampValue:v.toISOString()};
+  if(Array.isArray(v))return {arrayValue:{values:v.map(fsVal)}};
+  if(typeof v==='object'){const f={};Object.keys(v).forEach(k=>{if(v[k]!==undefined)f[k]=fsVal(v[k]);});return {mapValue:{fields:f}};}
+  return {stringValue:String(v)};
+}
+async function fsRest(col,id,data,mask){
+  const u=window.HHCAuth&&window.HHCAuth.user;if(!u||!u.getIdToken)throw new Error('로그인 정보를 찾지 못했습니다 — 화면을 새로고침한 뒤 다시 저장해 주세요');
+  const tk=await u.getIdToken();
+  const q=mask?'?'+mask.map(k=>'updateMask.fieldPaths='+encodeURIComponent('`'+k.replace(/`/g,'\\`')+'`')).join('&'):'';
+  const f={};Object.keys(data).forEach(k=>{if(data[k]!==undefined)f[k]=fsVal(data[k]);});
+  const r=await fetch(FS_URL+col+'/'+encodeURIComponent(id)+q,{method:'PATCH',headers:{'Content-Type':'application/json','Authorization':'Bearer '+tk},body:JSON.stringify({fields:f})});
+  if(!r.ok){let m='';try{m=((await r.json()).error||{}).message||'';}catch(_){}throw new Error('서버 직접 저장 실패 ('+r.status+(m?' · '+m.slice(0,60):'')+')');}
+}
+function fsNote(){if(window.__fsNoted)return;window.__fsNoted=true;
+  setTimeout(()=>{if(typeof toast==='function')toast('⚠ 이 기기 데이터 보관함이 꼬여 서버에 직접 저장했습니다 · 다음 보고서 전에 화면을 새로고침해 주세요');},1200);}
+async function fsSet(col,id,data){
+  if(!window.__fsBroken){try{return await setDoc(doc(DB,col,id),data);}catch(e){if(!fsBad(e))throw e;window.__fsBroken=true;}}
+  await fsRest(col,id,data,null);fsNote();
+}
+async function fsAdd(col,data){
+  if(!window.__fsBroken){try{return (await addDoc(collection(DB,col),data)).id;}catch(e){if(!fsBad(e))throw e;window.__fsBroken=true;}}
+  const A='ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789',b=new Uint8Array(20);crypto.getRandomValues(b);
+  const id=Array.from(b,x=>A[x%62]).join('');
+  await fsRest(col,id,data,null);fsNote();return id;
+}
+async function fsUpd(col,id,upd){
+  if(!window.__fsBroken){try{return await updateDoc(doc(DB,col,id),upd);}catch(e){if(!fsBad(e))throw e;window.__fsBroken=true;}}
+  await fsRest(col,id,upd,Object.keys(upd));fsNote();
+}
+
 
 // ═══════════════════════════════════════════════════════════
 // HHC 고객 마스터 연동 공통 엔진 (customers 컬렉션)
@@ -6256,7 +6299,7 @@ async function uploadVideo(item,rid,idx){
 
 // ── 단축URL
 async function shorten(url){
-  if(!DB)return url;
+  if(!DB||window.__fsBroken)return url;   /* 2026-12-05 보관함이 꼬였으면 긴 주소 그대로 */
   try{
     var snap=await getDocs(query(collection(DB,'shorts'),where('url','==',url),limit(1)));
     if(!snap.empty)return 'https://happyhomecare.com.my/r?k='+snap.docs[0].data().key;
@@ -6524,12 +6567,12 @@ window.saveReport=async function(){
     // 🔒 고객 공개 확정 (2026-11-23) — 새 보고서는 「확정 전」으로 저장 → 관리자 고객 상세에서 「✅ 확정」을 눌러야 고객 마이페이지에 보임.
     //    수정 저장은 저장된 문서의 지금 상태를 그대로 이어받음 (이미 확정·예전 보고서는 계속 보임)
     if(currentEditId){
-      var _cur=null;try{var _cs=await getDoc(doc(DB,'inspections',currentEditId));_cur=_cs.exists()?_cs.data():null;}catch(_e){_cur=allReports.find(function(r){return r._id===currentEditId;})||null;}
+      var _cur=null;try{if(window.__fsBroken)throw 0;var _cs=await getDoc(doc(DB,'inspections',currentEditId));_cur=_cs.exists()?_cs.data():null;}catch(_e){if(fsBad(_e))window.__fsBroken=true;_cur=allReports.find(function(r){return r._id===currentEditId;})||null;}
       if(_cur&&_cur.cust_hidden===true)data.cust_hidden=true;else delete data.cust_hidden;
       if(_cur&&_cur.cust_pub_at)data.cust_pub_at=_cur.cust_pub_at;
     }else data.cust_hidden=true;
     if(currentEditId){rid=currentEditId;}
-    else{var dref=await addDoc(collection(DB,'inspections'),data);rid=dref.id;}
+    else{rid=await fsAdd('inspections',data);}   /* 2026-12-05 꼬임 오류 시 서버 직접 저장 */
     // 사진 업로드
     //  업로드가 실패한 사진은(재시도 후에도) 조용히 빠지지 않도록 failedPhotoKeys에 기록해
     //  저장이 끝난 뒤 반드시 관리자에게 알립니다 — 고객에게 사진 없는 보고서가 그대로
@@ -6652,8 +6695,8 @@ window.saveReport=async function(){
     }else{data.workVideos=[];}
     showSaveProg('링크 생성 중...','');
     if(window.__m37caps)data.photoCaps=window.__m37caps();
-    await setDoc(doc(DB,'inspections',rid),data);
-    if(window.HHCC_upsert)HHCC_upsert(data.client,data.phone||'');
+    await fsSet('inspections',rid,data);   /* 2026-12-05 꼬임 오류 시 서버 직접 저장 */
+    if(window.HHCC_upsert&&!window.__fsBroken)HHCC_upsert(data.client,data.phone||'');
     if(failedPhotoKeys.length||failedVideoCount){
       var _failMsg='⚠️ 저장은 완료됐지만 '+
         (failedPhotoKeys.length?('사진 '+failedPhotoKeys.length+'장'):'')+
@@ -6692,7 +6735,7 @@ window.saveReport=async function(){
     updateSendMsg();
     document.getElementById('send-modal').style.display='flex';
   }catch(e){console.error(e);hideSaveProg();btn.disabled=false;btn.textContent=btnLabel;
-    inspAsk('⚠️ 저장하지 못했습니다',['오류 내용: '+((e&&e.message)||e),'인터넷 연결을 확인한 뒤 다시 저장해 주세요. 작성한 내용은 화면에 그대로 남아 있습니다.'],'확인',null);}
+    inspAsk('⚠️ 저장하지 못했습니다',['오류 내용: '+((e&&e.message)||e),(fsBad(e)?'이 기기 데이터 보관함 문제입니다(인터넷 문제 아님). 화면을 새로고침한 뒤 다시 저장해 주세요 — 작성 중인 내용은 임시저장에서 복구됩니다.':'인터넷 연결을 확인한 뒤 다시 저장해 주세요. 작성한 내용은 화면에 그대로 남아 있습니다.')],'확인',null);}
 };
 
 // ── 목록 로딩
@@ -7404,7 +7447,7 @@ window.loadIntoWasherForm=function(data){
 // ═══════════════════════════════════════════
 window.__m50mark=async function(id,wip){   /* 2026-12-01 m50 중간 저장 표시(wip) — 고객 화면은 안 씀 */
   if(!DB||!id)return false;
-  try{await updateDoc(doc(DB,'inspections',id),{wip:!!wip,wip_at:wip?new Date().toISOString():''});allReports=allReports.map(function(r){return r._id===id?Object.assign({},r,{wip:!!wip}):r;});return true;}catch(e){console.error('wip',e);return false;}
+  try{await fsUpd('inspections',id,{wip:!!wip,wip_at:wip?new Date().toISOString():''});allReports=allReports.map(function(r){return r._id===id?Object.assign({},r,{wip:!!wip}):r;});return true;}catch(e){console.error('wip',e);return false;}
 };
 window.__m48sig=function(){try{var d=collectData();delete d.createdAt;return JSON.stringify(d)+'|'+Object.keys(photoData).length;}catch(e){return '';}};   /* 2026-11-30 m48 저장 뒤 바뀐 것이 있는지 */
 window.__m47soft=function(){try{return validateBeforeSave(collectData(),false,false).soft;}catch(e){return [];}};   /* 2026-11-30 m47 이 같은 목록에 함께 보여 줌 */
