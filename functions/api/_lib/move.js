@@ -6,6 +6,19 @@ import { getDoc, patchDoc, listAll, batchGet, nn, pn } from './fs.js';
 import { sendAdminPush, sendPush } from './push.js';
 
 // 처음이면 true — 표시 문서를 남김 (동시에 두 번 불려도 대개 한 번만 통과)
+// 출발 알림용: 「보내기 성공」한 적이 있을 때만 건너뜀. 실패했거나 기록만 남은 키는 다시 시도 (2026-12-05)
+// 같은 순간 두 번 눌림은 60초 안이면 건너뜀
+const kid = key => String(key).replace(/[^A-Za-z0-9_-]/g, '_').slice(0, 140);
+export async function claim(env, key){
+  const d = await getDoc(env, 'work_move', kid(key)).catch(() => null);
+  if (d && d.ok === true) return false;
+  if (d && d.try && Date.now() - (+d.try || 0) < 60e3) return false;
+  await patchDoc(env, 'work_move', kid(key), { at: new Date().toISOString(), try: Date.now(), ok: false }).catch(() => {});
+  return true;
+}
+export async function done(env, key, ok){
+  await patchDoc(env, 'work_move', kid(key), { ok: !!ok, try: 0 }).catch(() => {});
+}
 export async function once(env, key){
   const id = String(key).replace(/[^A-Za-z0-9_-]/g, '_').slice(0, 140);
   if (await getDoc(env, 'work_move', id).catch(() => null)) return false;

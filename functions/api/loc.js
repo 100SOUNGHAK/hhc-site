@@ -25,7 +25,7 @@
 //
 //  Secrets: GMAPS_SERVER_KEY (Routes) — travel.js 와 같은 키
 import { getDoc, patchDoc, queryEq, json, fail, rateLimited, originAllowed } from './_lib/fs.js';
-import { once, adminMove, custMove, hm, trace } from './_lib/move.js';
+import { once, claim, done, adminMove, custMove, hm, trace } from './_lib/move.js';
 
 const ROUTES_URL = 'https://routes.googleapis.com/directions/v2:computeRoutes';
 const TRIP_HOURS = 3;            // 링크 유효 시간
@@ -303,7 +303,7 @@ async function makeTrip(request, env, q, wait){
 async function departPush(env, token, tr, s){
   await trace(env, { st: 'dep-start', sid: s.id, notify: s.notify === true, capp: s.capp === true, dev: !!s.dev, job: String(tr.job || '').slice(0, 12) });
   if (s.notify !== true && s.capp !== true) return;
-  if (!(await once(env, 'dep-' + tr.jk))) { await trace(env, { st: 'dep-already', sid: s.id }); return; }
+  if (!(await claim(env, 'dep-' + tr.jk))) { await trace(env, { st: 'dep-already', sid: s.id }); return; }
   let o = null;
   const ps = await getDoc(env, 'work_pos', s.id).catch(() => null);
   if (s.dev && ps && okLL(+ps.lat, +ps.lng) && Date.now() - (+ps.t || 0) < STALE_MS && (tr.dest || tr.daddr)) {
@@ -319,7 +319,10 @@ async function departPush(env, token, tr, s){
   const jobs = [];
   if (s.notify === true) jobs.push(adminMove(env, s.name, 'dep', tr.info, o, s.dev ? turl : '/work-admin.html?v=track&d=' + tr.date));
   if (s.capp === true && s.dev) jobs.push(custMove(env, tr.job, 'dep', o ? { min: o.min, at: hm(o.at) } : {}, turl, 'dep-' + token));
-  await Promise.all(jobs);
+  const rs = await Promise.all(jobs.map(p => p.catch(() => null)));
+  const ok = rs.some(r => r && (r.ok || r.sent > 0));
+  await done(env, 'dep-' + tr.jk, ok);
+  await trace(env, { st: 'dep-done', sid: s.id, ok });
 }
 
 // ── 📍 직원이 「도착」을 눌렀을 때 (2026-12-05) — 링크를 도착으로 · 관리자 앱 알림(🔔 켠 직원) ──
