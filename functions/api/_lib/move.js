@@ -89,6 +89,9 @@ const CUST_MSG = {
          en: x => ({ title: '🚗 Our team is on the way', body: (x.min ? 'Arriving in about ' + x.min + ' min (' + x.at + '). ' : '') + 'Tap to see the live location and arrival time.' }) },
   near:{ ko: x => ({ title: '⏱ 곧 도착합니다', body: '해피홈케어 팀이 약 ' + (x.min || 2) + '분 후 도착합니다. 눌러서 위치를 확인하세요.' }),
          en: x => ({ title: '⏱ Arriving soon', body: 'Our team will arrive in about ' + (x.min || 2) + ' min. Tap to see the location.' }) },
+  // 🏢 도착 (2026-12-05) — 스케쥴 「가드하우스 도착」 안내와 같은 뜻
+  arr: { ko: x => ({ title: '🏢 가드하우스에 도착했습니다', body: '해피홈케어 팀이 출입 수속 후 곧 방문드리겠습니다.' }),
+         en: x => ({ title: '🏢 We\'ve arrived at the guardhouse', body: 'We\'ll come up right after the entry check-in.' }) },
 };
 // kind: dep | near · key: 한 번만 보내기 위한 고정 이름 · url: /track?t=…
 export async function custMove(env, job, kind, x, url, key){
@@ -101,5 +104,6 @@ export async function custMove(env, job, kind, x, url, key){
     const lang = s.lang === 'en' ? 'en' : 'ko', m = CUST_MSG[kind][lang](x || {});
     try { const st = await sendPush({ endpoint: s.endpoint, keys: s.keys }, { kind: 'cust', title: m.title, body: m.body, url, tag: 'hhc-trk-' + key }, priv); if (st >= 200 && st < 300) sent++; } catch (e) {}
   }));
+  await trace(env, { st: 'cust-' + kind, devs: devs.length, sent });
   return { sent, devs: devs.length };
 }

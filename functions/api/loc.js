@@ -184,6 +184,7 @@ async function advance(env, token, tr, pos, s, wait){
   if (up.arrAt && s && s.notify === true && await once(env, 'arr-' + tr.jk)) {
     jobs.push(adminMove(env, s.name, 'arr_auto', info, { late: lateMin(tr, now) }, '/work-admin.html?v=track&d=' + tr.date));
   }
+  if (up.arrAt && s && s.capp === true) jobs.push(custMove(env, tr.job, 'arr', {}, turl, 'arr-' + tr.jk));   // 🏢 앱 고객에게 가드하우스 도착 (2026-12-05)
   if (jobs.length) { const pAll = Promise.all(jobs).catch(() => {}); if (wait) wait(pAll); else await pAll; }
   return { eta, dest, arrAt, etaFail };
 }
@@ -343,6 +344,7 @@ async function arrTap(request, env, q, wait){
     const inf = { place: ti.place || String(b.place || '').slice(0, 80), unit: ti.unit || String(b.unit || '').slice(0, 30), time_s: ti.time_s || String(b.time_s || '').slice(0, 8) };
     wait(adminMove(env, s.name, 'arr', inf, { late: lateMin({ date, info: inf }, now) }, '/work-admin.html?v=track&d=' + date));
   }
+  if (s.capp === true) wait(custMove(env, job, 'arr', {}, tr ? '/track?t=' + tr.__id : '/my.html', 'arr-' + jk).catch(() => {}));   // 🏢 앱 고객에게 가드하우스 도착 (2026-12-05)
   return json({ ok: true });
 }
 
