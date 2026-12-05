@@ -511,6 +511,11 @@ export async function onRequestGet(context){
         if (!ph && c) ph = c.phone;
         j.cust = { n: nm.slice(0, 80), p: waNum(ph), l: String(o.customer_lang || '') === 'en' ? 'en' : 'ko', ch: c ? c.ch : '' };
       });
+      // ✏️ 메시지 관리실에서 고친 방문 안내 문구 (settings/msg_edits 중 'v:' 종류만) (2026-12-05)
+      const me = await getDoc(env, 'settings', 'msg_edits').catch(() => null);
+      const R = (me && me.rules && typeof me.rules === 'object') ? me.rules : {}, ve = {};
+      for (const key of Object.keys(R)) if (/^v:/.test(key) && Array.isArray(R[key])) ve[key] = R[key];
+      if (Object.keys(ve).length) ext.me = ve;
     }
     return json(Object.assign({ ok: true, date: day.date, mode: day.mode, at: Date.now(), staff: who, cust: custOn, jobs }, ext));
   }catch(e){

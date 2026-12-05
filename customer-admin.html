@@ -1581,7 +1581,7 @@ body{font-family:'Pretendard','Apple SD Gothic Neo','Noto Sans KR',-apple-system
 </head>
 <body>
 <script>if(self===top)document.documentElement.classList.add('sa');</script>
-<script src="/hhc-sendmsg.js?v=20261130a"></script><!-- hhc-sendmsg.js 를 고치면 v= 숫자도 바꿉니다 (예전 파일이 남아 있지 않게) -->
+<script src="/hhc-sendmsg.js?v=20261205a"></script><!-- hhc-sendmsg.js 를 고치면 v= 숫자도 바꿉니다 (예전 파일이 남아 있지 않게) -->
 <script src="/hhc-loc.js" defer></script>
 <script type="module" src="/hhc-locsync.js?v=20261201a"></script><!-- 📍 고객 위치 연동 · 변경 승인 (2026-11-17) --><!-- 📍 고객 방문 위치 등록 창 (의뢰서·예약관리·직원 일정표와 같은 구글맵 창) -->
 <!-- ══ 좌측 고정 메뉴 (독립 실행 시에만 표시 — 관리자 허브 안에서는 자동 숨김) ══ -->
@@ -2390,7 +2390,20 @@ function subscribeAll(){
     RAW[n]=snap.docs.map(d=>{const x=d.data()||{};x.__id=d.id;return x;});
     scheduleRebuild();
   },err=>console.warn('sub',n,err.message)));
+  // ✏️ 메시지 관리실에서 고친 문구 (settings/msg_edits) — 바뀌면 바로 발송 창 문구에 반영 (2026-12-05)
+  _subs.push(onSnapshot(doc(db,'settings','msg_edits'),d=>{MSG_EDITS=d.exists()?(d.data()||{}):{};if(window.HHCMsg&&HHCMsg.setEdits)HHCMsg.setEdits(MSG_EDITS);},err=>console.warn('msg_edits',err.message)));
 }
+// ✏️ 메시지 관리실(msg-center.html)이 숨긴 이 화면을 통해 고친 문구를 저장합니다 (2026-12-05)
+let MSG_EDITS={};
+window.caMsgEdits=function(){return MSG_EDITS;};
+window.caMsgEditsSave=async function(rules,logItem){
+  const lg=Array.isArray(MSG_EDITS.log)?MSG_EDITS.log.slice(0,39):[];
+  if(logItem)lg.unshift(Object.assign({at:new Date().toISOString()},logItem));
+  const d={rules:rules||{},log:lg,updated_at:new Date().toISOString()};
+  await setDoc(doc(db,'settings','msg_edits'),d);
+  MSG_EDITS=d;if(window.HHCMsg&&HHCMsg.setEdits)HHCMsg.setEdits(d);
+  return d;
+};
 function newEntry(name,phone){
   return {master:null,name:name||'',phone:phone||'',aliases:[],linkNames:[],member:'',email:'',addr:'',memo:'',inactive:false,ch:'',
     docs:{contracts:[],invoices:[],inspections:[],coupons:[],requests:[],bookings:[],schedules:[],quotes:[],memos:[]}};
@@ -7134,7 +7147,9 @@ window.caSendModal=async function(idx,opt){   // opt = {tpl:'cmp',amt,memo} — 
       ?('Hello 😊 This is Alex Baek from Happy Home Care.\n\n📇 *Here is my digital name card*\nRight from the card you can\n✅ Request a service (booking)\n✅ Check services & prices\n✅ Save my contact'+sLk('📇 Open name card'))
       :('안녕하세요 😊 해피홈케어 대표 백승학입니다.\n\n📇 *전자명함을 보내드립니다*\n명함에서 바로 하실 수 있어요\n✅ 의뢰(예약) 신청\n✅ 서비스 · 가격 확인\n✅ 연락처 저장'+sLk('📇 명함 열기'));   // 2026-11-22 명함 문구 개선
   }
-  function msg(){
+  // ✏️ 실제로 나가는 문구 = 아래 원본(msg0) + 메시지 관리실에서 고친 줄 (hhc-sendmsg.js applyEdits) (2026-12-05)
+  function msg(){return HHCMsg.applyEdits(state.tpl,!!state.en,msg0(),e.name||'');}
+  function msg0(){
     const en=!!state.en,nm=e.name||'',hi=sHi(en,nm)+'\n\n';
     if(state.tpl==='nc')return ncMsg(en);
     if(state.tpl==='rev')return revMsg(en);
@@ -8027,7 +8042,8 @@ window.caSendModal=async function(idx,opt){   // opt = {tpl:'cmp',amt,memo} — 
       tpls:TPLS.map(o=>({t:o.t,lb:o.lb,n:o.n,need:!!o.need})),groups:TGRP,
       set(t,en){state.tpl=t;state.en=!!en;paint();},
       read(){const m=msg(),u=link(),en=!!state.en,k=kkSpec();
-        return {tpl:state.tpl,en,wa:hhcShortSync(waText(m)),link:u,kk:kkCardSpec(e.name,m,u,en,k.kkT,k.kkImg),special:_sp(state.tpl)};},
+        return {tpl:state.tpl,en,wa:hhcShortSync(waText(m)),link:u,kk:kkCardSpec(e.name,m,u,en,k.kkT,k.kkImg),special:_sp(state.tpl),
+          base:msg0(),cur:m};},   // ✏️ 문구 수정용 — base = 고치기 전 원본 · cur = 고친 줄을 넣은 문구 (2026-12-05)
       close(){try{mk.remove();}catch(_){}}
     };
   }

@@ -277,7 +277,11 @@ function vDT(dateStr,timeS){
   }
   return {dKo:dKo,dEn:dEn,tKo:tKo,tEn:tEn};
 }
+// 🔔 방문 안내 — 메시지 관리실에서 고친 문구가 있으면 그것으로 (열쇠 'v:종류') (2026-12-05)
 function visitMsg(k,name,lang,dateStr,timeS,x){
+  return applyEdits('v:'+(k||'pre'),lang==='en',visitMsg0(k,name,lang,dateStr,timeS,x),name);
+}
+function visitMsg0(k,name,lang,dateStr,timeS,x){
   var en=(lang==='en');x=x||{};
   var M=(x.mins!=null&&x.mins!=='')?x.mins:'00';
   if(k==='move'){
@@ -361,12 +365,43 @@ function itm(o){
       '\n\n👉 링크에서 바뀐 내용을 확인해 주세요.\n\n'+lk('🧾 변경 내용 보기',o.link)+'\n'+SIG);
 }
 function itmKk(en){return {t:en?'Service items updated':'의뢰 품목 · 수량 변경 완료',d:en?'As you requested, we have updated your items & quantities.':'요청하신 대로 품목 · 수량을 변경했습니다.'};}
+
+// ═══ ✏️ 메시지 관리실에서 고친 문구 (2026-12-05) ═══
+//  · 원본 문구는 이 파일과 총괄 고객관리 발송 창 코드 그대로 두고, 「고친 줄」만 Firestore settings/msg_edits 에 적어 둡니다.
+//    rules['종류|ko'] = [{o:'원래 줄', n:'바꾼 줄(줄바꿈으로 여러 줄 · null 이면 지움)'}]
+//  · 실제로 나가기 직전에 줄 단위로 바꿔 끼웁니다 → 발송 창 · 메시지 관리실 · 예약관리 · 의뢰관리 · 스케줄 · 직원 앱이 모두 같은 문구
+//  · 고객 이름은 {이름} 으로 적어 두어 모든 고객에게 맞게 들어갑니다
+//  · 날짜 · 시간 · 금액 · 링크가 든 줄은 고객마다 달라 고치지 않습니다(관리실에서 잠금)
+var EDITS={},DRAFT=null,RAWN=0;
+try{EDITS=JSON.parse(localStorage.getItem('hhc_msg_edits')||'{}')||{};}catch(_){EDITS={};}
+function setEdits(d){EDITS=(d&&d.rules&&typeof d.rules==='object')?d.rules:{};try{localStorage.setItem('hhc_msg_edits',JSON.stringify(EDITS));}catch(_){}}
+function getEdits(){return EDITS;}
+function editKey(t,en){return String(t)+'|'+(en?'en':'ko');}
+function nameTok(s,name){var nm=String(name||'').trim();return (nm.length>=2)?String(s).split(nm).join('{이름}'):String(s);}
+function applyEdits(t,en,text,name){
+  if(RAWN>0||text==null)return text;
+  var k=editKey(t,en),rs=(DRAFT&&DRAFT.k===k)?DRAFT.rs:EDITS[k];
+  if(!rs||!rs.length)return text;
+  var map={},nm=String(name||'').trim();
+  rs.forEach(function(r){if(r&&typeof r.o==='string')map[r.o]=r.n;});
+  var out=[];
+  String(text).split('\n').forEach(function(L){
+    var T=nameTok(L,name);
+    if(Object.prototype.hasOwnProperty.call(map,T)){var n=map[T];if(n==null)return;out.push(String(n).split('{이름}').join(nm));}
+    else out.push(L);
+  });
+  return out.join('\n');
+}
+// 고치기 전 원래 문구 읽기 · 저장 전 미리보기
+function raw(fn){RAWN++;try{return fn();}finally{RAWN--;}}
+function setDraft(t,en,rs){DRAFT=rs?{k:editKey(t,en),rs:rs}:null;}
 window.HHCMsg={
   BASE:BASE,SIG:SIG,ITEM_EN:ITEM_EN,
   toEn:toEn,trItemsEn:trItemsEn,sEnIt:sEnIt,rqIcon:rqIcon,rqItemLines2:rqItemLines2,
   bkcWhen:bkcWhen,sHi:sHi,wpLink:wpLink,myLink:myLink,
   noBold:noBold,whenOf:whenOf,lk:lk,
   rq:rq,rqKk:rqKk,bkqKk:bkqKk,bkc:bkc,bkcKk:bkcKk,itm:itm,itmKk:itmKk,
-  vDT:vDT,visitMsg:visitMsg,visitTail:visitTail,visitGoUrl:visitGoUrl,visitKk:visitKk,VISIT_VI:VISIT_VI
+  vDT:vDT,visitMsg:visitMsg,visitMsg0:visitMsg0,
+  applyEdits:applyEdits,setEdits:setEdits,getEdits:getEdits,editKey:editKey,nameTok:nameTok,raw:raw,setDraft:setDraft,visitTail:visitTail,visitGoUrl:visitGoUrl,visitKk:visitKk,VISIT_VI:VISIT_VI
 };
 })();
