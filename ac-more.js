@@ -21,7 +21,7 @@
   if(cur==='insp'&&S.length<2)return;   // 출장비 화면은 여러 안내를 함께 받았을 때만
   var css='.acm{margin:18px 14px 8px;padding:15px 12px 12px;border-radius:20px;background:linear-gradient(165deg,#16346E,#071633);color:#fff;box-shadow:0 2px 6px rgba(7,22,51,.18),0 18px 36px -18px rgba(7,22,51,.6);font-family:inherit}'+
     '.acm-h{margin:0 3px 10px}.acm-h b{display:block;font-size:15px;font-weight:900;letter-spacing:-.02em;line-height:1.3}.acm-h b em{font-style:normal;color:#ECD89D}'+
-    '.acm-h small{display:block;margin-top:3px;font-size:11.5px;font-weight:700;color:#9fb0c8}'+
+    '.acm-h small{display:block;margin-top:3px;font-size:12px;font-weight:700;color:#c3cfe0}'+
     '.acm-l{display:flex;gap:9px;overflow-x:auto;padding-bottom:4px;scroll-snap-type:x mandatory;-webkit-overflow-scrolling:touch;scrollbar-width:none}.acm-l::-webkit-scrollbar{display:none}'+
     '.acm-c{flex:none;width:140px;scroll-snap-align:start;border-radius:14px;overflow:hidden;background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.14);color:#fff;text-decoration:none;transition:transform .14s}'+
     '.acm-c:active{transform:scale(.97)}.acm-c.snt{border-color:rgba(236,216,157,.6);background:rgba(236,216,157,.12)}'+
@@ -41,11 +41,13 @@
     var q=function(){var a=[];if(S.length)a.push('s='+S.join(','));if(E)a.push('lang=en');if(!S.length)a.push('from=ac');return a.length?'?'+a.join('&'):''};
     var ord=S.concat(K.filter(function(k){return S.indexOf(k)<0})).filter(function(k){return k!==cur});
     box.innerHTML='<div class="acm-h"><b>'+(E?'Air-con: <em>good to know</em>':'에어컨, <em>알고 쓰면 다릅니다</em>')+'</b><small>'+
-      (many?(E?'Guides we sent you come first · swipe →':'보내드린 안내가 먼저 나와요 · 옆으로 넘기기 →'):(E?'Other guides · swipe →':'다른 안내도 보기 · 옆으로 넘기기 →'))+'</small></div>'+
+      (many?(E?'Guides we sent you come first · '+ord.length+' in all':'보내드린 안내가 먼저 나와요 · 모두 '+ord.length+'개'):(E?ord.length+' more guides · swipe to see':'다른 안내 '+ord.length+'개 더 있어요 · 옆으로 넘겨 보세요'))+'</small></div>'+
       '<div class="acm-l">'+ord.map(function(k){var d=D[k],s=many&&S.indexOf(k)>=0;
         return '<a class="acm-c'+(s?' snt':'')+'" href="'+d.u+q()+'"><span class="im"><img src="/'+d.th+'" alt="" loading="lazy">'+(s?'<em>'+(E?'Sent ':'보내드린 안내 ')+(S.indexOf(k)+1)+'</em>':'')+'</span><span class="t">'+esc(d[L][0])+'<small>'+esc(d[L][1])+'</small></span></a>'}).join('')+'</div>'+
       '<a class="acm-a" href="/ac-guides'+(E?'?lang=en':'')+'">'+(E?'See all guides ›':'안내장 전체 보기 ›')+'</a>';
   }
-  render();
-  try{new MutationObserver(render).observe(document.documentElement,{attributes:true,attributeFilter:['lang']})}catch(e){}
+  function sw(){if(window.HHCSwipe)return HHCSwipe(box,'acm');(window.__hhcSw=window.__hhcSw||[]).push([box,'acm']);
+    if(!document.getElementById('hhc-sw-js')){var j=document.createElement('script');j.id='hhc-sw-js';j.src='/more-swipe.js';document.head.appendChild(j)}}
+  render();sw();
+  try{new MutationObserver(function(){render();sw()}).observe(document.documentElement,{attributes:true,attributeFilter:['lang']})}catch(e){}
 })();
