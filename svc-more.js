@@ -50,7 +50,7 @@
       '<a class="svm-a" href="/prices'+(E?'?lang=en':'')+'">'+(E?'All services & prices ›':'서비스 · 가격 전체 보기 ›')+'</a>';
   }
   function sw(){if(window.HHCSwipe)return HHCSwipe(box,'svm');(window.__hhcSw=window.__hhcSw||[]).push([box,'svm']);
-    if(!document.getElementById('hhc-sw-js')){var j=document.createElement('script');j.id='hhc-sw-js';j.src='/more-swipe.js';document.head.appendChild(j)}}
+    if(!document.getElementById('hhc-sw-js')){var j=document.createElement('script');j.id='hhc-sw-js';j.src='/more-swipe.js?v=20261206';document.head.appendChild(j)}}
   render();sw();
   try{new MutationObserver(function(){render();sw()}).observe(document.documentElement,{attributes:true,attributeFilter:['lang']})}catch(e){}
 })();

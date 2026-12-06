@@ -54,7 +54,7 @@
         return '<a class="prm-c'+(s?' snt':'')+'" href="'+d.u+q()+'"><span class="im"><img src="/'+d.th+'" alt="" loading="lazy">'+(s?'<em>'+(E?'Sent ':'보내드린 안내 ')+(S.indexOf(k)+1)+'</em>':'')+'</span><span class="t">'+esc(d[L][0])+'<small>'+esc(d[L][1])+'</small></span></a>'}).join('')+'</div>';
   }
   function sw(){if(window.HHCSwipe)return HHCSwipe(box,'prm');(window.__hhcSw=window.__hhcSw||[]).push([box,'prm']);
-    if(!document.getElementById('hhc-sw-js')){var j=document.createElement('script');j.id='hhc-sw-js';j.src='/more-swipe.js';document.head.appendChild(j)}}
+    if(!document.getElementById('hhc-sw-js')){var j=document.createElement('script');j.id='hhc-sw-js';j.src='/more-swipe.js?v=20261206';document.head.appendChild(j)}}
   render();sw();
   var tries=0;(function go(){if(!place()&&tries++<60)setTimeout(go,250)})();
   try{new MutationObserver(function(){if(!box.isConnected||(cur==='prc'&&!box.closest('.pt-mbody')))place()}).observe(document.body,{childList:true,subtree:true})}catch(e){}
