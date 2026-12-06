@@ -10,13 +10,13 @@
     '.hsw-w.l>[data-hsw]{-webkit-mask-image:linear-gradient(90deg,transparent,#000 34px);mask-image:linear-gradient(90deg,transparent,#000 34px)}'+
     '.hsw-w.l.r>[data-hsw]{-webkit-mask-image:linear-gradient(90deg,transparent,#000 34px,#000 calc(100% - 34px),transparent);mask-image:linear-gradient(90deg,transparent,#000 34px,#000 calc(100% - 34px),transparent)}'+
     '.hsw-b{position:absolute;z-index:2;width:36px;height:36px;margin-top:-18px;border:0;border-radius:999px;padding:0;display:flex;align-items:center;justify-content:center;cursor:pointer;'+
-      'background:rgba(255,255,255,.95);color:#0E2350;box-shadow:0 1px 2px rgba(4,12,26,.3),0 8px 18px -6px rgba(4,12,26,.7);transition:opacity .18s,transform .14s;-webkit-tap-highlight-color:transparent}'+
+      'background:#0E2350;color:#fff;box-shadow:0 1px 2px rgba(14,35,80,.25),0 8px 18px -6px rgba(14,35,80,.55);transition:opacity .18s,transform .14s;-webkit-tap-highlight-color:transparent}'+
     '.hsw-b svg{width:16px;height:16px}.hsw-b:active{transform:scale(.92)}'+
     '.hsw-b.p{left:-4px}.hsw-b.n{right:-4px}.hsw-b[hidden]{display:flex;opacity:0;pointer-events:none}'+
     '.hsw-f{display:flex;align-items:center;gap:10px;margin:10px 3px 0}'+
-    '.hsw-t{position:relative;flex:1;height:4px;border-radius:999px;background:rgba(255,255,255,.16);overflow:hidden}'+
-    '.hsw-t i{position:absolute;top:0;bottom:0;left:0;border-radius:999px;background:#ECD89D}'+
-    '.hsw-c{flex:none;font-size:11.5px;font-weight:800;color:#ECD89D;font-variant-numeric:tabular-nums;letter-spacing:-.01em}'+
+    '.hsw-t{position:relative;flex:1;height:4px;border-radius:999px;background:rgba(143,111,40,.18);overflow:hidden}'+
+    '.hsw-t i{position:absolute;top:0;bottom:0;left:0;border-radius:999px;background:#b08d3a}'+
+    '.hsw-c{flex:none;font-size:11.5px;font-weight:800;color:#8f6f28;font-variant-numeric:tabular-nums;letter-spacing:-.01em}'+
     '@media (prefers-reduced-motion:reduce){.hsw-b{transition:none}}';
   var st=document.createElement('style');st.textContent=css;document.head.appendChild(st);
   var RM=window.matchMedia&&matchMedia('(prefers-reduced-motion:reduce)').matches;
