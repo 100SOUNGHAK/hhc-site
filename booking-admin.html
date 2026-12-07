@@ -807,6 +807,7 @@ html.sa body:has(.app-body.active){padding-left:200px}
 .nx-tag.new{background:#EAF1FE;color:#2563EB}
 .nx-tag.wt{background:var(--amber-bg);color:var(--amber)}
 .nx-cand{display:flex;flex-wrap:wrap;gap:5px;margin-top:8px}
+.nx-bq{margin-top:6px;font-size:11.5px;font-weight:700;color:var(--text3);line-height:1.5}.nx-bq b{color:#B45309;font-weight:800}
 .nx-cand span{font-size:12px;font-weight:700;padding:3px 8px;border-radius:7px;background:#EAF1FE;color:#2563EB;font-variant-numeric:tabular-nums}
 .nx-cand span.pick{background:#2563EB;color:#fff}
 .nx-flash{animation:nxFlash 1.6s ease}
@@ -3314,6 +3315,7 @@ document.getElementById('btn-wa-link').addEventListener('click',async()=>{
   url=await hhcShortUrl(url);   // 🔗 예약 링크도 짧은 주소로
   const msg=getMsg(name,phone,url,selectedDates,scheduleMap,lang);
   window.open(`https://api.whatsapp.com/send?text=${encodeURIComponent(msg)}`,'_blank');
+  if(currentBookingId)bkqMark(currentBookingId,false);
 });
 
 document.getElementById('btn-kakao-link').addEventListener('click',async()=>{
@@ -3326,6 +3328,7 @@ document.getElementById('btn-kakao-link').addEventListener('click',async()=>{
   // 💛 카카오톡 그림 카드(예약서 그림 + 「날짜 고르기」) — 전체 문구도 함께 복사됩니다 (2026-11-20)
   const msg=getMsg(name,phone,url,selectedDates,scheduleMap,lang);
   // 📅 카톡 카드 본문만 「아래 링크 클릭 후 일정 확정 부탁드립니다.」 (품목 목록 대신 · 2026-11-23)
+  if(currentBookingId)bkqMark(currentBookingId,false);
   await hhcKkCard({msg,url,desc:HHCMsg.bkqKk?HHCMsg.bkqKk(lang==='en'):undefined,img:bkDateImg('db',bkFirstCand(selectedDates),lang==='en'),btn:lang==='en'?'Pick a date':'날짜 고르기',en:lang==='en'});
   const ok=document.getElementById('kakao-ok');ok.style.display='block';setTimeout(()=>ok.style.display='none',3000);
 });
@@ -3414,6 +3417,7 @@ function renderList(){
         ${b.status==='confirmed'&&!isDoneBooking(b)?`<button onclick="reschedBooking('${b.__id}')"><i>🔁</i>일정 취소 · 새 일정 안내</button>`:''}
         <button onclick="bkChgOpen('${b.__id}')"><i>📨</i>변경 · 취소 안내장</button>
         <button onclick="bkItmSend('${b.__id}')"><i>🧾</i>품목 · 수량 변경 안내</button>
+        ${b.status==='waiting'||!b.status?`<button onclick="bkrOpen('${b.__id}')"><i>🔔</i>날짜 선택 다시 안내</button>`:''}
         ${b.status!=='waiting'?`<button onclick="toWaitingBooking('${b.__id}')"><i>⏳</i>대기중으로 변경</button><div class="sep"></div>`:''}
         <button class="dgr" onclick="deleteBooking('${b.__id}')"><i>🗑</i>예약 삭제</button>
       </div>
@@ -3557,8 +3561,9 @@ function renderList(){
       <div class="nx-bd">
         ${nameLine(b,`<span class="nx-mt">${dates.length?'후보 '+dates.length+'일':'후보일 없음'}</span>`)}
         <div class="nx-l2">${cand?`<span class="nx-cand">${cand}</span>`:`<span class="nx-sm"><span class="rmk">${escHtml(b.customer_memo||'고객 응답 대기')}</span></span>`}<button class="nx-qa sub" onclick="sendWA('${b.__id}')">🔁 링크</button></div>
+        ${bkqLine(b)}
         <div class="nx-ex">${dl(b)}
-          <div class="nx-ab"><button class="nx-b sub" onclick="sendWA('${b.__id}')">🔁 링크 다시 보내기</button><button class="nx-b ok" onclick="confirmBookingManual('${b.__id}')">✓ 수기 확정</button></div>
+          <div class="nx-ab"><button class="nx-b sub" onclick="sendWA('${b.__id}')">🔁 링크 다시 보내기</button><button class="nx-b pri" onclick="bkrOpen('${b.__id}')">🔔 날짜 선택 다시 안내</button><button class="nx-b ok" onclick="confirmBookingManual('${b.__id}')">✓ 수기 확정</button></div>
           ${tools(b,'',`<button class="nx-b sub" onclick="sendKakao('${b.__id}')">📋 카톡 복사</button>`)}
         </div>
       </div>
@@ -5059,12 +5064,62 @@ function clsPush(getCid,name,tpl){
       return fetch('/api/cpush',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({op:'send',id:ref.id})}).then(x=>x.json());}
   };
 }
+// 📨 날짜 고르기 안내 보낸 날 기록 (2026-12-07) — bkq_first_at(처음) · bkq_sent_at(마지막) · 다시 안내 bkq_remind_at · bkq_remind_n
+function bkqMark(id,remind){
+  const b=allBookings.find(x=>x.__id===id);if(!id||!db)return;
+  const now=new Date().toISOString(),u={bkq_sent_at:now};
+  if(!(b&&b.bkq_first_at))u.bkq_first_at=now;
+  if(remind){u.bkq_remind_at=now;u.bkq_remind_n=((b&&+b.bkq_remind_n)||0)+1;}
+  updateDoc(doc(db,'bookings',id),u).catch(e=>console.warn('bkqMark',e));
+}
+function bkqAgo(iso){const t=Date.parse(iso||'');if(isNaN(t))return '';return Math.floor((Date.now()-t)/864e5);}
+// 카드에 「📨 안내 12/01 · 6일째 응답 없음 · 🔔 다시 안내 12/05」
+function bkqLine(b){
+  if(!b.bkq_sent_at&&!b.bkq_first_at)return '';
+  const f=b.bkq_first_at||b.bkq_sent_at,md=v=>{const d=new Date(Date.parse(v)+8*3600e3);return (d.getUTCMonth()+1)+'/'+d.getUTCDate();};
+  const n=bkqAgo(b.bkq_sent_at||f);
+  return `<div class="nx-bq">📨 안내 ${md(f)}${b.bkq_remind_at?` · 🔔 다시 안내 ${md(b.bkq_remind_at)}${+b.bkq_remind_n>1?' ('+b.bkq_remind_n+'회)':''}`:''}${n>=1?` · <b>${n}일째 응답 없음</b>`:''}</div>`;
+}
+// 🔔 날짜 고르기 다시 안내 (2026-12-07) — 마이페이지 발송과 같은 방식 · 문구 원본 HHCMsg.bkr (메시지 관리실 'bkr')
+window.bkrOpen=function(id){
+  const b=allBookings.find(x=>x.__id===id);if(!b)return;
+  document.querySelectorAll('details.rmore[open]').forEach(d=>d.removeAttribute('open'));
+  const nm0=b.customer_name||'';
+  const ymd=v=>{if(!v)return '';const d=new Date(v);return isNaN(d.getTime())?'':new Date(d.getTime()+8*3600e3).toISOString().slice(0,10);};
+  const T0=ymd(new Date().toISOString()),addD=n=>{const x=new Date(T0+'T00:00:00Z');x.setUTCDate(x.getUTCDate()+n);return x.toISOString().slice(0,10);};
+  const S={dlOn:false,dl:addD(3)};
+  let ds=[];try{ds=JSON.parse(b.schedule_dates||'[]');}catch(e){}
+  const live=(Array.isArray(ds)?ds:[]).filter(d=>String(d)>=T0);
+  let cidP=null;
+  const getCid=()=>cidP||(cidP=(async()=>{try{const list=(typeof hccLoad==='function')?await hccLoad():[];const pn=hccPN(b.customer_phone),nn=hccNN(b.customer_name);let m=null;if(pn)m=list.find(c=>hccPN(c.phone)===pn)||null;if(!m&&nn)m=list.find(c=>hccNameHit(c,nn))||null;return m&&m._docId||'';}catch(e){return '';}})());
+  const sd=ymd(b.bkq_first_at||b.bkq_sent_at||'');
+  HHCMsg.sendSheet({
+    title:'🔔 날짜 고르기 다시 안내',curLb:'📅 날짜 고르기 다시 안내',en:(b.customer_lang||'ko')==='en',phone:b.customer_phone,
+    sub:[nm0,sd?'처음 안내 '+sd.slice(5).replace('-','/'):'',b.bkq_remind_n?'다시 안내 '+b.bkq_remind_n+'회 보냄':''].filter(Boolean).join(' · '),
+    extra:()=>`<div class="sec"><div class="sh"><i>2</i>마감일 함께 알리기 <span style="font-weight:700;color:#98A1B4">(선택)</span></div>
+      <label style="display:flex;align-items:center;gap:8px;font-size:13px;font-weight:700;color:#14192A;cursor:pointer"><input type="checkbox" id="bkr-dlon" ${S.dlOn?'checked':''} style="width:18px;height:18px">
+      「이 날까지 골라 주세요 · 이후 접수 정리」 줄 넣기</label>
+      ${S.dlOn?`<input type="date" id="bkr-dl" value="${S.dl}" min="${T0}" style="margin-top:8px;min-height:38px;padding:0 10px;border-radius:10px;border:1.5px solid #E4E9F2;font:inherit;font-size:14px">`:''}</div>`,
+    bind:(box,redraw)=>{const c=box.querySelector('#bkr-dlon');if(c)c.onchange=()=>{S.dlOn=c.checked;redraw();};const d=box.querySelector('#bkr-dl');if(d)d.onchange=()=>{if(d.value)S.dl=d.value;redraw();};},
+    hint:live.length?'':'⚠️ 후보 날짜가 모두 지났습니다. ✏️ 수정에서 새 후보 날짜를 먼저 저장한 뒤 보내 주세요.',
+    build:async en=>{
+      const cid=await getCid(),nm=nm0||(en?'Customer':'고객');
+      let long=bkGoUrl(b,cid).replace(/&lang=en/,'')+(en?'&lang=en':'');const _md=bkMD(bkCandOf(b));if(_md)long+='&vi=bq&vd='+_md;
+      let u=long;try{u=await hhcShortUrl(long);}catch(e){}
+      const items=String(bkItemLinesMsg(b.booking_items,en)||'').split('\n').filter(Boolean);
+      return {long,link:u,msg:HHCMsg.applyEdits('bkr',en,HHCMsg.bkr({name:nm,en,items,sd,dl:S.dlOn?S.dl:'',link:u}),nm)};
+    },
+    kk:en=>{const K=HHCMsg.bkrKk(en);return {title:K.t,desc:K.d,img:bkDateImg('db',bkCandOf(b),en),btn:en?'Pick a date':'날짜 고르기'};},
+    push:clsPush(getCid,nm0,'bkr'),
+    onSent:()=>{bkqMark(b.__id,true);},toast:showToast
+  });
+};
 // 🗂 접수 정리 안내 (2026-12-07) — 날짜 고르기 안내를 보냈는데 고객이 고르지 않아 예약을 지울 때 고객에게 /closed 안내장
 //    문구 · 창은 /hhc-sendmsg.js (HHCMsg.cls · clsSheet) · 메시지 관리실에서 고친 줄('cls') 반영
 function bkClsOpen(b){
   const nm0=b.customer_name||'';
   const ymd=v=>{if(!v)return '';const d=new Date(v);return isNaN(d.getTime())?'':new Date(d.getTime()+8*3600e3).toISOString().slice(0,10);};
-  const rd=ymd(b.created_at),sd='';   // 날짜 고르기 안내 보낸 날은 기록이 없어 비워 둡니다 (안내장에 「✓」로 표시)
+  const rd=ymd(b.created_at),sd=ymd(b.bkq_first_at||b.bkq_sent_at||'');   // 날짜 고르기 안내 처음 보낸 날 (2026-12-07부터 기록 · 없으면 안내장에 「✓」)
   const ko=String(b.booking_items||'').split(/\n|,\s*/).map(x=>x.trim()).filter(Boolean);
   const enL=ko.map(HHCMsg.sEnIt);
   let cidP=null;
@@ -5235,6 +5290,7 @@ window.sendWA=async function(id){
   }
   // 예약 신청서 다시 보내기 — 주소를 찾는 동안 창이 막히지 않게 먼저 열어 두고 채웁니다
   const w=window.open('about:blank','_blank');
+  bkqMark(id,false);   // 📨 날짜 고르기 안내 보낸 날 기록 (2026-12-07)
   const msg=await bkResendMsg(b);
   const u=`https://api.whatsapp.com/send?text=${encodeURIComponent(msg)}`;
   if(w&&!w.closed){try{w.location.href=u;}catch(e){window.open(u,'_blank');}}else window.open(u,'_blank');
@@ -5250,6 +5306,7 @@ window.sendKakao=async function(id){
   // 💛 카카오톡 그림 카드 — 확정이면 예약 확정 그림, 아니면 예약서 그림 (2026-11-20)
   const en=lang==='en',cf=b.status==='confirmed';
   const _k=(cf&&HHCMsg.bkcKk)?HHCMsg.bkcKk(b,en):null;   // 확정은 카톡 카드만 「날짜·시간 + 작업방문등록 필수 요망.」 (2026-11-23)
+  if(!cf)bkqMark(id,false);   // 📨 날짜 고르기 안내 보낸 날 기록 (2026-12-07)
   await hhcKkCard({msg,title:_k?_k.t:undefined,desc:_k?_k.d:((!cf&&HHCMsg.bkqKk)?HHCMsg.bkqKk(en):undefined),img:cf?bkDateImg('dc',b.booking_date,en):bkDateImg('db',bkCandOf(b),en),btn:cf?(en?'View booking':'예약 보기'):(en?'Pick a date':'날짜 고르기'),en});
   showToast('✓ 메시지도 복사됨 · 필요하면 붙여넣기 하세요');
 };

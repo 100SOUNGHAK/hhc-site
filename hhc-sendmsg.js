@@ -408,14 +408,16 @@ function clsUrl(o){
   if(o.en)q+='&lang=en';
   return BASE+'/closed?'+q;
 }
-// 🗑 삭제 창 — 총괄 고객관리 「📤 마이페이지 발송」과 같은 방식으로 보내고 지우기 (2026-12-07)
+// 📤 발송 창 (공통) — 총괄 고객관리 「📤 마이페이지 발송」과 같은 방식 (2026-12-07)
+//   💬 WhatsApp = 고객 번호 대화창 바로 연결 · 💛 카카오톡 = 문구 복사(+그림 카드) · 🔔 앱 알림 · 📋 복사 · 👁 고객화면 · 🔗 주소 복사
+//   o.curLb(보낼 안내 이름) · o.kk(en) → {title,desc,img,btn} · o.hint(html) · o.extra(en) → html · o.bind(box,redraw)
+//   o.del 이 있으면 「삭제 안 함 · 안내 없이 삭제만」, 없으면 「닫기」 · o.onSent(via) → 보낸 뒤 할 일 (기록 · 삭제)
 //   o.title · o.sub · o.noun('의뢰'|'예약') · o.en(고객 언어) · o.phone(고객 전화 — 왓츠앱은 이 번호 대화창으로)
 //   o.build(en) → Promise<{msg, link(짧은 주소), long(긴 주소)}> · o.del() → Promise · o.toast(문구)
 //   o.push : {count:()=>Promise<기기 수>, send:(title,body,url)=>Promise<{ok,sent}>} — 앱 알림 (없으면 버튼 흐림)
-//   보내기(💬 WhatsApp · 💛 카카오톡 · 🔔 앱 알림 · 📋 복사) 하나를 누르면 그 건이 자동 삭제됩니다.
 //   WhatsApp · 카카오톡을 누르면 앱 알림을 켠 고객에게는 같은 안내가 알림으로도 함께 나갑니다 (마이페이지 발송과 같음)
 function clsWaNum(raw){var s=String(raw==null?'':raw).trim(),d=s.replace(/[^0-9]/g,'');if(!d)return '';if(/^\+/.test(s))return d.length>=8?d:'';if(/^00/.test(d)){d=d.replace(/^00/,'');return d.length>=8?d:'';}if(/^010\d{8}$/.test(d))return '82'+d.slice(1);if(/^8210\d{8}$/.test(d))return d;if(d.indexOf('60')===0)return d.length>=8?d:'';d=d.replace(/^0+/,'');return d.length>=6?'60'+d:'';}
-function clsSheet(o){
+function sendSheet(o){
   var old=document.getElementById('cls-ov');if(old)old.remove();
   var en=!!o.en,ov=document.createElement('div');ov.id='cls-ov';
   ov.innerHTML='<style>#cls-ov{position:fixed;inset:0;z-index:9000;background:rgba(11,22,51,.5);display:flex;align-items:flex-end;justify-content:center;font-family:inherit;-webkit-backdrop-filter:blur(3px);backdrop-filter:blur(3px)}'+
@@ -465,41 +467,43 @@ function clsSheet(o){
       else{pnDone=false;if(!auto)toast('⚠️ 앱 알림을 보내지 못했습니다');}
       return r;}).catch(function(){pnDone=false;if(!auto)toast('⚠️ 앱 알림을 보내지 못했습니다');});
   }
-  function after(){busy=true;close();return Promise.resolve(o.del());}
+  function after(via){busy=true;close();return Promise.resolve(o.onSent?o.onSent(via):null);}
   function draw(){
     box.innerHTML='<div class="cb"><h3>'+esc(o.title)+'</h3><p class="cs">'+esc(o.sub||'')+'</p>'+
       '<div class="sec"><div class="sh"><i>1</i>이대로 발송됩니다</div><div class="bub"><div id="cls-pv">메시지 만드는 중…</div></div>'+
         '<div class="lkr"><span class="lk" id="cls-lk"></span><button type="button" class="mini" id="cls-cl">🔗 주소 복사</button></div></div>'+
-      '<div class="ht">🗑 아래에서 보내기(WhatsApp · 카카오톡 · 앱 알림 · 복사)를 누르면 정리 안내가 나가고 <b>이 '+esc(o.noun)+(o.noun==='의뢰'?'가':'이')+' 자동으로 삭제</b>됩니다. 삭제 후에도 고객 안내장은 열립니다.</div></div>'+
-      '<div class="bar"><div class="cur"><span class="k">보낼 안내</span><b>🗂 접수 정리 안내</b>'+
+      (o.extra?o.extra(en):'')+(o.hint?'<div class="ht">'+o.hint+'</div>':'')+'</div>'+
+      '<div class="bar"><div class="cur"><span class="k">보낼 안내</span><b>'+esc(o.curLb||'')+'</b>'+
         '<span class="lg"><span data-l="ko" class="'+(en?'':'on')+'">한국어</span><span data-l="en" class="'+(en?'on':'')+'">EN</span></span></div>'+
       '<div class="bt"><button type="button" class="wa" id="cls-wa" disabled>💬 WhatsApp</button><button type="button" class="kk" id="cls-kk" disabled>💛 카카오톡</button>'+
         '<button type="button" class="pn" id="cls-pn" disabled title="고객 휴대폰 앱 알림">🔔<span class="t">앱 알림</span></button>'+
         '<button type="button" id="cls-cp" disabled title="메시지 복사">📋<span class="t">복사</span></button>'+
         '<button type="button" class="pv" id="cls-sc" disabled title="고객화면 미리보기">👁<span class="t">고객화면</span></button></div>'+
-      '<div class="ex"><button type="button" class="x" id="cls-x">삭제 안 함</button><button type="button" class="nd" id="cls-nd">🗑 안내 없이 삭제만</button></div></div>';
+      (o.del?'<div class="ex"><button type="button" class="x" id="cls-x">삭제 안 함</button><button type="button" class="nd" id="cls-nd">🗑 안내 없이 삭제만</button></div>'
+            :'<div class="ex" style="grid-template-columns:1fr"><button type="button" class="x" id="cls-x">닫기</button></div>')+'</div>';
     [].forEach.call(box.querySelectorAll('.lg span'),function(b){b.onclick=function(){if(busy)return;en=b.getAttribute('data-l')==='en';pnDone=false;draw();};});
     var $=function(id){return box.querySelector('#'+id);};
     $('cls-x').onclick=function(){if(!busy)close();};
-    $('cls-nd').onclick=function(){if(busy)return;if(!confirm('안내 없이 이 '+o.noun+'만 삭제할까요?'))return;after();};
+    if(o.del)$('cls-nd').onclick=function(){if(busy)return;if(!confirm('안내 없이 이 '+o.noun+'만 삭제할까요?'))return;busy=true;close();o.del();};
+    if(o.bind)o.bind(box,function(){pnDone=false;draw();});
     $('cls-cl').onclick=function(){if(!R)return;try{navigator.clipboard.writeText(R.link).then(function(){toast('🔗 주소 복사됨');});}catch(e){prompt('주소',R.link);}};
     $('cls-sc').onclick=function(){if(R)window.open(R.long,'_blank');};
     // 💬 WhatsApp — 고객 번호 대화창으로 바로 (번호가 없으면 받는 사람 고르기)
     $('cls-wa').onclick=function(){if(busy||!R)return;
       var u='https://api.whatsapp.com/send?'+(waN?'phone='+waN+'&':'')+'text='+encodeURIComponent(R.msg);
-      var w=window.open(u,'_blank');if(!w)location.href=u;pnSend(true);after();};
+      var w=window.open(u,'_blank');if(!w)location.href=u;pnSend(true);after('wa');};
     // 💛 카카오톡 — 「접수 정리」 그림 카드 (전체 문구도 복사됨) · 카카오 키가 없으면 문구만 복사
     $('cls-kk').onclick=function(){if(busy||!R)return;busy=true;
-      var K=clsKk(en),go=function(ok){toast(ok?'✓ 카카오톡 카드 · 메시지도 복사됨':'✓ 메시지 복사됨 · 카카오톡에 붙여넣기 하세요');pnSend(true);after();};
+      var K=o.kk?o.kk(en):{},go=function(ok){toast(ok?'✓ 카카오톡 카드 · 메시지도 복사됨':'✓ 메시지 복사됨 · 카카오톡에 붙여넣기 하세요');pnSend(true);after('kk');};
       if(typeof window.hhcKkCard==='function'){
-        Promise.resolve(window.hhcKkCard({msg:R.msg,url:R.link,title:K.t,desc:K.d,img:'og-closed'+(en?'-en':'')+'.jpg',btn:en?'View notice':'안내 보기',btn2:false,en:en})).then(go,function(){go(false);});
+        Promise.resolve(window.hhcKkCard({msg:R.msg,url:R.link,title:K.title,desc:K.desc,img:K.img,btn:K.btn,btn2:false,en:en})).then(go,function(){go(false);});
       }else{try{navigator.clipboard.writeText(noBold(R.msg)).then(function(){go(false);},function(){busy=false;prompt('아래 문구를 복사해 주세요',noBold(R.msg));});}catch(e){busy=false;prompt('아래 문구를 복사해 주세요',noBold(R.msg));}}
     };
     $('cls-pn').onclick=function(){if(busy||!R||!pnN)return;
       if(!confirm('🔔 앱 알림으로 보낼까요? (휴대폰 '+pnN+'대)\n\n'+(en?'Happy Home Care':'해피홈케어')+'\n'+pnBody()))return;
-      busy=true;pnSend(false).then(function(r){if(r&&r.ok&&r.sent)after();else busy=false;});};
+      busy=true;pnSend(false).then(function(r){if(r&&r.ok&&r.sent)after('pn');else busy=false;});};
     $('cls-cp').onclick=function(){if(busy||!R)return;busy=true;
-      try{navigator.clipboard.writeText(R.msg).then(function(){toast('✓ 정리 안내 복사됨 · 붙여넣기 하세요');after();},function(){busy=false;prompt('복사가 안 됩니다. 아래 문구를 직접 복사해 주세요.',R.msg);});}
+      try{navigator.clipboard.writeText(R.msg).then(function(){toast('✓ 메시지 복사됨 · 붙여넣기 하세요');after('cp');},function(){busy=false;prompt('복사가 안 됩니다. 아래 문구를 직접 복사해 주세요.',R.msg);});}
       catch(e){busy=false;prompt('복사가 안 됩니다. 아래 문구를 직접 복사해 주세요.',R.msg);}};
     var my=++seq;R=null;
     Promise.resolve(o.build(en)).then(function(r){if(my!==seq||!r||!r.msg)return;R=r;
@@ -512,6 +516,32 @@ function clsSheet(o){
   draw();
   if(o.push&&o.push.count)Promise.resolve(o.push.count()).then(function(n){pnN=+n||0;var pb=document.getElementById('cls-pn');if(pb&&R){pb.disabled=!pnN;pb.title=pnN?'앱 알림 보내기 · 등록된 휴대폰 '+pnN+'대':'이 고객은 아직 마이페이지에서 앱 알림을 켜지 않았습니다';}}).catch(function(){});
 }
+// 🗑 접수 정리 안내 창 — 보내기(WhatsApp · 카카오톡 · 앱 알림 · 복사) 하나를 누르면 그 건이 자동 삭제됩니다.
+//   o.title · o.sub · o.noun('의뢰'|'예약') · o.en · o.phone · o.build(en) → {msg,link,long} · o.del() · o.push · o.toast
+function clsSheet(o){
+  var x={};for(var k in o)x[k]=o[k];
+  x.curLb='🗂 접수 정리 안내';
+  x.kk=function(en){var K=clsKk(en);return {title:K.t,desc:K.d,img:'og-closed'+(en?'-en':'')+'.jpg',btn:en?'View notice':'안내 보기'};};
+  x.hint='🗑 아래에서 보내기(WhatsApp · 카카오톡 · 앱 알림 · 복사)를 누르면 정리 안내가 나가고 <b>이 '+o.noun+(o.noun==='의뢰'?'가':'이')+' 자동으로 삭제</b>됩니다. 삭제 후에도 고객 안내장은 열립니다.';
+  x.onSent=function(){return o.del();};
+  return sendSheet(x);
+}
+// ══ 📅 날짜 고르기 다시 안내 (2026-12-07) — 날짜 고르기 안내를 보냈는데 고르지 않은 고객에게 한 번 더 ══
+//   o.name · o.en · o.items(줄 배열) · o.sd(처음 보낸 날 YYYY-MM-DD, 없으면 날짜 없이) · o.dl(마감일, 없으면 줄 없음) · o.link
+function bkr(o){
+  var en=!!o.en,nm=o.name||'',sd=clsD(o.sd,en);
+  var il=(o.items||[]).filter(Boolean).join('\n');il=il?il+'\n':'';
+  var dl='';
+  if(o.dl){var m=/^(\d{4})-(\d{2})-(\d{2})/.exec(o.dl);if(m){var t=new Date(+m[1],+m[2]-1,+m[3]),w=CS_DOW[t.getDay()];
+    dl=en?'⏰ Please choose by '+w[1]+', '+(+m[3])+' '+CS_MN[+m[2]-1]+'. After that, your request may be closed.\n'
+          :'⏰ '+(+m[2])+'월 '+(+m[3])+'일('+w[0]+')까지 골라 주세요. 이후에는 접수가 정리될 수 있습니다.\n';}}
+  return en
+    ?(sHi(en,nm)+'\n\n📅 *A reminder to choose your visit date*\n'+(sd?'We are resending the date link we sent on '+sd+'.':'We are resending your date link.')+'\n'+il+
+      '\n👉 Tap a date & time at the link — it only takes a minute.\n      If none of the dates work, just reply and we will find another.\n'+dl+'\n'+lk('📅 Choose a date',o.link)+'\n'+SIG)
+    :(sHi(en,nm)+'\n\n📅 *방문 날짜를 아직 고르지 않으셨어요*\n'+(sd?sd+' 보내 드린 날짜 고르기 안내를 다시 보내 드립니다.':'날짜 고르기 안내를 다시 보내 드립니다.')+'\n'+il+
+      '\n👉 링크에서 편하신 날짜·시간을 누르면 예약 신청이 끝납니다. (1분이면 충분해요)\n      맞는 날짜가 없으면 편하게 답장 주세요. 다른 날짜를 찾아 드릴게요.\n'+dl+'\n'+lk('📅 날짜 고르기',o.link)+'\n'+SIG);
+}
+function bkrKk(en){return {t:en?'Please choose your visit date':'방문 날짜를 골라 주세요',d:en?'You have not chosen a date yet. Tap below to pick one that suits you.':'아직 날짜를 고르지 않으셨어요. 아래 링크에서 편하신 날짜를 골라 주세요.'};}
 var EDITS={},DRAFT=null,RAWN=0;
 try{EDITS=JSON.parse(localStorage.getItem('hhc_msg_edits')||'{}')||{};}catch(_){EDITS={};}
 function setEdits(d){EDITS=(d&&d.rules&&typeof d.rules==='object')?d.rules:{};try{localStorage.setItem('hhc_msg_edits',JSON.stringify(EDITS));}catch(_){}}
@@ -540,7 +570,7 @@ window.HHCMsg={
   toEn:toEn,trItemsEn:trItemsEn,sEnIt:sEnIt,rqIcon:rqIcon,rqItemLines2:rqItemLines2,
   bkcWhen:bkcWhen,sHi:sHi,wpLink:wpLink,myLink:myLink,
   noBold:noBold,whenOf:whenOf,lk:lk,
-  rq:rq,rqKk:rqKk,bkqKk:bkqKk,bkc:bkc,bkcKk:bkcKk,itm:itm,itmKk:itmKk,cls:cls,clsKk:clsKk,clsUrl:clsUrl,clsSheet:clsSheet,
+  rq:rq,rqKk:rqKk,bkqKk:bkqKk,bkc:bkc,bkcKk:bkcKk,itm:itm,itmKk:itmKk,cls:cls,clsKk:clsKk,clsUrl:clsUrl,clsSheet:clsSheet,sendSheet:sendSheet,bkr:bkr,bkrKk:bkrKk,
   vDT:vDT,visitMsg:visitMsg,visitMsg0:visitMsg0,
   applyEdits:applyEdits,setEdits:setEdits,getEdits:getEdits,editKey:editKey,nameTok:nameTok,raw:raw,setDraft:setDraft,visitTail:visitTail,visitGoUrl:visitGoUrl,visitKk:visitKk,VISIT_VI:VISIT_VI
 };
