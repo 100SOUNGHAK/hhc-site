@@ -390,11 +390,11 @@ function cls(o){
     ?(sHi(en,nm)+'\n\n🗂 *Request closed*\n'+
       (b?'We sent you a link to choose your booking date'+(d?' ('+d+' request)':'')+', but no date was chosen, so we have closed it.'
         :'We did not hear back about your request'+(d?' from '+d:'')+', so we have closed it.')+'\n'+il+
-      '\n👉 Whenever you need us again, just send a new request.\n      (No need to reply)\n\n'+lk('📄 View notice',o.link)+'\n'+SIG)
+      '\n👉 Whenever you need us again, just send a new request.\n\n'+lk('📄 View notice',o.link)+'\n'+SIG)
     :(sHi(en,nm)+'\n\n🗂 *접수 정리 안내*\n'+
       (b?(d?d+' 신청하신 ':'')+'예약의 날짜 고르기 안내를 드렸으나 선택이 없어 예약 신청을 정리했습니다.'
         :(d?d+' 접수하신 ':'')+'의뢰에 답변이 없어 접수를 정리했습니다.')+'\n'+il+
-      '\n👉 다시 필요하시면 언제든 새로 신청해 주세요.\n      (따로 답하지 않으셔도 됩니다)\n\n'+lk('📄 안내 보기',o.link)+'\n'+SIG);
+      '\n👉 다시 필요하시면 언제든 새로 신청해 주세요.\n\n'+lk('📄 안내 보기',o.link)+'\n'+SIG);
 }
 function clsKk(en){return {t:en?'Request closed':'접수 정리 안내',d:en?'Whenever you need us again, just send a new request.':'다시 필요하시면 언제든 새로 신청해 주세요.'};}
 // 안내장 주소 — o.kind · o.rd · o.sd(안내 보낸 날) · o.items · o.itemsEn · o.cid · o.en
