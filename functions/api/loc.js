@@ -348,6 +348,18 @@ async function arrTap(request, env, q, wait){
   return json({ ok: true });
 }
 
+// ── ⑤ 직원 설정 페이지 연결 확인 (2026-12-07) — GET /api/loc?chk={기기 번호}
+//   loc-setup.html 이 10초마다 물음. 기기 번호를 아는 사람(그 직원)에게만 이름(앞 단어)·마지막 위치 시각·배터리만 알려 줌. 좌표는 안 줌.
+async function devCheck(env, dev){
+  dev = String(dev || '').trim().slice(0, 60);
+  ST_AT = 0;   // 방금 연결한 기기도 바로 찾도록
+  const s = dev ? staffList(await settings(env)).find(x => x.dev && x.dev === dev) : null;
+  if (!s) return json({ ok: false, error: 'unknown' });
+  const p = await getDoc(env, 'work_pos', s.id).catch(() => null);
+  const t = p && p.dev === dev ? (+p.t || 0) : 0;
+  return json({ ok: true, name: String(s.name || '').split(/[\s(]/)[0].slice(0, 20), t, batt: t && p.batt !== undefined ? p.batt : null, now: Date.now() });
+}
+
 // ── ④ 관리자 지도 ──
 async function adminPos(env, q){
   const who = await whoKey(env, q.get('k'));
@@ -372,6 +384,10 @@ export async function onRequest(context){
       return await tripView(env, q.get('trip'), wait);
     }
     if (q.get('pos')) return await adminPos(env, q);
+    if (q.get('chk')) {
+      if (rateLimited(request, 'loc-chk', 30)) return fail('too many requests', 429);
+      return await devCheck(env, q.get('chk'));
+    }
     if (q.get('dbg') === 'move') {   // 🔎 진단 기록 보기 (단계·결과만)
       const d = await getDoc(env, 'work_move', '_trace').catch(() => null);
       return json({ ok: true, ev: (d && d.ev) || [] });
