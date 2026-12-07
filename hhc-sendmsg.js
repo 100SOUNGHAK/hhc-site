@@ -412,6 +412,7 @@ function clsUrl(o){
 //   💬 WhatsApp = 고객 번호 대화창 바로 연결 · 💛 카카오톡 = 문구 복사(+그림 카드) · 🔔 앱 알림 · 📋 복사 · 👁 고객화면 · 🔗 주소 복사
 //   o.curLb(보낼 안내 이름) · o.kk(en) → {title,desc,img,btn} · o.hint(html) · o.extra(en) → html · o.bind(box,redraw)
 //   o.ch : {get:()=>Promise<{ok,v}>, set:(v)=>Promise} — 제목 옆 연락 경로 표시(W·K·O), 눌러서 바꾸면 고객관리 customers.ca_ch 저장
+//   o.closeLb · o.closeNote : 닫기 단추 글 · 그 아래 작은 안내 (o.del 없을 때)
 //   o.del 이 있으면 「삭제 안 함 · 안내 없이 삭제만」, 없으면 「닫기」 · o.onSent(via) → 보낸 뒤 할 일 (기록 · 삭제)
 //   o.title · o.sub · o.noun('의뢰'|'예약') · o.en(고객 언어) · o.phone(고객 전화 — 왓츠앱은 이 번호 대화창으로)
 //   o.build(en) → Promise<{msg, link(짧은 주소), long(긴 주소)}> · o.del() → Promise · o.toast(문구)
@@ -452,7 +453,8 @@ function sendSheet(o){
   document.body.appendChild(ov);
   var box=ov.querySelector('.ci'),R=null,seq=0,busy=false,pnN=0,pnDone=false;
   var CH=null,chOk=false,chMenu=false,CHL={W:'💬 WhatsApp',K:'💛 카카오톡',O:'🌐 기타'};   // 📞 연락 경로 표시(W·K·O) — 총괄 고객관리 customers.ca_ch 와 같은 값
-  function close(){ov.remove();}
+  var closed=false;
+  function close(){if(closed)return;closed=true;ov.remove();if(o.onClose)try{o.onClose();}catch(_){}}   // o.onClose : 창이 닫힐 때(보낸 뒤 포함) 할 일
   ov.addEventListener('click',function(e){if(e.target===ov&&!busy)close();});
   function esc(t){return String(t==null?'':t).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');}
   function toast(t){if(o.toast)o.toast(t);}
@@ -485,7 +487,7 @@ function sendSheet(o){
         '<button type="button" id="cls-cp" disabled title="메시지 복사">📋<span class="t">복사</span></button>'+
         '<button type="button" class="pv" id="cls-sc" disabled title="고객화면 미리보기">👁<span class="t">고객화면</span></button></div>'+
       (o.del?'<div class="ex"><button type="button" class="x" id="cls-x">삭제 안 함</button><button type="button" class="nd" id="cls-nd">🗑 안내 없이 삭제만</button></div>'
-            :'<div class="ex" style="grid-template-columns:1fr"><button type="button" class="x" id="cls-x">닫기</button></div>')+'</div>';
+            :'<div class="ex" style="grid-template-columns:1fr"><button type="button" class="x" id="cls-x">'+esc(o.closeLb||'닫기')+'</button></div>'+(o.closeNote?'<div style="font-size:11px;color:#98A1B4;text-align:center;margin-top:7px;line-height:1.5">'+esc(o.closeNote)+'</div>':''))+'</div>';
     [].forEach.call(box.querySelectorAll('.lg span'),function(b){b.onclick=function(){if(busy)return;en=b.getAttribute('data-l')==='en';pnDone=false;draw();};});
     var $=function(id){return box.querySelector('#'+id);};
     $('cls-x').onclick=function(){if(!busy)close();};
