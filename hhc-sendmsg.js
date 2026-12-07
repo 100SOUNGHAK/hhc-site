@@ -318,8 +318,8 @@ function visitMsg0(k,name,lang,dateStr,timeS,x){
   // ⏳ 가드하우스 도착 · 대기 (2026-12-07) — 도착했는데 고객이 댁에 안 계실 때 「도착하시면 연락 주세요 · 바로 방문」
   //    머리 줄은 고객 위치보기(track.html) 도착 문구(대표님 결정)와 같은 「해피홈케어팀이 가드하우스에 도착했습니다」
   if(k==='wait'){
-    if(en)return 'Hello, '+name+' 😊\n\n🏢 *The Happy Home Care team has arrived at the guardhouse*\n⏳ We\'re waiting here at the guardhouse.\n📞 Please give us a call or message once you\'re home,\n      and we\'ll come up right away.\n\n🙏 Thank you.';
-    return '안녕하세요, '+name+' 고객님 😊\n\n🏢 *해피홈케어팀이 가드하우스에 도착했습니다*\n⏳ 지금 가드하우스에서 대기하고 있습니다.\n📞 댁에 도착하시면 편하실 때 연락 주세요.\n      바로 방문드리겠습니다.\n\n🙏 감사합니다.';
+    if(en)return 'Hello, '+name+' 😊\n\n🏢 *The Happy Home Care team has arrived at the guardhouse*\n⏳ We\'re waiting here — please let us know when you arrive.\n👉 We\'ll come up right away.';   // 대표님 B안 (2026-12-07)
+    return '안녕하세요, '+name+' 고객님 😊\n\n🏢 *해피홈케어팀이 가드하우스에 도착했습니다*\n⏳ 대기 중이니 도착하시면 연락 주세요.\n👉 바로 방문드리겠습니다.';
   }
   // 날짜 안내 (pre · tomorrow · today)
   var tpl=k||'pre';
