@@ -244,7 +244,7 @@ function bkqKk(en){return en?'Please tap the link below to confirm your date.':'
 function rqKk(en){return en?'Our staff will check and get back to you.':'담당자가 확인 후 안내드리겠습니다.';}
 // ══ 🔔 방문 안내 8종 (2026-11-25) — 문구 원본은 여기 한 곳 ══════════════════════════
 //   날짜 안내 : pre(사전) · tomorrow(내일) · today(당일)   → visitMsg(k,name,lang,dateStr,timeS)
-//   현장 안내 : move(이동 중) · early(이른 방문) · arrive(가드하우스 도착) · delayT(지연·교통) · delayW(지연·작업)
+//   현장 안내 : move(이동 중) · early(이른 방문) · arrive(가드하우스 도착) · wait(가드하우스 대기) · delayT(지연·교통) · delayW(지연·작업)
 //               → visitMsg(k,name,lang,null,null,{area,mins})
 //   쓰는 곳 : schedule.html 방문 안내 창 · customer-admin.html 「🔔 방문 안내 보낼 고객」 · msg-center.html
 //   (예전 schedule.html getVisitReminderMsg · getMovingMsg · getEarlyMsg · getDelayMsg · getArrivedMsg 와 글자 하나까지 같음)
@@ -315,6 +315,12 @@ function visitMsg0(k,name,lang,dateStr,timeS,x){
     if(en)return 'Hello, '+name+' 😊\n\n🏢 *We\'ve arrived at the guardhouse*\n📝 We\'ll come up right after the entry check-in.\n\n🙏 Thank you for waiting a moment.';
     return '안녕하세요, '+name+' 고객님 😊\n\n🏢 *가드하우스에 도착했습니다*\n📝 출입 수속 후 곧 방문드리겠습니다.\n\n🙏 잠시만 기다려 주세요.';
   }
+  // ⏳ 가드하우스 도착 · 대기 (2026-12-07) — 도착했는데 고객이 댁에 안 계실 때 「도착하시면 연락 주세요 · 바로 방문」
+  //    머리 줄은 고객 위치보기(track.html) 도착 문구(대표님 결정)와 같은 「해피홈케어팀이 가드하우스에 도착했습니다」
+  if(k==='wait'){
+    if(en)return 'Hello, '+name+' 😊\n\n🏢 *The Happy Home Care team has arrived at the guardhouse*\n⏳ We\'re waiting here at the guardhouse.\n📞 Please give us a call or message once you\'re home,\n      and we\'ll come up right away.\n\n🙏 Thank you.';
+    return '안녕하세요, '+name+' 고객님 😊\n\n🏢 *해피홈케어팀이 가드하우스에 도착했습니다*\n⏳ 지금 가드하우스에서 대기하고 있습니다.\n📞 댁에 도착하시면 편하실 때 연락 주세요.\n      바로 방문드리겠습니다.\n\n🙏 감사합니다.';
+  }
   // 날짜 안내 (pre · tomorrow · today)
   var tpl=k||'pre';
   var D=vDT(dateStr,timeS);
@@ -338,8 +344,8 @@ function visitTail(url,en,lb){
   return '\n\n'+(lb||(en?'📍 Progress':'📍 진행 안내'))+' 👉 '+url+'\n'+SIG;
 }
 // 진행 안내장 주소 — 예약 ID 가 열쇠 · vi= 는 링크 미리보기 그림 (functions/api/_lib/vimg.js)
-//   k → vi : pre=pd(+vd) · tomorrow=tm · today=td · move/early=mv(+mn) · delayT=dt(+mn) · delayW=dw(+mn) · arrive=ar
-var VISIT_VI={pre:'pd',tomorrow:'tm',today:'td',move:'mv',early:'mv',earlyAt:'ea',delayT:'dt',delayW:'dw',arrive:'ar'};
+//   k → vi : pre=pd(+vd) · tomorrow=tm · today=td · move/early=mv(+mn) · delayT=dt(+mn) · delayW=dw(+mn) · arrive=ar · wait=aw
+var VISIT_VI={pre:'pd',tomorrow:'tm',today:'td',move:'mv',early:'mv',earlyAt:'ea',delayT:'dt',delayW:'dw',arrive:'ar',wait:'aw'};
 function visitGoUrl(bkId,cid,en,k,dateStr,mins){
   var vi=VISIT_VI[k]||'1',u=BASE+'/go?j=b:'+encodeURIComponent(bkId)+(cid?'&c='+encodeURIComponent(cid):'')+(en?'&lang=en':'')+'&vi='+vi;
   var md=(/^\d{4}-(\d{2})-(\d{2})/.exec(String(dateStr||''))||[]).slice(1).join('');

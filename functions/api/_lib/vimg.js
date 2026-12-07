@@ -80,7 +80,8 @@ export async function visitImg(env, t){
                  mv: ['onway', '방문하러 가는 중 · On the way', 'On the Way', '지금 방문하러 가는 중입니다 · 곧 도착합니다', 'We are on our way · arriving soon'],
                  dt: ['delay', '도착 지연 안내 · Delay', 'Running Late', '교통 체증으로 조금 늦어집니다 · 양해 부탁드립니다', 'Stuck in traffic — running a bit late'],
                  dw: ['delayw', '도착 지연 안내 · Delay', 'Running Late', '앞 작업이 길어져 조금 늦어집니다 · 양해 부탁드립니다', 'The previous job took longer — running a little late'],
-                 ar: ['arrive', '가드하우스 도착 · Arrived', 'Arrived', '가드하우스에 도착했습니다 · 출입수속 후 곧 방문드리겠습니다', 'We have arrived at the guardhouse · see you shortly'] };
+                 ar: ['arrive', '가드하우스 도착 · Arrived', 'Arrived', '가드하우스에 도착했습니다 · 출입수속 후 곧 방문드리겠습니다', 'We have arrived at the guardhouse · see you shortly'],
+                 aw: ['arrive', '가드하우스 도착 · 대기 중', 'Waiting at the Guardhouse', '가드하우스에서 대기하고 있습니다 · 도착하시면 연락 주세요', 'We are waiting at the guardhouse · please let us know when you are home'] };   // ⏳ 고객 부재 (2026-12-07)
     GV['1'] = GV.pd;
     if (GV[vi]){ const [img, tk, te, dk, de] = GV[vi];
       return { img, w: '1200', h: '630', tk: tk + ' | Happy Home Care', te: te + ' | Happy Home Care', dk, de }; }
