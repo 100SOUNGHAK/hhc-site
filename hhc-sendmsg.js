@@ -402,55 +402,110 @@ function clsUrl(o){
   if(o.en)q+='&lang=en';
   return BASE+'/closed?'+q;
 }
-// 🗑 삭제 창 — 안내를 보내고(WhatsApp · 복사) 지우기 / 안내 없이 지우기 / 삭제 안 함
-//   o.title · o.sub · o.noun('의뢰'|'예약') · o.en(고객 언어) · o.build(en) → Promise<문구> · o.del() → Promise · o.toast(문구)
+// 🗑 삭제 창 — 총괄 고객관리 「📤 마이페이지 발송」과 같은 방식으로 보내고 지우기 (2026-12-07)
+//   o.title · o.sub · o.noun('의뢰'|'예약') · o.en(고객 언어) · o.phone(고객 전화 — 왓츠앱은 이 번호 대화창으로)
+//   o.build(en) → Promise<{msg, link(짧은 주소), long(긴 주소)}> · o.del() → Promise · o.toast(문구)
+//   o.push : {count:()=>Promise<기기 수>, send:(title,body,url)=>Promise<{ok,sent}>} — 앱 알림 (없으면 버튼 흐림)
+//   보내기(💬 WhatsApp · 💛 카카오톡 · 🔔 앱 알림 · 📋 복사) 하나를 누르면 그 건이 자동 삭제됩니다.
+//   WhatsApp · 카카오톡을 누르면 앱 알림을 켠 고객에게는 같은 안내가 알림으로도 함께 나갑니다 (마이페이지 발송과 같음)
+function clsWaNum(raw){var s=String(raw==null?'':raw).trim(),d=s.replace(/[^0-9]/g,'');if(!d)return '';if(/^\+/.test(s))return d.length>=8?d:'';if(/^00/.test(d)){d=d.replace(/^00/,'');return d.length>=8?d:'';}if(/^010\d{8}$/.test(d))return '82'+d.slice(1);if(/^8210\d{8}$/.test(d))return d;if(d.indexOf('60')===0)return d.length>=8?d:'';d=d.replace(/^0+/,'');return d.length>=6?'60'+d:'';}
 function clsSheet(o){
   var old=document.getElementById('cls-ov');if(old)old.remove();
   var en=!!o.en,ov=document.createElement('div');ov.id='cls-ov';
-  ov.innerHTML='<style>#cls-ov{position:fixed;inset:0;z-index:9000;background:rgba(15,23,42,.5);display:flex;align-items:flex-end;justify-content:center;font-family:inherit}'+
-    '#cls-ov .ci{width:100%;max-width:520px;max-height:92vh;overflow:auto;background:#fff;border-radius:18px 18px 0 0;padding:18px 16px calc(16px + env(safe-area-inset-bottom));box-shadow:0 -10px 40px rgba(0,0,0,.25)}'+
+  ov.innerHTML='<style>#cls-ov{position:fixed;inset:0;z-index:9000;background:rgba(11,22,51,.5);display:flex;align-items:flex-end;justify-content:center;font-family:inherit;-webkit-backdrop-filter:blur(3px);backdrop-filter:blur(3px)}'+
+    '#cls-ov .ci{width:100%;max-width:520px;max-height:94vh;display:flex;flex-direction:column;background:#fff;border-radius:18px 18px 0 0;box-shadow:0 -10px 40px rgba(0,0,0,.25);overflow:hidden}'+
     '@media(min-width:700px){#cls-ov{align-items:center}#cls-ov .ci{border-radius:18px}}'+
-    '#cls-ov h3{font-size:17px;font-weight:800;margin:0 0 2px;color:#14192A}#cls-ov .cs{font-size:12.5px;color:#64748b;margin:0 0 4px}'+
-    '#cls-ov .cl{font-size:12.5px;font-weight:800;color:#475569;margin:12px 0 6px}'+
-    '#cls-ov .sg{display:flex;gap:6px}#cls-ov .sg button{min-height:40px;padding:0 14px;border-radius:10px;border:1.5px solid #e2e8f0;background:#fff;font:inherit;font-size:14px;font-weight:700;color:#334155;cursor:pointer}'+
-    '#cls-ov .sg button.on{background:#0f2540;border-color:#0f2540;color:#fff}'+
-    '#cls-ov .pv{padding:12px;border-radius:12px;background:#f8fafc;border:1px solid #eef2f7;font-size:13px;line-height:1.6;color:#334155;white-space:pre-line;overflow-wrap:anywhere;min-height:120px}'+
-    '#cls-ov .ht{margin-top:10px;font-size:12px;color:#92400e;background:#fffbeb;border-radius:10px;padding:9px 11px;line-height:1.5}'+
-    '#cls-ov .bf{display:grid;grid-template-columns:1.3fr 1fr 1fr;gap:8px;margin-top:14px}#cls-ov .bf button{min-height:46px;border-radius:12px;border:0;font:inherit;font-size:14px;font-weight:800;cursor:pointer}'+
-    '#cls-ov .wa{background:#16a34a;color:#fff}#cls-ov .cp{background:#fde68a;color:#422006}#cls-ov .x{background:#e2e8f0;color:#334155}'+
-    '#cls-ov .nd{margin-top:8px;width:100%;min-height:42px;border-radius:12px;border:1.5px solid #fecaca;background:#fff;color:#b91c1c;font:inherit;font-size:13.5px;font-weight:800;cursor:pointer}'+
-    '#cls-ov button:disabled{opacity:.55;cursor:default}</style><div class="ci"></div>';
+    '#cls-ov .cb{overflow:auto;padding:16px 16px 6px}'+
+    '#cls-ov h3{font-size:16px;font-weight:900;margin:0 0 2px;color:#14192A;letter-spacing:-.02em}#cls-ov .cs{font-size:12px;color:#64748b;margin:0 0 10px;font-weight:600}'+
+    '#cls-ov .sec{border:1px solid #E4E9F2;border-radius:13px;padding:11px 12px;margin-bottom:10px;background:#fff}'+
+    '#cls-ov .sh{font-size:11px;font-weight:900;color:#5A6478;margin-bottom:8px;display:flex;align-items:center;gap:6px}'+
+    '#cls-ov .sh i{font-style:normal;width:16px;height:16px;border-radius:50%;background:#0B1833;color:#fff;font-size:9.5px;font-weight:900;display:flex;align-items:center;justify-content:center}'+
+    '#cls-ov .bub{background:#E8F3EC;border:1px solid #cfe3d6;border-radius:14px;padding:8px}'+
+    '#cls-ov .bub>div{background:#fff;border-radius:12px;border-bottom-left-radius:4px;padding:12px 13px;font-size:13px;line-height:1.6;color:#14192A;white-space:pre-wrap;overflow-wrap:anywhere;max-height:300px;overflow:auto;min-height:110px}'+
+    '#cls-ov .bub a{color:#2563EB}'+
+    '#cls-ov .lkr{display:flex;align-items:center;gap:6px;margin-top:8px}#cls-ov .lk{flex:1;min-width:0;font-family:ui-monospace,monospace;font-size:10.5px;color:#5b6684;background:#F6F8FC;border-radius:8px;padding:7px 9px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}'+
+    '#cls-ov .mini{font:inherit;font-size:10.5px;font-weight:800;border:1px solid #E4E9F2;background:#fff;color:#5A6478;border-radius:8px;padding:7px 10px;cursor:pointer;white-space:nowrap}'+
+    '#cls-ov .ht{font-size:11.5px;color:#92400e;background:#fffbeb;border-radius:10px;padding:9px 11px;line-height:1.5;font-weight:600}'+
+    '#cls-ov .bar{border-top:1px solid #E4E9F2;padding:10px 14px calc(10px + env(safe-area-inset-bottom));background:rgba(255,255,255,.97)}'+
+    '#cls-ov .cur{display:flex;align-items:center;gap:8px;margin-bottom:9px;min-width:0}#cls-ov .cur .k{font-size:10.5px;font-weight:800;color:#98A1B4;flex:none}'+
+    '#cls-ov .cur b{font-size:13.5px;font-weight:900;color:#14192A;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}'+
+    '#cls-ov .lg{margin-left:auto;flex:none;display:flex;background:#F6F8FC;border-radius:9px;padding:2px;gap:2px}#cls-ov .lg span{cursor:pointer;font-size:11.5px;font-weight:800;border-radius:7px;padding:6px 11px;color:#98A1B4}'+
+    '#cls-ov .lg span.on{background:#0E2350;color:#fff}'+
+    '#cls-ov .bt{display:grid;grid-template-columns:1.3fr 1.3fr 1fr 1fr 1fr;gap:7px}'+
+    '#cls-ov .bt button{display:flex;align-items:center;justify-content:center;gap:5px;padding:12px 6px;font:inherit;font-size:12.5px;font-weight:900;border-radius:12px;white-space:nowrap;border:1px solid #E4E9F2;background:#fff;color:#14192A;cursor:pointer}'+
+    '#cls-ov .bt .wa{background:#22c55e;border-color:#22c55e;color:#fff}#cls-ov .bt .kk{background:#FEE500;border-color:#FEE500;color:#3C1E1E}#cls-ov .bt .pn{background:#0E2350;border-color:#0E2350;color:#fff}'+
+    '#cls-ov .bt .pv{background:#EEF3FF;border-color:#2563EB;color:#2563EB}'+
+    '#cls-ov .bt button:disabled{opacity:.45;cursor:default}'+
+    '#cls-ov .ex{display:grid;grid-template-columns:1fr 1fr;gap:7px;margin-top:7px}#cls-ov .ex button{min-height:40px;border-radius:11px;font:inherit;font-size:12.5px;font-weight:800;cursor:pointer}'+
+    '#cls-ov .ex .x{border:0;background:#EEF1F6;color:#5A6478}#cls-ov .ex .nd{border:1.5px solid #fecaca;background:#fff;color:#b91c1c}'+
+    '@media(max-width:520px){#cls-ov .bt{grid-template-columns:1fr 1fr 52px 52px 52px}#cls-ov .bt .t{display:none}#cls-ov .bt button{padding:13px 4px;font-size:13px}}'+
+    '</style><div class="ci"></div>';
   document.body.appendChild(ov);
-  var box=ov.querySelector('.ci'),msg='',seq=0,busy=false;
+  var box=ov.querySelector('.ci'),R=null,seq=0,busy=false,pnN=0,pnDone=false;
   function close(){ov.remove();}
   ov.addEventListener('click',function(e){if(e.target===ov&&!busy)close();});
-  function esc(t){return String(t==null?'':t).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');}
+  function esc(t){return String(t==null?'':t).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');}
+  function toast(t){if(o.toast)o.toast(t);}
+  var waN=clsWaNum(o.phone);
+  // 🔔 알림 내용 — 인사 · 주소 · 연락처 줄을 빼고 핵심 두 줄 (마이페이지 발송과 같은 규칙)
+  function pnBody(){var ls=String(R&&R.msg||'').split('\n').map(function(x){return x.trim();}).filter(Boolean).filter(function(x){return !/https?:\/\//.test(x)&&!/^(👉|📞|☎)/.test(x);});
+    if(ls.length>1)ls.shift();return Array.from(ls.slice(0,2).join(' ').replace(/\*/g,'')).slice(0,170).join('');}
+  function pnUrl(){var u=String(R&&R.long||'');var b=BASE;return u.indexOf(b)===0?u.slice(b.length):u;}
+  function pnSend(auto){
+    if(!o.push||!pnN||!R)return Promise.resolve(null);
+    if(auto&&pnDone)return Promise.resolve(null);pnDone=true;
+    return Promise.resolve(o.push.send(en?'Happy Home Care':'해피홈케어',pnBody(),pnUrl())).then(function(r){
+      if(r&&r.ok&&r.sent)setTimeout(function(){toast('🔔 앱 알림'+(auto?'도 함께':'을')+' 보냈습니다 ('+r.sent+'대)');},auto?1800:0);
+      else{pnDone=false;if(!auto)toast('⚠️ 앱 알림을 보내지 못했습니다');}
+      return r;}).catch(function(){pnDone=false;if(!auto)toast('⚠️ 앱 알림을 보내지 못했습니다');});
+  }
+  function after(){busy=true;close();return Promise.resolve(o.del());}
   function draw(){
-    box.innerHTML='<h3>'+esc(o.title)+'</h3><p class="cs">'+esc(o.sub||'')+'</p>'+
-      '<div class="cl">고객 언어</div><div class="sg"><button type="button" data-l="ko" class="'+(en?'':'on')+'">한국어</button><button type="button" data-l="en" class="'+(en?'on':'')+'">English</button></div>'+
-      '<div class="cl">고객에게 가는 메시지</div><div class="pv" id="cls-pv">메시지 만드는 중…</div>'+
-      '<div class="ht">🗑 WhatsApp 또는 복사를 누르면 정리 안내가 나가고 <b>이 '+esc(o.noun)+(o.noun==='의뢰'?'가':'이')+' 자동으로 삭제</b>됩니다. 삭제 후에도 고객 안내장은 열립니다.</div>'+
-      '<div class="bf"><button type="button" class="wa" id="cls-wa" disabled>💬 WhatsApp · 삭제</button><button type="button" class="cp" id="cls-cp" disabled>📋 복사 · 삭제</button><button type="button" class="x" id="cls-x">삭제 안 함</button></div>'+
-      '<button type="button" class="nd" id="cls-nd">🗑 안내 없이 삭제만</button>';
-    [].forEach.call(box.querySelectorAll('.sg button'),function(b){b.onclick=function(){if(busy)return;en=b.getAttribute('data-l')==='en';draw();};});
-    box.querySelector('#cls-x').onclick=function(){if(!busy)close();};
-    box.querySelector('#cls-nd').onclick=function(){if(busy)return;if(!confirm('안내 없이 이 '+o.noun+'만 삭제할까요?'))return;busy=true;close();o.del();};
-    box.querySelector('#cls-wa').onclick=function(){if(busy||!msg)return;busy=true;
-      var u='https://api.whatsapp.com/send?text='+encodeURIComponent(msg);var w=window.open(u,'_blank');if(!w)location.href=u;
-      close();o.del();};
-    box.querySelector('#cls-cp').onclick=function(){if(busy||!msg)return;busy=true;
-      var done=function(){if(o.toast)o.toast('✓ 정리 안내 복사됨 · 카카오톡에 붙여넣기 하세요');close();o.del();};
-      try{navigator.clipboard.writeText(msg).then(done,function(){busy=false;prompt('복사가 안 됩니다. 아래 문구를 직접 복사해 주세요.',msg);});}
-      catch(e){busy=false;prompt('복사가 안 됩니다. 아래 문구를 직접 복사해 주세요.',msg);}};
-    var my=++seq;msg='';
-    Promise.resolve(o.build(en)).then(function(m){if(my!==seq)return;msg=m||'';
-      var pv=document.getElementById('cls-pv');if(pv)pv.innerHTML=esc(msg).replace(/\*([^*\n]+)\*/g,'<b>$1</b>');
-      ['cls-wa','cls-cp'].forEach(function(i){var b=document.getElementById(i);if(b)b.disabled=!msg;});
-    }).catch(function(e){var pv=document.getElementById('cls-pv');if(pv)pv.textContent='⚠️ 메시지를 만들지 못했습니다: '+(e&&e.message||e);});
+    box.innerHTML='<div class="cb"><h3>'+esc(o.title)+'</h3><p class="cs">'+esc(o.sub||'')+'</p>'+
+      '<div class="sec"><div class="sh"><i>1</i>이대로 발송됩니다</div><div class="bub"><div id="cls-pv">메시지 만드는 중…</div></div>'+
+        '<div class="lkr"><span class="lk" id="cls-lk"></span><button type="button" class="mini" id="cls-cl">🔗 주소 복사</button></div></div>'+
+      '<div class="ht">🗑 아래에서 보내기(WhatsApp · 카카오톡 · 앱 알림 · 복사)를 누르면 정리 안내가 나가고 <b>이 '+esc(o.noun)+(o.noun==='의뢰'?'가':'이')+' 자동으로 삭제</b>됩니다. 삭제 후에도 고객 안내장은 열립니다.</div></div>'+
+      '<div class="bar"><div class="cur"><span class="k">보낼 안내</span><b>🗂 접수 정리 안내</b>'+
+        '<span class="lg"><span data-l="ko" class="'+(en?'':'on')+'">한국어</span><span data-l="en" class="'+(en?'on':'')+'">EN</span></span></div>'+
+      '<div class="bt"><button type="button" class="wa" id="cls-wa" disabled>💬 WhatsApp</button><button type="button" class="kk" id="cls-kk" disabled>💛 카카오톡</button>'+
+        '<button type="button" class="pn" id="cls-pn" disabled title="고객 휴대폰 앱 알림">🔔<span class="t">앱 알림</span></button>'+
+        '<button type="button" id="cls-cp" disabled title="메시지 복사">📋<span class="t">복사</span></button>'+
+        '<button type="button" class="pv" id="cls-sc" disabled title="고객화면 미리보기">👁<span class="t">고객화면</span></button></div>'+
+      '<div class="ex"><button type="button" class="x" id="cls-x">삭제 안 함</button><button type="button" class="nd" id="cls-nd">🗑 안내 없이 삭제만</button></div></div>';
+    [].forEach.call(box.querySelectorAll('.lg span'),function(b){b.onclick=function(){if(busy)return;en=b.getAttribute('data-l')==='en';pnDone=false;draw();};});
+    var $=function(id){return box.querySelector('#'+id);};
+    $('cls-x').onclick=function(){if(!busy)close();};
+    $('cls-nd').onclick=function(){if(busy)return;if(!confirm('안내 없이 이 '+o.noun+'만 삭제할까요?'))return;after();};
+    $('cls-cl').onclick=function(){if(!R)return;try{navigator.clipboard.writeText(R.link).then(function(){toast('🔗 주소 복사됨');});}catch(e){prompt('주소',R.link);}};
+    $('cls-sc').onclick=function(){if(R)window.open(R.long,'_blank');};
+    // 💬 WhatsApp — 고객 번호 대화창으로 바로 (번호가 없으면 받는 사람 고르기)
+    $('cls-wa').onclick=function(){if(busy||!R)return;
+      var u='https://api.whatsapp.com/send?'+(waN?'phone='+waN+'&':'')+'text='+encodeURIComponent(R.msg);
+      var w=window.open(u,'_blank');if(!w)location.href=u;pnSend(true);after();};
+    // 💛 카카오톡 — 「접수 정리」 그림 카드 (전체 문구도 복사됨) · 카카오 키가 없으면 문구만 복사
+    $('cls-kk').onclick=function(){if(busy||!R)return;busy=true;
+      var K=clsKk(en),go=function(ok){toast(ok?'✓ 카카오톡 카드 · 메시지도 복사됨':'✓ 메시지 복사됨 · 카카오톡에 붙여넣기 하세요');pnSend(true);after();};
+      if(typeof window.hhcKkCard==='function'){
+        Promise.resolve(window.hhcKkCard({msg:R.msg,url:R.link,title:K.t,desc:K.d,img:'og-closed'+(en?'-en':'')+'.jpg',btn:en?'View notice':'안내 보기',btn2:false,en:en})).then(go,function(){go(false);});
+      }else{try{navigator.clipboard.writeText(noBold(R.msg)).then(function(){go(false);},function(){busy=false;prompt('아래 문구를 복사해 주세요',noBold(R.msg));});}catch(e){busy=false;prompt('아래 문구를 복사해 주세요',noBold(R.msg));}}
+    };
+    $('cls-pn').onclick=function(){if(busy||!R||!pnN)return;
+      if(!confirm('🔔 앱 알림으로 보낼까요? (휴대폰 '+pnN+'대)\n\n'+(en?'Happy Home Care':'해피홈케어')+'\n'+pnBody()))return;
+      busy=true;pnSend(false).then(function(r){if(r&&r.ok&&r.sent)after();else busy=false;});};
+    $('cls-cp').onclick=function(){if(busy||!R)return;busy=true;
+      try{navigator.clipboard.writeText(R.msg).then(function(){toast('✓ 정리 안내 복사됨 · 붙여넣기 하세요');after();},function(){busy=false;prompt('복사가 안 됩니다. 아래 문구를 직접 복사해 주세요.',R.msg);});}
+      catch(e){busy=false;prompt('복사가 안 됩니다. 아래 문구를 직접 복사해 주세요.',R.msg);}};
+    var my=++seq;R=null;
+    Promise.resolve(o.build(en)).then(function(r){if(my!==seq||!r||!r.msg)return;R=r;
+      var pv=$('cls-pv');if(pv)pv.innerHTML=esc(r.msg).replace(/\*([^*\n]+)\*/g,'<b>$1</b>').replace(/(https?:\/\/[^\s<]+)/g,'<a>$1</a>');
+      var lk=$('cls-lk');if(lk)lk.textContent=r.link;
+      ['cls-wa','cls-kk','cls-cp','cls-sc'].forEach(function(i){var b=$(i);if(b)b.disabled=false;});
+      var pb=$('cls-pn');if(pb){pb.disabled=!pnN;pb.title=pnN?'앱 알림 보내기 · 등록된 휴대폰 '+pnN+'대':'이 고객은 아직 마이페이지에서 앱 알림을 켜지 않았습니다';}
+    }).catch(function(e){var pv=$('cls-pv');if(pv)pv.textContent='⚠️ 메시지를 만들지 못했습니다: '+(e&&e.message||e);});
   }
   draw();
+  if(o.push&&o.push.count)Promise.resolve(o.push.count()).then(function(n){pnN=+n||0;var pb=document.getElementById('cls-pn');if(pb&&R){pb.disabled=!pnN;pb.title=pnN?'앱 알림 보내기 · 등록된 휴대폰 '+pnN+'대':'이 고객은 아직 마이페이지에서 앱 알림을 켜지 않았습니다';}}).catch(function(){});
 }
-
 var EDITS={},DRAFT=null,RAWN=0;
 try{EDITS=JSON.parse(localStorage.getItem('hhc_msg_edits')||'{}')||{};}catch(_){EDITS={};}
 function setEdits(d){EDITS=(d&&d.rules&&typeof d.rules==='object')?d.rules:{};try{localStorage.setItem('hhc_msg_edits',JSON.stringify(EDITS));}catch(_){}}
