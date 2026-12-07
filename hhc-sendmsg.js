@@ -454,6 +454,9 @@ function sendSheet(o){
   var box=ov.querySelector('.ci'),R=null,seq=0,busy=false,pnN=0,pnDone=false;
   var CH=null,chOk=false,chMenu=false,CHL={W:'💬 WhatsApp',K:'💛 카카오톡',O:'🌐 기타'};   // 📞 연락 경로 표시(W·K·O) — 총괄 고객관리 customers.ca_ch 와 같은 값
   var closed=false;
+  // o.kkName : 카카오톡 단추가 복사할 고객명 (글자 또는 고객관리 이름을 돌려주는 함수) — 미리 받아 둬야 누를 때 바로 복사됩니다
+  var KN=typeof o.kkName==='string'?o.kkName:'';
+  if(typeof o.kkName==='function')Promise.resolve(o.kkName()).then(function(v){if(v)KN=String(v);}).catch(function(){});
   function close(){if(closed)return;closed=true;ov.remove();if(o.onClose)try{o.onClose();}catch(_){}}   // o.onClose : 창이 닫힐 때(보낸 뒤 포함) 할 일
   ov.addEventListener('click',function(e){if(e.target===ov&&!busy)close();});
   function esc(t){return String(t==null?'':t).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');}
@@ -504,12 +507,19 @@ function sendSheet(o){
     $('cls-wa').onclick=function(){if(busy||!R)return;
       var u='https://api.whatsapp.com/send?'+(waN?'phone='+waN+'&':'')+'text='+encodeURIComponent(R.msg);
       var w=window.open(u,'_blank');if(!w)location.href=u;pnSend(true);after('wa');};
-    // 💛 카카오톡 — 「접수 정리」 그림 카드 (전체 문구도 복사됨) · 카카오 키가 없으면 문구만 복사
+    // 💛 카카오톡 — 마이페이지 발송과 같게: 「고객명」을 복사해 두고(공유창 검색칸에 붙여넣기용) 그림 카드 공유창을 엽니다 (2026-12-07)
+    //    고객명이 없거나 카카오 키가 없어 공유창이 안 열리면 → 전체 메시지를 복사 (손으로 붙여 보내기)
     $('cls-kk').onclick=function(){if(busy||!R)return;busy=true;
-      var K=o.kk?o.kk(en):{},go=function(ok){toast(ok?'✓ 카카오톡 카드 · 메시지도 복사됨':'✓ 메시지 복사됨 · 카카오톡에 붙여넣기 하세요');pnSend(true);after('kk');};
+      var K=o.kk?o.kk(en):{},nm=String(KN||'').trim(),msg=noBold(R.msg);
+      var cpMsg=function(){try{return navigator.clipboard.writeText(msg).then(function(){return true;},function(){return false;});}catch(e){return Promise.resolve(false);}};
+      var go=function(ok){
+        if(ok){toast(nm?'💛 「'+nm+'」 이름이 복사되었습니다 · 공유창 검색칸에 붙여넣으세요':'✓ 카카오톡 카드 · 메시지도 복사됨');pnSend(true);after('kk');return;}
+        cpMsg().then(function(c){if(!c){busy=false;prompt('아래 문구를 복사해 주세요',msg);return;}
+          toast('✓ 메시지 복사됨 · 카카오톡에 붙여넣기 하세요');pnSend(true);after('kk');});};
+      if(nm){try{navigator.clipboard.writeText(nm).catch(function(){});}catch(_){}}
       if(typeof window.hhcKkCard==='function'){
-        Promise.resolve(window.hhcKkCard({msg:R.msg,url:R.link,title:K.title,desc:K.desc,img:K.img,btn:K.btn,btn2:false,en:en})).then(go,function(){go(false);});
-      }else{try{navigator.clipboard.writeText(noBold(R.msg)).then(function(){go(false);},function(){busy=false;prompt('아래 문구를 복사해 주세요',noBold(R.msg));});}catch(e){busy=false;prompt('아래 문구를 복사해 주세요',noBold(R.msg));}}
+        Promise.resolve(window.hhcKkCard({msg:R.msg,url:R.link,title:K.title,desc:K.desc,img:K.img,btn:K.btn,btn2:false,en:en,copy:!nm})).then(go,function(){go(false);});
+      }else go(false);
     };
     $('cls-pn').onclick=function(){if(busy||!R||!pnN)return;
       if(!confirm('🔔 앱 알림으로 보낼까요? (휴대폰 '+pnN+'대)\n\n'+(en?'Happy Home Care':'해피홈케어')+'\n'+pnBody()))return;
