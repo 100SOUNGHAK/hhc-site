@@ -1054,7 +1054,7 @@ html.sa body:has(.app-body.active){padding-left:200px}
 </head>
 <body>
 <script>if(self===top)document.documentElement.classList.add('sa');</script>
-<script src="/hhc-sendmsg.js?v=20261205a"></script><!-- hhc-sendmsg.js 를 고치면 v= 숫자도 바꿉니다 (예전 파일이 남아 있지 않게) -->
+<script src="/hhc-sendmsg.js?v=20261207a"></script><!-- hhc-sendmsg.js 를 고치면 v= 숫자도 바꿉니다 (예전 파일이 남아 있지 않게) -->
 <script src="/hhc-loc.js" defer></script>
 <script type="module" src="/hhc-locsync.js?v=20261201a"></script><!-- 📍 고객 위치 연동 · 변경 승인 (2026-11-17) -->
 <!-- ══ 좌측 고정 메뉴 (독립 실행 + 로그인 후에만 표시 — 관리자 허브 안에서는 자동 숨김) ══ -->
@@ -5047,6 +5047,28 @@ window.bkItmSend=async function(id){
   if(w&&!w.closed){try{w.location.href=u;}catch(e){window.open(u,'_blank');}}else window.open(u,'_blank');
   showToast('✓ 품목 변경 안내 — WhatsApp 을 열었습니다 (카카오톡은 복사된 문구를 붙여넣기)');
 };
+// 🗂 접수 정리 안내 (2026-12-07) — 날짜 고르기 안내를 보냈는데 고객이 고르지 않아 예약을 지울 때 고객에게 /closed 안내장
+//    문구 · 창은 /hhc-sendmsg.js (HHCMsg.cls · clsSheet) · 메시지 관리실에서 고친 줄('cls') 반영
+function bkClsOpen(b){
+  const nm0=b.customer_name||'';
+  const ymd=v=>{if(!v)return '';const d=new Date(v);return isNaN(d.getTime())?'':new Date(d.getTime()+8*3600e3).toISOString().slice(0,10);};
+  const rd=ymd(b.created_at),sd='';   // 날짜 고르기 안내 보낸 날은 기록이 없어 비워 둡니다 (안내장에 「✓」로 표시)
+  const ko=String(b.booking_items||'').split(/\n|,\s*/).map(x=>x.trim()).filter(Boolean);
+  const enL=ko.map(HHCMsg.sEnIt);
+  let cidP=null;
+  const getCid=()=>cidP||(cidP=(async()=>{try{const list=(typeof hccLoad==='function')?await hccLoad():[];const pn=hccPN(b.customer_phone),nn=hccNN(b.customer_name);let m=null;if(pn)m=list.find(c=>hccPN(c.phone)===pn)||null;if(!m&&nn)m=list.find(c=>hccNameHit(c,nn))||null;return m&&m._docId||'';}catch(e){return '';}})());
+  HHCMsg.clsSheet({
+    title:'🗑 예약 삭제 · 🗂 접수 정리 안내',noun:'예약',en:(b.customer_lang||'ko')==='en',
+    sub:[nm0,'📅 고객 응답 대기',rd?'신청 '+rd.slice(5).replace('-','/'):''].filter(Boolean).join(' · '),
+    build:async en=>{
+      const cid=await getCid(),nm=nm0||(en?'Customer':'고객');
+      let u=HHCMsg.clsUrl({kind:'b',rd,sd,items:ko,itemsEn:enL,cid,en});
+      try{u=await hhcShortUrl(u);}catch(e){}
+      return HHCMsg.applyEdits('cls',en,HHCMsg.cls({kind:'b',en,name:nm,rd,items:en?enL:ko,link:u}),nm);
+    },
+    del:()=>bkDoDelete(b.__id,b),toast:showToast
+  });
+}
 async function bkDoDelete(id,b){
   showLoading(true);
   try{
@@ -5061,6 +5083,8 @@ window.deleteBooking=function(id){
   const b=allBookings.find(x=>x.__id===id);
   const _slot=b&&(b.booking_date||(b.resched_from&&b.resched_from.date));
   if(b&&_slot&&!isDoneBooking(b)&&(b.status==='waiting'||b.status==='booked'||b.status==='confirmed')){window.bkChgOpen(id,{del:true});return;}
+  // 🗂 날짜 고르기 안내 후 답이 없는 예약(고객 응답 대기 · 날짜 없음) → 접수 정리 안내 보내고 삭제 (2026-12-07)
+  if(b&&!_slot&&(b.status==='waiting'||!b.status)&&HHCMsg.clsSheet){bkClsOpen(b);return;}
   showModal('삭제 확인',`'${b?.customer_name||''}' 예약을 삭제하시겠습니까? (연결된 캘린더 일정도 함께 삭제됩니다)`,true,async()=>{
     showLoading(true);
     try{

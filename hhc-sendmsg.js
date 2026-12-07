@@ -372,6 +372,85 @@ function itmKk(en){return {t:en?'Service items updated':'의뢰 품목 · 수량
 //  · 실제로 나가기 직전에 줄 단위로 바꿔 끼웁니다 → 발송 창 · 메시지 관리실 · 예약관리 · 의뢰관리 · 스케줄 · 직원 앱이 모두 같은 문구
 //  · 고객 이름은 {이름} 으로 적어 두어 모든 고객에게 맞게 들어갑니다
 //  · 날짜 · 시간 · 금액 · 링크가 든 줄은 고객마다 달라 고치지 않습니다(관리실에서 잠금)
+// ══ 🗂 접수 정리 안내 (2026-12-07) — 의뢰 접수 · 날짜 고르기 안내 후 답이 없어 관리자가 지울 때 ══
+//   고객 화면 /closed (closed.html) · 쓰는 곳: request-admin.html 의뢰 삭제 · booking-admin.html 응답 대기 예약 삭제
+//   o.kind : 'r'(의뢰) | 'b'(예약 날짜 고르기) · o.rd : 접수일 YYYY-MM-DD · o.items : 품목 줄 배열 · o.link : 안내장 주소
+function clsD(d,en){var m=/^(\d{4})-(\d{2})-(\d{2})/.exec(String(d||''));if(!m)return '';
+  return en?(+m[3])+' '+CS_MN[+m[2]-1]:(+m[2])+'월 '+(+m[3])+'일';}
+function cls(o){
+  var en=!!o.en,nm=o.name||'',b=o.kind==='b',d=clsD(o.rd,en);
+  var il=(o.items||[]).filter(Boolean).join('\n');il=il?il+'\n':'';
+  return en
+    ?(sHi(en,nm)+'\n\n🗂 *Request closed*\n'+
+      (b?'We sent you a link to choose your booking date'+(d?' ('+d+' request)':'')+', but no date was chosen, so we have closed it.'
+        :'We did not hear back about your request'+(d?' from '+d:'')+', so we have closed it.')+'\n'+il+
+      '\n👉 Whenever you need us again, just send a new request.\n      (No need to reply)\n\n'+lk('📄 View notice',o.link)+'\n'+SIG)
+    :(sHi(en,nm)+'\n\n🗂 *접수 정리 안내*\n'+
+      (b?(d?d+' 신청하신 ':'')+'예약의 날짜 고르기 안내를 드렸으나 선택이 없어 예약 신청을 정리했습니다.'
+        :(d?d+' 접수하신 ':'')+'의뢰에 답변이 없어 접수를 정리했습니다.')+'\n'+il+
+      '\n👉 다시 필요하시면 언제든 새로 신청해 주세요.\n      (따로 답하지 않으셔도 됩니다)\n\n'+lk('📄 안내 보기',o.link)+'\n'+SIG);
+}
+function clsKk(en){return {t:en?'Request closed':'접수 정리 안내',d:en?'Whenever you need us again, just send a new request.':'다시 필요하시면 언제든 새로 신청해 주세요.'};}
+// 안내장 주소 — o.kind · o.rd · o.sd(안내 보낸 날) · o.items · o.itemsEn · o.cid · o.en
+function clsUrl(o){
+  var x=new Date(Date.now()+8*3600e3).toISOString().slice(0,10);
+  var q='t='+(o.kind==='b'?'b':'r')+(o.rd?'&d='+String(o.rd).slice(0,10):'')+(o.sd?'&s='+String(o.sd).slice(0,10):'')+'&x='+x;
+  var it=(o.items||[]).filter(Boolean).slice(0,8),ie=(o.itemsEn||[]).filter(Boolean).slice(0,8);
+  if(it.length)q+='&i='+encodeURIComponent(it.join('\n'));
+  if(ie.length)q+='&ie='+encodeURIComponent(ie.join('\n'));
+  if(o.cid)q+='&c='+encodeURIComponent(o.cid);
+  if(o.en)q+='&lang=en';
+  return BASE+'/closed?'+q;
+}
+// 🗑 삭제 창 — 안내를 보내고(WhatsApp · 복사) 지우기 / 안내 없이 지우기 / 삭제 안 함
+//   o.title · o.sub · o.noun('의뢰'|'예약') · o.en(고객 언어) · o.build(en) → Promise<문구> · o.del() → Promise · o.toast(문구)
+function clsSheet(o){
+  var old=document.getElementById('cls-ov');if(old)old.remove();
+  var en=!!o.en,ov=document.createElement('div');ov.id='cls-ov';
+  ov.innerHTML='<style>#cls-ov{position:fixed;inset:0;z-index:9000;background:rgba(15,23,42,.5);display:flex;align-items:flex-end;justify-content:center;font-family:inherit}'+
+    '#cls-ov .ci{width:100%;max-width:520px;max-height:92vh;overflow:auto;background:#fff;border-radius:18px 18px 0 0;padding:18px 16px calc(16px + env(safe-area-inset-bottom));box-shadow:0 -10px 40px rgba(0,0,0,.25)}'+
+    '@media(min-width:700px){#cls-ov{align-items:center}#cls-ov .ci{border-radius:18px}}'+
+    '#cls-ov h3{font-size:17px;font-weight:800;margin:0 0 2px;color:#14192A}#cls-ov .cs{font-size:12.5px;color:#64748b;margin:0 0 4px}'+
+    '#cls-ov .cl{font-size:12.5px;font-weight:800;color:#475569;margin:12px 0 6px}'+
+    '#cls-ov .sg{display:flex;gap:6px}#cls-ov .sg button{min-height:40px;padding:0 14px;border-radius:10px;border:1.5px solid #e2e8f0;background:#fff;font:inherit;font-size:14px;font-weight:700;color:#334155;cursor:pointer}'+
+    '#cls-ov .sg button.on{background:#0f2540;border-color:#0f2540;color:#fff}'+
+    '#cls-ov .pv{padding:12px;border-radius:12px;background:#f8fafc;border:1px solid #eef2f7;font-size:13px;line-height:1.6;color:#334155;white-space:pre-line;overflow-wrap:anywhere;min-height:120px}'+
+    '#cls-ov .ht{margin-top:10px;font-size:12px;color:#92400e;background:#fffbeb;border-radius:10px;padding:9px 11px;line-height:1.5}'+
+    '#cls-ov .bf{display:grid;grid-template-columns:1.3fr 1fr 1fr;gap:8px;margin-top:14px}#cls-ov .bf button{min-height:46px;border-radius:12px;border:0;font:inherit;font-size:14px;font-weight:800;cursor:pointer}'+
+    '#cls-ov .wa{background:#16a34a;color:#fff}#cls-ov .cp{background:#fde68a;color:#422006}#cls-ov .x{background:#e2e8f0;color:#334155}'+
+    '#cls-ov .nd{margin-top:8px;width:100%;min-height:42px;border-radius:12px;border:1.5px solid #fecaca;background:#fff;color:#b91c1c;font:inherit;font-size:13.5px;font-weight:800;cursor:pointer}'+
+    '#cls-ov button:disabled{opacity:.55;cursor:default}</style><div class="ci"></div>';
+  document.body.appendChild(ov);
+  var box=ov.querySelector('.ci'),msg='',seq=0,busy=false;
+  function close(){ov.remove();}
+  ov.addEventListener('click',function(e){if(e.target===ov&&!busy)close();});
+  function esc(t){return String(t==null?'':t).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');}
+  function draw(){
+    box.innerHTML='<h3>'+esc(o.title)+'</h3><p class="cs">'+esc(o.sub||'')+'</p>'+
+      '<div class="cl">고객 언어</div><div class="sg"><button type="button" data-l="ko" class="'+(en?'':'on')+'">한국어</button><button type="button" data-l="en" class="'+(en?'on':'')+'">English</button></div>'+
+      '<div class="cl">고객에게 가는 메시지</div><div class="pv" id="cls-pv">메시지 만드는 중…</div>'+
+      '<div class="ht">🗑 WhatsApp 또는 복사를 누르면 정리 안내가 나가고 <b>이 '+esc(o.noun)+(o.noun==='의뢰'?'가':'이')+' 자동으로 삭제</b>됩니다. 삭제 후에도 고객 안내장은 열립니다.</div>'+
+      '<div class="bf"><button type="button" class="wa" id="cls-wa" disabled>💬 WhatsApp · 삭제</button><button type="button" class="cp" id="cls-cp" disabled>📋 복사 · 삭제</button><button type="button" class="x" id="cls-x">삭제 안 함</button></div>'+
+      '<button type="button" class="nd" id="cls-nd">🗑 안내 없이 삭제만</button>';
+    [].forEach.call(box.querySelectorAll('.sg button'),function(b){b.onclick=function(){if(busy)return;en=b.getAttribute('data-l')==='en';draw();};});
+    box.querySelector('#cls-x').onclick=function(){if(!busy)close();};
+    box.querySelector('#cls-nd').onclick=function(){if(busy)return;if(!confirm('안내 없이 이 '+o.noun+'만 삭제할까요?'))return;busy=true;close();o.del();};
+    box.querySelector('#cls-wa').onclick=function(){if(busy||!msg)return;busy=true;
+      var u='https://api.whatsapp.com/send?text='+encodeURIComponent(msg);var w=window.open(u,'_blank');if(!w)location.href=u;
+      close();o.del();};
+    box.querySelector('#cls-cp').onclick=function(){if(busy||!msg)return;busy=true;
+      var done=function(){if(o.toast)o.toast('✓ 정리 안내 복사됨 · 카카오톡에 붙여넣기 하세요');close();o.del();};
+      try{navigator.clipboard.writeText(msg).then(done,function(){busy=false;prompt('복사가 안 됩니다. 아래 문구를 직접 복사해 주세요.',msg);});}
+      catch(e){busy=false;prompt('복사가 안 됩니다. 아래 문구를 직접 복사해 주세요.',msg);}};
+    var my=++seq;msg='';
+    Promise.resolve(o.build(en)).then(function(m){if(my!==seq)return;msg=m||'';
+      var pv=document.getElementById('cls-pv');if(pv)pv.innerHTML=esc(msg).replace(/\*([^*\n]+)\*/g,'<b>$1</b>');
+      ['cls-wa','cls-cp'].forEach(function(i){var b=document.getElementById(i);if(b)b.disabled=!msg;});
+    }).catch(function(e){var pv=document.getElementById('cls-pv');if(pv)pv.textContent='⚠️ 메시지를 만들지 못했습니다: '+(e&&e.message||e);});
+  }
+  draw();
+}
+
 var EDITS={},DRAFT=null,RAWN=0;
 try{EDITS=JSON.parse(localStorage.getItem('hhc_msg_edits')||'{}')||{};}catch(_){EDITS={};}
 function setEdits(d){EDITS=(d&&d.rules&&typeof d.rules==='object')?d.rules:{};try{localStorage.setItem('hhc_msg_edits',JSON.stringify(EDITS));}catch(_){}}
@@ -400,7 +479,7 @@ window.HHCMsg={
   toEn:toEn,trItemsEn:trItemsEn,sEnIt:sEnIt,rqIcon:rqIcon,rqItemLines2:rqItemLines2,
   bkcWhen:bkcWhen,sHi:sHi,wpLink:wpLink,myLink:myLink,
   noBold:noBold,whenOf:whenOf,lk:lk,
-  rq:rq,rqKk:rqKk,bkqKk:bkqKk,bkc:bkc,bkcKk:bkcKk,itm:itm,itmKk:itmKk,
+  rq:rq,rqKk:rqKk,bkqKk:bkqKk,bkc:bkc,bkcKk:bkcKk,itm:itm,itmKk:itmKk,cls:cls,clsKk:clsKk,clsUrl:clsUrl,clsSheet:clsSheet,
   vDT:vDT,visitMsg:visitMsg,visitMsg0:visitMsg0,
   applyEdits:applyEdits,setEdits:setEdits,getEdits:getEdits,editKey:editKey,nameTok:nameTok,raw:raw,setDraft:setDraft,visitTail:visitTail,visitGoUrl:visitGoUrl,visitKk:visitKk,VISIT_VI:VISIT_VI
 };

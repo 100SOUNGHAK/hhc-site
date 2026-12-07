@@ -638,7 +638,7 @@ html.sa body:has(.app-body.active){padding-left:200px}
 </head>
 <body>
 <script>if(self===top)document.documentElement.classList.add('sa');</script>
-<script src="/hhc-sendmsg.js?v=20261205a"></script><!-- hhc-sendmsg.js 를 고치면 v= 숫자도 바꿉니다 (예전 파일이 남아 있지 않게) -->
+<script src="/hhc-sendmsg.js?v=20261207a"></script><!-- hhc-sendmsg.js 를 고치면 v= 숫자도 바꿉니다 (예전 파일이 남아 있지 않게) -->
 <!-- ══ 좌측 고정 메뉴 (독립 실행 + 로그인 후에만 표시 — 관리자 허브 안에서는 자동 숨김) ══ -->
 <aside id="sb">
   <div class="bd"><span class="lg"><svg class="hhc-mark" viewBox="0 0 100 100" aria-hidden="true" focusable="false"><g fill="currentColor"><rect x="15" y="14" width="19" height="74" rx="3.5"/><rect x="66" y="14" width="19" height="74" rx="3.5"/><path d="M50 28 85 51v16L50 43 15 67V51Z"/></g></svg></span><div><b>Happy Home Care</b><span>의뢰 관리 시스템</span></div></div>
@@ -2043,6 +2043,29 @@ function buildMsg(r,isComplete){
     '\n\n👉 '+(isComplete?'담당자가 확인 후 방문 일정을 연락드립니다.':'담당 직원이 확인 후 가능 일정을 안내드리겠습니다.')+'\n      (따로 하실 일은 없습니다)\n\n'+SG;
 }
 
+// 🗂 접수 정리 안내 (2026-12-07) — 접수 안내 후 답이 없어 의뢰를 지울 때 고객에게 /closed 안내장
+//    문구 · 창은 /hhc-sendmsg.js (HHCMsg.cls · clsSheet) · 메시지 관리실에서 고친 줄('cls') 반영
+function rqClsOpen(r,doDel){
+  const nm0=rqCustName(r)||'';
+  const ymd=v=>{if(!v)return '';const d=new Date(v);return isNaN(d.getTime())?'':myDateStr(new Date(d.getTime()+(d.getTimezoneOffset()+MY_TZ_OFFSET)*60000));};
+  const rd=ymd(r.submitted_at),sd=ymd(r.completed_at);
+  const ko=String(HHCMsg.rqItemLines2(r,false)||'').split('\n').filter(Boolean);
+  const enL=String(HHCMsg.rqItemLines2(r,true)||'').split('\n').filter(Boolean).map(HHCMsg.sEnIt);
+  let cidP=null;
+  const getCust=()=>cidP||(cidP=(async()=>{try{return window.HHCC_find?await window.HHCC_find(nm0,r.phone):null;}catch(e){return null;}})());
+  HHCMsg.clsSheet({
+    title:'🗑 의뢰 삭제 · 🗂 접수 정리 안내',noun:'의뢰',en:(r.lang||'ko')==='en',
+    sub:[nm0,(r.status==='completed'?'✅ 접수완료':'⏳ 대기중'),rd?'접수 '+rd.slice(5).replace('-','/'):''].filter(Boolean).join(' · '),
+    build:async en=>{
+      const m=await getCust(),nm=(m&&m.name)||nm0||(en?'Customer':'고객');
+      let u=HHCMsg.clsUrl({kind:'r',rd,sd,items:ko,itemsEn:enL,cid:m&&m._docId,en});
+      try{u=await hhcShortUrl(u);}catch(e){}
+      return HHCMsg.applyEdits('cls',en,HHCMsg.cls({kind:'r',en,name:nm,rd,items:en?enL:ko,link:u}),nm);
+    },
+    del:doDel,toast:showToast
+  });
+}
+
 // 📥 접수완료 발송 문구 — 총괄 고객관리 「📱 마이페이지 발송 → 의뢰 접수 안내」와 같은 문구입니다.
 //    문구 원본은 /hhc-sendmsg.js 한 곳 (거기서 고치면 여기도 함께 바뀝니다).
 //    마이페이지 주소는 고객 마스터(customers)에서 찾고, 없으면 마이페이지 발송처럼 자동 등록합니다.
@@ -2325,12 +2348,15 @@ document.getElementById('req-list').addEventListener('click',async e=>{
   if(delBtn){
     const id=delBtn.dataset.del;
     const r=allRequests.find(x=>x.__id===id);
-    showConfirmModal(`'${r?.condo_name||r?.condo||''}' 의뢰를 삭제하시겠습니까?`,async()=>{
+    const _doDel=async()=>{
       showLoading(true);
       try{await deleteDoc(doc(db,'requests',id));showToast('✓ 삭제되었습니다');}
       catch(err){console.error(err);}
       showLoading(false);
-    });
+    };
+    // 🗂 답이 없는 의뢰(대기중 · 접수완료, 예약 전환 전) → 접수 정리 안내 보내고 삭제 (2026-12-07)
+    if(r&&!r.converted_to_booking&&(r.status==='pending'||r.status==='completed')&&HHCMsg.clsSheet){rqClsOpen(r,_doDel);return;}
+    showConfirmModal(`'${r?.condo_name||r?.condo||''}' 의뢰를 삭제하시겠습니까?`,_doDel);
   }
 });
 

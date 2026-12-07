@@ -155,6 +155,11 @@ async function metaFor(env, origin, target){
                 : ['change', '예약 일정 변경 안내 | Happy Home Care', 'Booking Rescheduled | Happy Home Care', '예약 일정이 변경되었습니다 · 바뀐 일정과 보증금 정산을 확인하세요', 'Your booking has been rescheduled · see the new date'];
     return { title: en ? C[2] : C[1], desc: en ? C[4] : C[3], image: `${SITE}/og-${C[0]}${en ? '-en' : ''}.jpg`, w: '1200', h: '630' };
   }
+  // 🗂 접수 정리 안내장 (2026-12-07)
+  if (/^\/closed(\.html)?$/i.test(t.pathname))
+    return { title: en ? 'Request Closed | Happy Home Care' : '접수 정리 안내 | Happy Home Care',
+      desc: en ? 'No reply received, so we have closed your request · request again anytime' : '답변이 없어 접수를 정리했습니다 · 다시 필요하시면 언제든 신청해 주세요',
+      image: `${SITE}/og-closed${en ? '-en' : ''}.jpg`, w: '1200', h: '630' };
   // 🚚 커튼 수거 후 안내(s=mv) — 「세탁공장 도착」 그림 (2026-12-01)
   if (/^\/pickup(\.html)?$/i.test(t.pathname) && t.searchParams.get('s') === 'mv')
     return { title: en ? 'Curtains Arrived at the Laundry | Happy Home Care' : '커튼 세탁공장 도착 안내 | Happy Home Care',
