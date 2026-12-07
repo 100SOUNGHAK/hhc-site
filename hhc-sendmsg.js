@@ -411,6 +411,7 @@ function clsUrl(o){
 // 📤 발송 창 (공통) — 총괄 고객관리 「📤 마이페이지 발송」과 같은 방식 (2026-12-07)
 //   💬 WhatsApp = 고객 번호 대화창 바로 연결 · 💛 카카오톡 = 문구 복사(+그림 카드) · 🔔 앱 알림 · 📋 복사 · 👁 고객화면 · 🔗 주소 복사
 //   o.curLb(보낼 안내 이름) · o.kk(en) → {title,desc,img,btn} · o.hint(html) · o.extra(en) → html · o.bind(box,redraw)
+//   o.ch : {get:()=>Promise<{ok,v}>, set:(v)=>Promise} — 제목 옆 연락 경로 표시(W·K·O), 눌러서 바꾸면 고객관리 customers.ca_ch 저장
 //   o.del 이 있으면 「삭제 안 함 · 안내 없이 삭제만」, 없으면 「닫기」 · o.onSent(via) → 보낸 뒤 할 일 (기록 · 삭제)
 //   o.title · o.sub · o.noun('의뢰'|'예약') · o.en(고객 언어) · o.phone(고객 전화 — 왓츠앱은 이 번호 대화창으로)
 //   o.build(en) → Promise<{msg, link(짧은 주소), long(긴 주소)}> · o.del() → Promise · o.toast(문구)
@@ -443,13 +444,14 @@ function sendSheet(o){
     '#cls-ov .bt button{display:flex;align-items:center;justify-content:center;gap:5px;padding:12px 6px;font:inherit;font-size:12.5px;font-weight:900;border-radius:12px;white-space:nowrap;border:1px solid #E4E9F2;background:#fff;color:#14192A;cursor:pointer}'+
     '#cls-ov .bt .wa{background:#22c55e;border-color:#22c55e;color:#fff}#cls-ov .bt .kk{background:#FEE500;border-color:#FEE500;color:#3C1E1E}#cls-ov .bt .pn{background:#0E2350;border-color:#0E2350;color:#fff}'+
     '#cls-ov .bt .pv{background:#EEF3FF;border-color:#2563EB;color:#2563EB}'+
-    '#cls-ov .bt button:disabled{opacity:.45;cursor:default}'+
+    '#cls-ov .chb{display:inline-flex;align-items:center;justify-content:center;width:22px;height:22px;margin-left:8px;border-radius:6px;border:1.5px solid transparent;font-size:11.5px;font-weight:900;line-height:1;cursor:pointer;vertical-align:middle;padding:0;font-family:inherit}'+'#cls-ov .chb.w{background:#22c55e;border-color:#22c55e;color:#fff}#cls-ov .chb.k{background:#FEE500;border-color:#F5DC00;color:#3C1E1E}#cls-ov .chb.o{background:#64748b;border-color:#64748b;color:#fff}'+'#cls-ov .chb.n{background:#fff;border-color:#cbd5e1;border-style:dashed;color:#94a3b8}'+'#cls-ov .chm{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 10px;padding:8px;border-radius:11px;background:#F6F8FC}#cls-ov .chm b{width:100%;font-size:10.5px;color:#98A1B4}'+'#cls-ov .chm button{font:inherit;font-size:12px;font-weight:800;border:1px solid #E4E9F2;background:#fff;border-radius:8px;padding:6px 10px;cursor:pointer}#cls-ov .chm button.on{border-color:#0E2350;background:#0E2350;color:#fff}'+'#cls-ov .bt button.rec{box-shadow:0 0 0 2.5px #fff,0 0 0 4.5px #0E2350}'+'#cls-ov .bt button:disabled{opacity:.45;cursor:default}'+
     '#cls-ov .ex{display:grid;grid-template-columns:1fr 1fr;gap:7px;margin-top:7px}#cls-ov .ex button{min-height:40px;border-radius:11px;font:inherit;font-size:12.5px;font-weight:800;cursor:pointer}'+
     '#cls-ov .ex .x{border:0;background:#EEF1F6;color:#5A6478}#cls-ov .ex .nd{border:1.5px solid #fecaca;background:#fff;color:#b91c1c}'+
     '@media(max-width:520px){#cls-ov .bt{grid-template-columns:1fr 1fr 52px 52px 52px}#cls-ov .bt .t{display:none}#cls-ov .bt button{padding:13px 4px;font-size:13px}}'+
     '</style><div class="ci"></div>';
   document.body.appendChild(ov);
   var box=ov.querySelector('.ci'),R=null,seq=0,busy=false,pnN=0,pnDone=false;
+  var CH=null,chOk=false,chMenu=false,CHL={W:'💬 WhatsApp',K:'💛 카카오톡',O:'🌐 기타'};   // 📞 연락 경로 표시(W·K·O) — 총괄 고객관리 customers.ca_ch 와 같은 값
   function close(){ov.remove();}
   ov.addEventListener('click',function(e){if(e.target===ov&&!busy)close();});
   function esc(t){return String(t==null?'':t).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');}
@@ -469,7 +471,10 @@ function sendSheet(o){
   }
   function after(via){busy=true;close();return Promise.resolve(o.onSent?o.onSent(via):null);}
   function draw(){
-    box.innerHTML='<div class="cb"><h3>'+esc(o.title)+'</h3><p class="cs">'+esc(o.sub||'')+'</p>'+
+    if(o.read)try{o.read();}catch(_){}   // 입력 칸에 적던 값 살리기
+    var cv=CH&&CHL[CH]?CH:'',chB=o.ch?'<button type="button" class="chb '+(cv?cv.toLowerCase():'n')+'" id="cls-chb" title="'+(cv?'연락 경로 : '+CHL[cv]+' (눌러서 변경)':'연락 경로 표시 (눌러서 선택)')+'">'+(cv||'＋')+'</button>':'';
+    box.innerHTML='<div class="cb"><h3>'+esc(o.title)+chB+'</h3><p class="cs">'+esc(o.sub||'')+'</p>'+
+      (chMenu?'<div class="chm"><b>📞 연락 경로 표시 — 고객관리에도 같이 저장됩니다</b>'+['W','K','O',''].map(function(k){return '<button type="button" data-ch="'+k+'" class="'+(cv===k?'on':'')+'">'+(k?k+' '+CHL[k]:'– 표시 없음')+'</button>';}).join('')+'</div>':'')+
       '<div class="sec"><div class="sh"><i>1</i>이대로 발송됩니다</div><div class="bub"><div id="cls-pv">메시지 만드는 중…</div></div>'+
         '<div class="lkr"><span class="lk" id="cls-lk"></span><button type="button" class="mini" id="cls-cl">🔗 주소 복사</button></div></div>'+
       (o.extra?o.extra(en):'')+(o.hint?'<div class="ht">'+o.hint+'</div>':'')+'</div>'+
@@ -484,6 +489,11 @@ function sendSheet(o){
     [].forEach.call(box.querySelectorAll('.lg span'),function(b){b.onclick=function(){if(busy)return;en=b.getAttribute('data-l')==='en';pnDone=false;draw();};});
     var $=function(id){return box.querySelector('#'+id);};
     $('cls-x').onclick=function(){if(!busy)close();};
+    var cb=$('cls-chb');if(cb)cb.onclick=function(){if(!chOk){toast('고객관리에 등록된 고객을 찾지 못해 연락 경로를 표시할 수 없습니다');return;}chMenu=!chMenu;draw();};
+    [].forEach.call(box.querySelectorAll('.chm button'),function(b){b.onclick=function(){var v=b.getAttribute('data-ch'),prev=CH;CH=v;chMenu=false;draw();
+      Promise.resolve(o.ch.set(v)).then(function(){toast(v?'📞 연락 경로 '+CHL[v]+' 로 표시됩니다':'📞 연락 경로 표시를 지웠습니다');},function(e){CH=prev;draw();toast('저장 실패: '+(e&&e.message||e));});};});
+    // 연락 경로에 맞는 보내기 단추를 테두리로 강조
+    if(CH==='W'){var wb=$('cls-wa');if(wb)wb.classList.add('rec');}else if(CH==='K'){var kb=$('cls-kk');if(kb)kb.classList.add('rec');}
     if(o.del)$('cls-nd').onclick=function(){if(busy)return;if(!confirm('안내 없이 이 '+o.noun+'만 삭제할까요?'))return;busy=true;close();o.del();};
     if(o.bind)o.bind(box,function(){pnDone=false;draw();});
     $('cls-cl').onclick=function(){if(!R)return;try{navigator.clipboard.writeText(R.link).then(function(){toast('🔗 주소 복사됨');});}catch(e){prompt('주소',R.link);}};
@@ -514,6 +524,7 @@ function sendSheet(o){
     }).catch(function(e){var pv=$('cls-pv');if(pv)pv.textContent='⚠️ 메시지를 만들지 못했습니다: '+(e&&e.message||e);});
   }
   draw();
+  if(o.ch&&o.ch.get)Promise.resolve(o.ch.get()).then(function(r){chOk=!!(r&&r.ok);CH=r&&r.v||'';if(!busy&&document.getElementById('cls-ov'))draw();}).catch(function(){});
   if(o.push&&o.push.count)Promise.resolve(o.push.count()).then(function(n){pnN=+n||0;var pb=document.getElementById('cls-pn');if(pb&&R){pb.disabled=!pnN;pb.title=pnN?'앱 알림 보내기 · 등록된 휴대폰 '+pnN+'대':'이 고객은 아직 마이페이지에서 앱 알림을 켜지 않았습니다';}}).catch(function(){});
 }
 // 🗑 접수 정리 안내 창 — 보내기(WhatsApp · 카카오톡 · 앱 알림 · 복사) 하나를 누르면 그 건이 자동 삭제됩니다.
