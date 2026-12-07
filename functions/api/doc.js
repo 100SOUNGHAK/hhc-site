@@ -23,6 +23,13 @@ const TYPES = {
   booking:    { coll: 'bookings', strip: ['admin_memo'] },   // 🔒 관리자 전용 메모 제외 (2026-11-26)
 };
 
+// 커튼·쇼파·매트리스 보고서의 품목(curtain·sofa·mattress) — 안내장 제목을 「커튼 세탁 보고서」처럼 보여 주려고 (2026-12-07)
+function fbIt(x){
+  if (x.type !== 'fabric') return {};
+  const a = (Array.isArray(x.fbItems) && x.fbItems.length ? x.fbItems : [x.fbItem]).filter(k => k === 'curtain' || k === 'sofa' || k === 'mattress');
+  return a.length ? { items: a } : {};
+}
+
 export async function loadDoc(env, t, id){
   const T = TYPES[t]; if (!T) return { error: 'bad-type', status: 400 };
   if (!id || id.length > 200) return { error: 'no-id', status: 400 };
@@ -42,7 +49,7 @@ export async function loadDoc(env, t, id){
       queryEq(env, 'inspections', 'invoice_id', invId, 50).catch(() => []),
     ]);
     out.issuer = issuer || null; out.images = images || null; out.catalog = catalog || null; out.services = services || [];
-    out.insp = (insps || []).map(x => ({ _id: x.__id, type: x.type || 'inspect', client: x.client || '', date: x.date || '', hidden: x.cust_hidden === true }));
+    out.insp = (insps || []).map(x => ({ _id: x.__id, type: x.type || 'inspect', client: x.client || '', date: x.date || '', hidden: x.cust_hidden === true, ...fbIt(x) }));
     // 📑 같은 날 작성된 이 고객의 보고서 (2026-12-01) — 작업완료 감사·청구 안내장(/thanks)용.
     //   인보이스에 연결 안 된 보고서 중 작업일(인보이스 날짜)이 같고 전화번호 또는 이름이 같은 것. 다른 인보이스에 연결된 것은 제외.
     //   hidden(확정 전) 표시를 함께 보내 안내장이 열 때마다 「확정」된 것만 보여 줌 → 발송 뒤에 확정해도 보임.
@@ -51,12 +58,17 @@ export async function loadDoc(env, t, id){
       const wd = String(d.date || '').slice(0, 10), c = d.customer || {};
       const cp = pn(c.phone), cn = nn(c.name);
       if (/^\d{4}-\d{2}-\d{2}$/.test(wd) && (cp || cn)) {
-        const rows = await queryEq(env, 'inspections', 'date', wd, 50).catch(() => []);
+        // 🧺 커튼·쇼파·매트리스(fabric) 보고서는 수거일 → 재설치일처럼 작업이 여러 날에 걸쳐 인보이스 날짜와 어긋나기 쉬움 (2026-12-07)
+        //   → fabric 만 인보이스 날짜 앞뒤 FB_DAYS 일 안의 보고서도 찾음. 다른 보고서는 지금처럼 같은 날만.
+        const FB_DAYS = 14, base = Date.parse(wd + 'T00:00:00Z'), days = [];
+        for (let k = -FB_DAYS; k <= FB_DAYS; k++) days.push(new Date(base + k * 864e5).toISOString().slice(0, 10));
+        const rows = await queryIn(env, 'inspections', 'date', days, 300).catch(() => []);
         const linked = new Set((insps || []).map(x => x.__id));
         out.inspDay = rows
           .filter(x => !linked.has(x.__id) && !x.invoice_id)
           .filter(x => (cp && pn(x.phone) === cp) || (cn && nn(x.client) === cn))
-          .map(x => ({ _id: x.__id, type: x.type || 'inspect', date: x.date || '', hidden: x.cust_hidden === true }));
+          .filter(x => String(x.date || '').slice(0, 10) === wd || x.type === 'fabric')
+          .map(x => ({ _id: x.__id, type: x.type || 'inspect', date: x.date || '', hidden: x.cust_hidden === true, ...fbIt(x) }));
       }
     } catch (e) {}
   }
