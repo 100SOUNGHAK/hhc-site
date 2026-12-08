@@ -850,6 +850,8 @@ html.sa body:has(.app-body.active){padding-left:200px}
 .nx-sh2.a{color:#B86E00}.nx-sh2.a .c{background:var(--amber)}
 .nx-sh2.b{color:#2563EB}.nx-sh2.b .c{background:#2563EB}
 .nx-sh2.g{color:var(--green)}.nx-sh2.g .c{background:var(--green)}
+.nx-sh2.g2{color:#64748B}.nx-sh2.g2 .c{background:#94A3B8}
+.nx-ic.g2{background:#F1F5F9}
 .nx-sh2 .h{margin-left:auto;font-size:11.5px;font-weight:600;color:var(--text3);white-space:nowrap}
 .nx-col>.nx-sh2:first-child,.nx-col2>.nx-sh2:first-child{margin-top:4px}
 /* 한 판 안의 줄 목록 */
@@ -2383,6 +2385,8 @@ async function connectFirebase(){
       try{nbxDupRender();nbTimeUI();nbxDay();}catch(_e){}   // 예약 목록이 바뀌면 중복·확정 시간 표시도 새로 (2026-11-26)
       if(typeof renderCalendar==='function'&&document.getElementById('cal-grid'))renderCalendar();
     });
+    // 🗂 마감 안내로 정리한 예약 목록 (closed_log · 2026-12-09)
+    onSnapshot(collection(db,'closed_log'),snap=>{BK_CL=snap.docs.map(d=>({...d.data(),__id:d.id}));try{renderList();}catch(_e){}},err=>console.warn('closed_log',err.message));
     document.getElementById('fb-status').classList.add('connected');
     return true;
   }catch(e){console.error(e);return false;}
@@ -3646,6 +3650,25 @@ function renderList(){
   };
 
   const L=allBookings.filter(b=>!q||(b.customer_name||'').toLowerCase().includes(q)||(b.customer_phone||'').toLowerCase().includes(q));
+  // 📅 마감 안내로 정리(삭제)한 예약 — 다시 예약하거나 목록에서 빼기 전까지 (2026-12-09)
+  const clL=(BK_CL||[]).filter(l=>l.kind==='b'&&l.reason==='full'&&!l.revived_id&&!l.hidden&&l.snap&&(!q||(l.customer_name||'').toLowerCase().includes(q)||(l.customer_phone||'').toLowerCase().includes(q)))
+    .sort((a,b)=>String(b.at||'').localeCompare(String(a.at||'')));
+  const clCard=l=>{
+    const at=new Date(l.at||'');const atS=isNaN(at)?'':(at.getMonth()+1)+'/'+at.getDate();
+    const VIA={wa:'WhatsApp',kk:'카카오톡',pn:'앱 알림',cp:'복사',sent:'보냄'};
+    const cd=(Array.isArray(l.cand)?l.cand:[]).map(d=>`<span class="cx">${mdShort(d)}</span>`).join('');
+    const tl=l.customer_phone?`<a href="tel:${escAttr(String(l.customer_phone).replace(/[^\d+]/g,''))}">${escHtml(l.customer_phone)}</a>`:'<span style="color:var(--text3)">없음</span>';
+    return `<div class="customer-item nx-row nx-cl" data-id="cl-${l.__id}">
+      <div class="nx-ic g2">📅</div>
+      <div class="nx-bd">
+        <div class="nx-r1"><span class="nx-nm">${escHtml(l.customer_name||'—')}</span><span class="nx-mt">${atS} 마감 정리</span></div>
+        <div class="nx-l2"><span class="nx-sm">${sumOf(l.items)||'<span class="rmk">품목 미입력</span>'}</span><button class="nx-qa bl" onclick="bkRevive('${l.__id}')">🔁 다시 예약</button></div>
+        <div class="nx-ex"><div class="nx-dl"><span class="k">연락처</span>${tl}${cd?`<br><span class="k">예전 후보</span><span class="nx-cand" style="display:inline-flex;margin:0">${cd}</span>`:''}<br><span class="k">안내</span>📅 가능 일정 마감 안내 · ${l.via?escHtml(VIA[l.via]||'보냄'):'안내 없이'} · ${atS}</div>
+          <div class="nx-ab"><button class="nx-b pri" style="flex:1" onclick="bkRevive('${l.__id}')">🔁 새 일정으로 다시 예약</button><button class="nx-b sub" onclick="bkClHide('${l.__id}')">목록에서 빼기</button></div>
+        </div>
+      </div>
+    </div>`;
+  };
   const up=L.filter(b=>b.status==='confirmed'&&!isDoneBooking(b)).sort((a,b)=>String(a.booking_date||'9999').localeCompare(String(b.booking_date||'9999'))||bkTimeMin(a.booking_time)-bkTimeMin(b.booking_time));
   const tB=L.filter(b=>b.status==='booked');
   const tW=L.filter(b=>b.status!=='confirmed'&&b.status!=='booked');
@@ -3678,6 +3701,7 @@ function renderList(){
   const secTodo=todayBar
     +(tB.length?sh('🆕 고객이 날짜 선택 · 확정하세요','b',tB.length,'')+pan(tB,todoCard):'')
     +sh('⏳ 고객 응답 대기','a',tW.length,'링크 보낸 예약')+(tW.length?pan(tW,todoCard):empty('응답 기다리는 예약이 없습니다'))
+    +(clL.length?sh('📅 마감 안내로 정리','g2',clL.length,'다시 원하시면 🔁 다시 예약')+pan(clL,clCard):'')
     +(!tB.length&&!tW.length&&!q?'':'');
   const secTodoFull=secTodo+(listFilter==='waiting'&&!q?sh('🗓️ 다가오는 방문','',up.length,'「방문 일정」 탭')+wk:'');
   const secPastFold=`<div class="nx-sh2 g">🏁 지난 작업<span class="c">${past.length}</span></div>${past.some(b=>b.__id===editingListId)?pan(past.filter(b=>b.__id===editingListId),b=>visitRow(b,true)):''}${past.length?`<button type="button" class="nx-more" onclick="setListFilter('done')">지난 작업 ${past.length}건 보기</button>`:''}`;
@@ -5246,6 +5270,28 @@ function bkClsOpen(b,full){
     del:via=>bkDoDelete(b.__id,b,{reason:full?'full':'noreply',via:via||''}),toast:showToast
   });
 }
+// 🔁 마감 안내로 정리한 예약 다시 살리기 (2026-12-09) — 원래 고객·품목·위치·메모로 새 「고객 응답 대기」 예약을 만들고
+//    ✏️ 수정(후보 일정 달력)을 바로 엽니다 → 새 날짜·시간을 넣고 저장하면 「지금 고객에게 다시 보낼까요?」로 발송
+var BK_CL=[];
+window.bkRevive=async function(logId){
+  const l=BK_CL.find(x=>x.__id===logId);if(!l||!l.snap){showToast('되살릴 정보가 없습니다');return;}
+  if(!(await bkAsk('🔁 다시 예약','「'+(l.customer_name||'고객')+'」 예약을 다시 만듭니다.\n고객·품목·위치·메모는 그대로이고, 날짜는 비어 있습니다.\n\n다음 화면에서 새 가능 일정을 넣고 저장하면 고객에게 다시 보낼 수 있습니다.')))return;
+  showLoading(true);
+  try{
+    const o=Object.assign({},l.snap);
+    ['booking_date','booking_time','resched_from','unconfirmed_at','booked_at','confirmed_at','edited_at','edit_count','bkq_first_at','bkq_sent_at','bkq_remind_at','bkq_remind_n','schedule_force'].forEach(k=>{delete o[k];});
+    Object.assign(o,{status:'waiting',booking_date:'',booking_time:'',schedule_dates:'[]',schedule_times:'{}',schedule_force:'{}',created_at:new Date().toISOString(),revived_from:logId});
+    const r=await addDoc(collection(db,'bookings'),o);
+    await updateDoc(doc(db,'closed_log',logId),{revived_id:r.id,revived_at:new Date().toISOString()});
+    window._bkOpenId=r.id;window._bkOpenEdit=true;setTimeout(bkTryOpen,300);
+    showToast('✓ 다시 만들었습니다 · 새 가능 일정을 넣어 주세요');
+  }catch(e){showModal('오류',e.message,false);}
+  showLoading(false);
+};
+window.bkClHide=async function(logId){
+  if(!(await bkAsk('목록에서 빼기','이 건을 「마감 안내로 정리」 목록에서 뺄까요?\n(고객관리의 처리 기록은 그대로 남습니다)')))return;
+  try{await updateDoc(doc(db,'closed_log',logId),{hidden:true});}catch(e){showModal('오류',e.message,false);}
+};
 // 📅 가능 일정 마감 안내 · 신청 삭제 (2026-12-08) — 카드 단추 · ⋮ 메뉴
 window.bkFullOpen=function(id){const b=allBookings.find(x=>x.__id===id);if(!b)return;if(!HHCMsg.clsSheet){window.deleteBooking(id);return;}bkClsOpen(b,true);};
 // 🗂 처리 기록 (2026-12-09) — 예약을 지우기 전에 closed_log 에 한 줄 남겨 총괄 고객관리 「의뢰·예약·일정」에서 보이게
@@ -5256,7 +5302,8 @@ async function bkLogClosed(b,lg){
     let ds=[];try{ds=JSON.parse(b.schedule_dates||'[]');}catch(e){}
     await addDoc(collection(db,'closed_log'),{kind:'b',src_id:b.__id||'',customer_name:b.customer_name||'',customer_phone:b.customer_phone||'',
       items:String(b.booking_items||'').slice(0,500),status:b.status||'',booking_date:b.booking_date||'',booking_time:String(b.booking_time||'').split('|')[0],
-      cand:Array.isArray(ds)?ds.slice(0,12):[],rd:b.created_at||'',reason:(lg&&lg.reason)||'delete',via:(lg&&lg.via)||'',at:new Date().toISOString()});
+      cand:Array.isArray(ds)?ds.slice(0,12):[],rd:b.created_at||'',reason:(lg&&lg.reason)||'delete',via:(lg&&lg.via)||'',at:new Date().toISOString(),
+      snap:(()=>{const o={};Object.keys(b).forEach(k=>{if(k!=='__id')o[k]=b[k];});return JSON.parse(JSON.stringify(o));})()});   // 🔁 다시 예약할 때 되살릴 원래 예약 내용 (2026-12-09)
   }catch(e){console.warn('closed_log',e&&e.message);}
 }
 async function bkDoDelete(id,b,lg){
