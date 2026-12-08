@@ -27,7 +27,8 @@ function hhcCleanCondo(name,unit){
   var n=String(name||'').trim(),u=String(unit||'').trim();
   if(!n||!u)return {name:n,unit:u};
   var Nn=hhcCN(n),Nu=hhcCN(u);
-  if(Nn===Nu)return {name:n,unit:u};
+  // 두 칸이 똑같은 값(「MORI RESIDENCE 13-09」 / 「MORI RESIDENCE 13-09」)이면 끝의 동호수를 떼어 나눕니다 (2026-12-09)
+  if(Nn===Nu){var tt=hhcSplitTail(n);return tt?{name:tt.name,unit:tt.unit}:{name:n,unit:u};}
   // ① 동호수 칸에 콘도명까지 적은 경우
   if(Nn.length>=3&&Nu.indexOf(Nn)>=0){
     var u2=hhcTrimSep(u.replace(new RegExp(hhcPat(n),'i'),' '));
