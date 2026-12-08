@@ -1,10 +1,11 @@
 // ─────────────────────────────────────────────────────────────────────────────
-// GET /api/invlist?k={직원 링크 열쇠}&from=YYYY-MM-DD&to=YYYY-MM-DD   → 인보이스 내역 앱(invlist.html) 목록  (2026-12-08)
-// GET /api/invlist?manifest=1&k={열쇠}                                → 홈 화면 설치용 manifest
+// GET /api/acct?k={회계관리 열쇠}&from=YYYY-MM-DD&to=YYYY-MM-DD   → 회계관리 앱(acct.html) 인보이스 목록  (2026-12-08)
+// GET /api/acct?manifest=1&k={열쇠}                                → 홈 화면 설치용 manifest
 //
-//  · 열쇠: settings/work_link.staff[] 중 inv === true 로 켠 직원만 (관리자 앱 「직원 일정표 → 🔗 직원 링크」에서 직원마다 켜고 끔)
-//          settings/work_link.admin_key(관리자 열쇠)는 항상 허용
-//  · 청구액 0원 인보이스: settings/work_link.inv_zero === true 일 때만 직원에게 보냄 (관리자 열쇠는 항상 받음 · zero 표시)
+//  · 열쇠: settings/acct_link { admin_key, zero, staff:[{id,name,key,off,created_at,updated_at}] }
+//          관리자 화면 acct-admin.html 에서 직원을 추가하면 직원마다 열쇠가 생김(직원 일정표 열쇠와 별개).
+//          off === true(잠시 멈춤)인 직원은 열리지 않음. admin_key 는 관리자 화면 「내역 보기」 전용.
+//  · 청구액 0원 인보이스: settings/acct_link.zero === true 일 때만 직원에게 보냄 (관리자 열쇠는 항상 받음)
 //  · 기간은 최대 400일. 인보이스 날짜(date, YYYY-MM-DD) 기준.
 //  · 보내는 것: 인보이스 번호 · 날짜 · 고객명 · 상태 · 금액(청구액·서비스 총액·적립금/상품권/포인트 차감·세금·입금액)만.
 //    전화번호 · 주소 · 이메일 · 메모는 보내지 않는다. 자세한 내용은 고객용 인보이스 화면(hhc-invoice?view=)으로 연다.
@@ -22,7 +23,7 @@ const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 function manifest(k){
   const q = k ? '?k=' + encodeURIComponent(k) : '';
   return new Response(JSON.stringify({
-    name: 'HHC Invoice Book', short_name: 'HHC Invoices', id: '/invlist', start_url: '/invlist' + q, scope: '/invlist',
+    name: 'HHC 회계관리', short_name: 'HHC 회계관리', id: '/acct', start_url: '/acct' + q, scope: '/acct',
     display: 'standalone', background_color: '#F6F8FC', theme_color: '#0E2350',
     icons: [{ src: '/icon-192.png', sizes: '192x192', type: 'image/png' }, { src: '/icon-512.png', sizes: '512x512', type: 'image/png' }]
   }), { headers: { 'content-type': 'application/manifest+json; charset=utf-8', 'cache-control': 'no-store' } });
@@ -47,7 +48,7 @@ export async function onRequestGet(context){
   const q = new URL(request.url).searchParams;
   const k = String(q.get('k') || '').trim().slice(0, 80);
   if (q.get('manifest')) return manifest(/^[A-Za-z0-9_-]{8,80}$/.test(k) ? k : '');
-  if (rateLimited(request, 'invlist', 60)) return fail('too many requests', 429);
+  if (rateLimited(request, 'acct', 60)) return fail('too many requests', 429);
   if (!k) return fail('no-key', 403);
   const from = String(q.get('from') || ''), to = String(q.get('to') || '');
   if (!DATE_RE.test(from) || !DATE_RE.test(to) || from > to) return fail('bad-range', 400);
@@ -55,15 +56,15 @@ export async function onRequestGet(context){
   try{
     const now = Date.now();
     const [st, all] = await Promise.all([
-      getDoc(env, 'settings', 'work_link'),
+      getDoc(env, 'settings', 'acct_link'),
       (CACHE && now - CACHE_AT < 60e3) ? CACHE : listAll(env, 'invoices', 300, MASK)
     ]);
     if (all !== CACHE){ CACHE = all; CACHE_AT = now; }
     if (!st) return fail('bad-key', 403);
     const isAdmin = !!(st.admin_key && st.admin_key === k);
     const staff = isAdmin ? null : (Array.isArray(st.staff) ? st.staff : []).find(x => x && x.key === k && x.off !== true);
-    if (!isAdmin && !(staff && staff.inv === true)) return fail('bad-key', 403);
-    const showZero = isAdmin || st.inv_zero === true;
+    if (!isAdmin && !staff) return fail('bad-key', 403);
+    const showZero = isAdmin || st.zero === true;
     const rows = [];
     for (const x of all){
       const d = String(x.date || '');
@@ -73,7 +74,7 @@ export async function onRequestGet(context){
       rows.push(r);
     }
     rows.sort((a, b) => b.date.localeCompare(a.date) || b.id.localeCompare(a.id));
-    return json({ ok: true, staff: isAdmin ? '' : String(staff.name || ''), admin: isAdmin, zero: showZero, zeroSet: st.inv_zero === true, from, to, rows });
+    return json({ ok: true, staff: isAdmin ? '' : String(staff.name || ''), admin: isAdmin, zero: showZero, zeroSet: st.zero === true, from, to, rows });
   }catch(e){
     return fail(e.message === 'env-missing' ? 'server-not-configured' : 'server-error', 500);
   }

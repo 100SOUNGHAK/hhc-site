@@ -1,0 +1,242 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<meta name="robots" content="noindex,nofollow">
+<meta name="theme-color" content="#0E2350">
+<title>HHC 회계관리</title>
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="HHC 회계관리">
+<link rel="manifest" href="/acct-admin-manifest.json">
+<script type="module" src="/hhc-auth.js"></script>
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="icon" type="image/png" sizes="192x192" href="icon-192.png">
+<style>
+/* ─────────────────────────────────────────────────────────────
+   acct-admin.html — 회계관리 (관리자 앱 · 2026-12-08)
+   · 아래 탭 2개: 📊 내역 = /acct?k=admin_key 를 그대로 띄움(직원 앱과 같은 화면) · 👥 직원 = 볼 수 있는 직원 관리
+   · 직원마다 📱 설치 QR — 직원 휴대폰 카메라로 찍으면 /acct?k=열쇠&setup=1 이 열려 열쇠가 저장되고 「앱 설치」 안내가 뜸
+   · settings/acct_link { admin_key, zero, staff:[{id,name,key,off,created_at,updated_at}], updated_at, updated_by }
+       직원마다 /acct?k=열쇠 (직원 일정표 열쇠와 별개). 멈춤(off) · 열쇠 바꾸기 · 삭제로 한 사람만 막을 수 있음.
+       admin_key 는 「회계관리 열기」(관리자 보기) 전용 — 0원 인보이스를 항상 함께 봄. 직원에게 보내지 않음.
+   · zero = 청구액 0원 인보이스를 직원 앱에 보이기(true) / 숨기기(없음·false)
+   ───────────────────────────────────────────────────────────── */
+:root{--n:#0E2350;--n2:#16346E;--bl:#2563EB;--ink:#14192A;--ink2:#5A6478;--ink3:#98A1B4;--line:#E4E9F2;--soft:#F6F8FC;
+--ok:#0E9B63;--red:#DC2626;--gold:#C9A44C;--wa:#1FA855;
+--e1:0 1px 2px rgba(11,24,51,.09),0 5px 12px -3px rgba(11,24,51,.14);
+--e2:0 1px 2px rgba(11,24,51,.10),0 8px 16px -4px rgba(11,24,51,.16),0 26px 44px -14px rgba(11,24,51,.34)}
+*{margin:0;padding:0;box-sizing:border-box}
+html,body{height:100%}
+body{font-family:'Pretendard','Apple SD Gothic Neo','Noto Sans KR',-apple-system,sans-serif;background:#F1F4F9;color:var(--ink);-webkit-text-size-adjust:100%;
+  display:flex;flex-direction:column;overflow:hidden}
+.ac-pane{flex:1;min-height:0}
+.ac-pane[hidden]{display:none}
+#p-list iframe{width:100%;height:100%;border:0;display:block;background:#F6F8FC}
+#p-staff{overflow-y:auto;-webkit-overflow-scrolling:touch;padding:calc(14px + env(safe-area-inset-top)) 14px 28px}
+.ac-tabs{flex:none;display:grid;grid-template-columns:1fr 1fr;background:#fff;border-top:1px solid var(--line);padding:6px 10px calc(6px + env(safe-area-inset-bottom));
+  box-shadow:0 -8px 20px -14px rgba(14,35,80,.4)}
+.ac-tabs button{border:0;background:none;display:flex;flex-direction:column;align-items:center;gap:2px;padding:6px 0;font-size:12px;font-weight:800;color:var(--ink3);cursor:pointer;border-radius:10px}
+.ac-tabs button i{font-style:normal;font-size:20px;line-height:1;filter:grayscale(1);opacity:.6}
+.ac-tabs button.on{color:var(--n)}.ac-tabs button.on i{filter:none;opacity:1}
+/* 📱 설치 QR */
+.ac-qr{text-align:center}
+.ac-qr .qc{display:grid;place-items:center;margin:14px auto 0;width:232px;height:232px;padding:6px;background:#fff;border-radius:14px;box-shadow:0 0 0 1px var(--line)}
+.ac-qr .qc img,.ac-qr .qc canvas{width:220px!important;height:220px!important}
+.ac-qr .qu{font:600 11.5px/1.4 ui-monospace,Menlo,monospace;color:var(--ink3);margin-top:10px;word-break:break-all}
+.ac-dlg .ac-qrb{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:14px}
+.ac-dlg .ac-qrb .wa{background:var(--wa);color:#fff}
+button{font-family:inherit}
+.ac-wrap{max-width:560px;margin:0 auto;display:flex;flex-direction:column;gap:14px}
+.ac-hdr{display:flex;align-items:center;gap:10px}
+.ac-hdr h1{font-size:19px;font-weight:900;letter-spacing:-.02em;flex:1}
+.ac-hdr small{font-size:12px;color:var(--ink3);font-weight:700}
+
+
+.ac-card{background:#fff;border-radius:14px;box-shadow:var(--e1);overflow:hidden}
+.ac-ch{display:flex;align-items:center;gap:8px;padding:14px 15px 8px}
+.ac-ch h2{font-size:15px;font-weight:900;flex:1}
+.ac-ch span{font-size:12px;color:var(--ink3);font-weight:700}
+.ac-bd{padding:0 15px 15px}
+
+.ac-tg{display:flex;align-items:center;gap:12px;border-radius:12px;padding:12px 13px;background:var(--soft);border:1px solid #E6EBF3}
+.ac-tg span{flex:1;min-width:0}
+.ac-tg b{display:block;font-size:14px;color:var(--n)}
+.ac-tg small{display:block;font-size:12px;color:var(--ink3);line-height:1.5;margin-top:2px}
+.ac-tg.on{background:linear-gradient(180deg,#EFFAF4,#E4F5EC);border-color:#BFE6D3}.ac-tg.on b{color:#0B7A57}
+.ac-sw{flex:none;display:flex;background:#fff;border-radius:10px;padding:3px;box-shadow:0 0 0 1px var(--line)}
+.ac-sw button{border:0;background:none;font-size:13px;font-weight:800;color:var(--ink2);padding:8px 12px;border-radius:8px;cursor:pointer}
+.ac-sw button.on{background:var(--n);color:#fff}
+
+.ac-st{padding:14px 15px;border-top:1px solid #F0F3F8}
+.ac-sh{display:flex;align-items:center;gap:8px}
+.ac-sh b{font-size:16px;font-weight:900;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ac-sh small{margin-left:auto;font-size:11.5px;color:var(--ink3);font-weight:600;white-space:nowrap}
+.pill{display:inline-block;font-size:11px;font-weight:800;border-radius:999px;padding:3px 9px;background:rgba(14,155,99,.12);color:#0B7A4E;flex:none}
+.pill.off{background:#EEF1F7;color:var(--ink2)}
+.ac-url{margin-top:7px;background:var(--soft);border-radius:9px;padding:8px 10px;font-size:12px;font-weight:700;color:var(--ink2);word-break:break-all;font-variant-numeric:tabular-nums}
+.ac-st.off .ac-url{text-decoration:line-through;opacity:.6}
+.ac-acts{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin-top:9px}
+.ac-acts .qr{background:linear-gradient(160deg,#24468A,#0E2350);color:#fff}
+.ac-acts button{border:0;border-radius:10px;padding:10px 2px;font-size:12.5px;font-weight:800;cursor:pointer;background:var(--soft);color:var(--n2);white-space:nowrap;transition:transform .14s}
+.ac-acts button:active{transform:scale(.96)}
+.ac-acts .wa{background:var(--wa);color:#fff}
+.ac-acts .rot{background:#FBF5E6;color:#8F6F28}
+.ac-acts .del{background:#FDECEC;color:var(--red)}
+.ac-new{display:flex;gap:8px;padding:12px 15px 15px;border-top:1px solid #F0F3F8}
+.ac-new input{flex:1;min-width:0;border:1px solid var(--line);border-radius:11px;padding:11px 12px;font-size:16px;font-family:inherit;outline:none}
+.ac-new input:focus{border-color:var(--bl)}
+.ac-new button{flex:none;border:0;border-radius:11px;padding:0 16px;font-size:14px;font-weight:900;color:#fff;background:linear-gradient(160deg,#24468A,#0E2350);cursor:pointer}
+.ac-empty{padding:22px 16px;text-align:center;font-size:13px;color:var(--ink3);line-height:1.6;border-top:1px solid #F0F3F8}
+.ac-empty b{display:block;font-size:15px;color:var(--ink);margin-bottom:2px}
+.ac-steps{list-style:none;display:flex;flex-direction:column;gap:9px}
+.ac-steps li{display:flex;gap:10px;font-size:13.5px;line-height:1.5;color:var(--ink2)}
+.ac-steps i{flex:none;width:22px;height:22px;border-radius:50%;background:var(--soft);color:var(--n);font-style:normal;font-size:12px;font-weight:900;display:grid;place-items:center}
+.ac-steps b{color:var(--ink)}
+
+.ac-ov{position:fixed;inset:0;z-index:80;background:rgba(10,20,40,.45);display:flex;align-items:center;justify-content:center;padding:20px;opacity:0;pointer-events:none;transition:opacity .18s}
+.ac-ov.on{opacity:1;pointer-events:auto}
+.ac-dlg{width:100%;max-width:360px;background:#fff;border-radius:16px;padding:20px 18px 16px;box-shadow:var(--e2)}
+.ac-dlg b{display:block;font-size:16.5px;font-weight:900}
+.ac-dlg p{font-size:13.5px;color:var(--ink2);line-height:1.55;margin-top:8px;white-space:pre-line}
+.ac-dlg div{display:flex;gap:8px;margin-top:16px}
+.ac-dlg button{flex:1;border:0;border-radius:11px;padding:12px;font-size:14px;font-weight:900;cursor:pointer}
+.ac-dlg .no{background:var(--soft);color:var(--ink2)}.ac-dlg .yes{background:var(--n);color:#fff}
+.ac-toast{position:fixed;left:50%;bottom:calc(24px + env(safe-area-inset-bottom));transform:translateX(-50%) translateY(10px);z-index:90;background:rgba(20,25,42,.92);color:#fff;
+  font-size:13.5px;font-weight:700;padding:10px 16px;border-radius:999px;opacity:0;pointer-events:none;transition:opacity .2s,transform .2s;max-width:92vw;text-align:center}
+.ac-toast.on{opacity:1;transform:translateX(-50%)}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<div class="ac-pane" id="p-list"><iframe id="fr" title="회계관리 내역"></iframe></div>
+<div class="ac-pane" id="p-staff" hidden><div class="ac-wrap">
+  <div class="ac-hdr"><h1>👥 직원 · 설정</h1><small id="who"></small></div>
+
+  <section class="ac-card">
+    <div class="ac-ch"><h2>청구액 0원 인보이스</h2></div>
+    <div class="ac-bd">
+      <div class="ac-tg" id="zr"><span><b id="zr-b">불러오는 중…</b><small id="zr-s"></small></span>
+        <div class="ac-sw"><button type="button" data-z="1">보이기</button><button type="button" data-z="0">숨기기</button></div></div>
+    </div>
+  </section>
+
+  <section class="ac-card">
+    <div class="ac-ch"><h2>볼 수 있는 직원</h2><span id="cnt"></span></div>
+    <div id="list"><div class="ac-empty">불러오는 중…</div></div>
+    <form class="ac-new" id="new"><input id="nm" maxlength="30" placeholder="직원 이름 (예: Siti)" autocomplete="off"><button type="submit">＋ 추가</button></form>
+  </section>
+
+  <section class="ac-card">
+    <div class="ac-ch"><h2>직원 휴대폰에 설치하는 방법</h2></div>
+    <div class="ac-bd"><ol class="ac-steps">
+      <li><i>1</i><span>직원을 추가하고 <b>📱 설치 QR</b>을 누릅니다. 직원 휴대폰 카메라로 찍게 하거나, 「WhatsApp으로 보내기」로 보냅니다.</span></li>
+      <li><i>2</i><span>직원이 열면 그 직원 열쇠가 <b>자동으로 저장</b>되고, 화면 위에 <b>「📲 앱 설치」</b> 안내가 뜹니다.</span></li>
+      <li><i>3</i><span><b>안드로이드</b>는 「앱 설치」 한 번이면 끝, <b>아이폰</b>은 Safari 공유 버튼 → 「홈 화면에 추가」.</span></li>
+      <li><i>4</i><span>「멈춤」은 잠시 막기, 「열쇠 바꾸기」는 예전 링크·QR을 영구히 막고 새로 만듭니다.</span></li>
+    </ol></div>
+  </section>
+</div></div>
+<nav class="ac-tabs"><button type="button" class="on" data-t="list"><i>📊</i>내역</button><button type="button" data-t="staff"><i>👥</i>직원 · 설정</button></nav>
+<div class="ac-ov" id="qr"><div class="ac-dlg ac-qr"><b id="qr-t"></b><p>직원 휴대폰 카메라로 찍으면 회계관리가 열리고<br>설정과 「앱 설치」가 이어서 진행됩니다.</p>
+  <div class="qc" id="qr-c"></div><div class="qu" id="qr-u"></div>
+  <div class="ac-qrb"><button type="button" class="wa" data-q="wa">WhatsApp으로 보내기</button><button type="button" class="no" data-q="copy">링크 복사</button></div>
+  <div><button type="button" class="no" data-q="close">닫기</button></div></div></div>
+<div class="ac-ov" id="cf"><div class="ac-dlg"><b id="cf-t"></b><p id="cf-p"></p>
+  <div><button type="button" class="no" id="cf-no">취소</button><button type="button" class="yes" id="cf-yes">확인</button></div></div></div>
+<div class="ac-toast" id="toast"></div>
+
+<script type="module">
+import { initializeApp, getApps, getApp } from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-app.js';
+import { getFirestore, doc, getDoc, setDoc } from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js';
+const SITE='https://happyhomecare.com.my';
+const $=s=>document.querySelector(s);
+const esc=t=>String(t==null?'':t).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+function toast(t){const e=$('#toast');e.textContent=t;e.classList.add('on');clearTimeout(toast._t);toast._t=setTimeout(()=>e.classList.remove('on'),2600);}
+function ask(title,text,yes){return new Promise(res=>{$('#cf-t').textContent=title;$('#cf-p').textContent=text;$('#cf-yes').textContent=yes||'확인';
+  $('#cf').classList.add('on');const done=v=>{$('#cf').classList.remove('on');res(v);};$('#cf-no').onclick=()=>done(false);$('#cf-yes').onclick=()=>done(true);});}
+function newKey(){const a=new Uint8Array(18);crypto.getRandomValues(a);let s='';a.forEach(b=>s+=String.fromCharCode(b));return btoa(s).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');}
+function uid(p){return p+Date.now().toString(36)+Math.random().toString(36).slice(2,6);}
+const who=()=>String((window.HHCAuth&&window.HHCAuth.email)||'');
+function fmt(iso){const d=new Date(iso);if(isNaN(d))return '';return (d.getMonth()+1)+'/'+d.getDate();}
+const url=s=>SITE+'/acct?k='+s.key+'&setup=1';
+
+let db=null, LINK=null;
+async function load(){
+  const s=await getDoc(doc(db,'settings','acct_link'));
+  const d=s.exists()?s.data():{};let ch=false;
+  if(!Array.isArray(d.staff)){d.staff=[];ch=true;}
+  if(!d.admin_key){d.admin_key=newKey();ch=true;}
+  LINK=d;if(ch)await save();
+}
+async function save(){LINK.updated_at=new Date().toISOString();LINK.updated_by=who();await setDoc(doc(db,'settings','acct_link'),LINK);}
+async function change(fn,undo,ok){fn();try{await save();render();if(ok)toast(ok);}catch(e){undo();render();toast('저장하지 못했습니다: '+(e.message||''));}}
+
+function render(){
+  const fr=$('#fr'),src='/acct?k='+encodeURIComponent(LINK.admin_key)+'&lang=ko&embed=1';if(fr.getAttribute('src')!==src)fr.src=src;
+  const z=LINK.zero===true;
+  $('#zr').classList.toggle('on',z);
+  $('#zr-b').textContent=z?'직원 앱에 보이기':'직원 앱에서 숨기기';
+  $('#zr-s').textContent=z?'목록과 합계에 0원 인보이스(적립금 · 상품권으로 전액 차감된 것)도 나옵니다.':'0원 인보이스를 빼고 목록과 합계를 보여 줍니다. 관리자 보기에는 항상 나옵니다.';
+  document.querySelectorAll('#zr [data-z]').forEach(b=>b.classList.toggle('on',(b.dataset.z==='1')===z));
+  const L=LINK.staff||[];
+  $('#cnt').textContent=L.filter(s=>s.off!==true).length+'명 사용 중';
+  $('#list').innerHTML=L.length?L.map(s=>`<div class="ac-st${s.off?' off':''}" data-id="${esc(s.id)}">
+      <div class="ac-sh"><b>${esc(s.name||'(이름 없음)')}</b><span class="pill${s.off?' off':''}">${s.off?'멈춤':'사용 중'}</span><small>${s.updated_at?'열쇠 '+fmt(s.updated_at):''}</small></div>
+      <div class="ac-url">${esc(url(s))}</div>
+      <div class="ac-acts"><button type="button" class="qr" data-a="qr">📱 설치 QR</button><button type="button" class="wa" data-a="wa">WhatsApp</button><button type="button" data-a="copy">링크 복사</button>
+        <button type="button" data-a="off">${s.off?'다시 켜기':'멈춤'}</button><button type="button" class="rot" data-a="rot">열쇠 바꾸기</button><button type="button" class="del" data-a="del">삭제</button></div></div>`).join('')
+    :'<div class="ac-empty"><b>아직 볼 수 있는 직원이 없습니다</b>아래에 직원 이름을 넣고 「추가」를 누르세요.</div>';
+}
+function waText(s){return ['*Happy Home Care – Accounting*','','Hi '+(s.name||'')+', this is your personal link to the invoice list (daily · monthly · half-year · yearly totals):',url(s),'',
+  'Open the link and tap “Install app” at the top — it is set up for you automatically.','(iPhone: open in Safari → Share → Add to Home Screen)','Please do not share this link.','','— Happy Home Care'].join('\n');}
+// 📱 설치 QR
+function loadQR(){return window.QRCode?Promise.resolve():new Promise((ok,no)=>{const sc=document.createElement('script');sc.src='https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js';sc.onload=ok;sc.onerror=no;document.head.appendChild(sc);});}
+let QS=null;
+async function qrOpen(s){QS=s;const u=url(s);$('#qr-t').textContent='📱 '+s.name+' — 회계관리 설치 QR';$('#qr-u').textContent=u;$('#qr-c').innerHTML='';$('#qr').classList.add('on');
+  if(s.off)toast('⚠ 지금 멈춤 상태입니다 — 「다시 켜기」를 해야 열립니다');
+  try{await loadQR();new QRCode($('#qr-c'),{text:u,width:220,height:220,colorDark:'#0E2350',colorLight:'#ffffff',correctLevel:QRCode.CorrectLevel.M});}
+  catch(e){$('#qr-c').textContent='QR을 불러오지 못했습니다 — 링크를 복사해 보내 주세요';}}
+$('#qr').addEventListener('click',e=>{if(e.target.id==='qr'){$('#qr').classList.remove('on');return;}const b=e.target.closest('[data-q]');if(!b||!QS)return;const q=b.dataset.q;
+  if(q==='close')$('#qr').classList.remove('on');
+  if(q==='wa')window.open('https://api.whatsapp.com/send?text='+encodeURIComponent(waText(QS)),'_blank');
+  if(q==='copy')(navigator.clipboard?navigator.clipboard.writeText(url(QS)):Promise.reject()).then(()=>toast('✓ 링크를 복사했습니다')).catch(()=>toast('링크를 길게 눌러 복사하세요'));});
+// 아래 탭
+document.querySelector('.ac-tabs').addEventListener('click',e=>{const b=e.target.closest('[data-t]');if(!b)return;
+  document.querySelectorAll('.ac-tabs button').forEach(x=>x.classList.toggle('on',x===b));
+  $('#p-list').hidden=b.dataset.t!=='list';$('#p-staff').hidden=b.dataset.t!=='staff';});
+if(new URLSearchParams(location.search).get('v')==='staff')document.querySelector('.ac-tabs [data-t="staff"]').click();
+if('serviceWorker' in navigator&&location.protocol==='https:')navigator.serviceWorker.register('/sw.js').catch(()=>{});
+
+$('#zr').addEventListener('click',e=>{const b=e.target.closest('[data-z]');if(!b||!LINK)return;const on=b.dataset.z==='1';if(on===(LINK.zero===true))return;
+  const prev=LINK.zero;change(()=>{if(on)LINK.zero=true;else delete LINK.zero;},()=>{if(prev===true)LINK.zero=true;else delete LINK.zero;},on?'✓ 직원 앱에 0원 인보이스를 보입니다':'✓ 직원 앱에서 0원 인보이스를 숨깁니다');});
+$('#list').addEventListener('click',async e=>{
+  const b=e.target.closest('button[data-a]');if(!b)return;
+  const id=b.closest('.ac-st').dataset.id,s=LINK.staff.find(x=>x.id===id);if(!s)return;const a=b.dataset.a;
+  if(a==='copy'){(navigator.clipboard?navigator.clipboard.writeText(url(s)):Promise.reject()).then(()=>toast('✓ '+s.name+' 링크를 복사했습니다')).catch(()=>toast('링크를 길게 눌러 복사하세요'));}
+  if(a==='qr'){qrOpen(s);return;}
+  if(a==='wa')window.open('https://api.whatsapp.com/send?text='+encodeURIComponent(waText(s)),'_blank');
+  if(a==='off'){const was=s.off===true;change(()=>{if(was)delete s.off;else s.off=true;s.updated_at=new Date().toISOString();},()=>{if(was)s.off=true;else delete s.off;},
+    was?'✓ '+s.name+' 님이 다시 볼 수 있습니다':'✓ '+s.name+' 님 링크를 멈췄습니다');}
+  if(a==='rot'){if(!await ask(s.name+' 열쇠를 바꿀까요?','지금 쓰는 링크와 홈 화면 아이콘이 더 이상 열리지 않습니다.\n바꾼 뒤 새 링크를 다시 보내 주세요.','바꾸기'))return;
+    const old=s.key;change(()=>{s.key=newKey();s.updated_at=new Date().toISOString();},()=>{s.key=old;},'✓ 열쇠를 바꿨습니다 — 새 링크를 보내 주세요');}
+  if(a==='del'){if(!await ask(s.name+' 님을 삭제할까요?','이 직원의 회계관리 링크가 더 이상 열리지 않습니다.','삭제'))return;
+    const keep=LINK.staff;change(()=>{LINK.staff=LINK.staff.filter(x=>x.id!==id);},()=>{LINK.staff=keep;},'✓ 삭제했습니다');}
+});
+$('#new').addEventListener('submit',async e=>{e.preventDefault();const nm=$('#nm').value.trim();if(!nm||!LINK)return;
+  if(!await ask(nm+' 님이 볼 수 있게 할까요?','이 직원의 링크로 모든 인보이스의 고객명 · 금액 · 입금 상태를 볼 수 있습니다.\n회계 · 재무를 맡길 직원만 추가해 주세요.','추가'))return;
+  const t=new Date().toISOString(),s={id:uid('a'),name:nm,key:newKey(),created_at:t,updated_at:t};
+  change(()=>{LINK.staff.push(s);},()=>{LINK.staff=LINK.staff.filter(x=>x!==s);},'✓ '+nm+' 님을 추가했습니다 — 설치 QR을 찍게 하거나 보내 주세요');$('#nm').value='';setTimeout(()=>qrOpen(s),300);});
+
+try{
+  const CFG={apiKey:"AIzaSyAxAaB-CtySH2_ZHJKidwjbhn8ava6rM00",authDomain:"happywork-packageplan.firebaseapp.com",projectId:"happywork-packageplan",
+    storageBucket:"happywork-packageplan.firebasestorage.app",messagingSenderId:"101289103022",appId:"1:101289103022:web:d81aca7f3747dd26df673f"};
+  const app=getApps().length?getApp():initializeApp(CFG);
+  db=getFirestore(app);
+  (window.HHCAuth&&window.HHCAuth.ready?window.HHCAuth.ready:Promise.resolve()).then(()=>{$('#who').textContent=who();return load();}).then(render)
+    .catch(e=>{$('#list').innerHTML='<div class="ac-empty"><b>불러오지 못했습니다</b>'+esc(e.message||'')+' — 새로고침 해 주세요.</div>';});
+}catch(e){toast('연결 오류: '+(e.message||''));}
+</script>
+</body>
+</html>
