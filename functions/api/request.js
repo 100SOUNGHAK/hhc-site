@@ -68,6 +68,9 @@ function hhcPrefillSplit(nm,ad){
   var c=hhcCleanCondo(nm,a);
   var name=c.name,unit=a?c.unit:'';
   if(!unit){var t=hhcSplitTail(name);if(t){name=t.name;unit=t.unit;}}
+  // 끝이 호수 모양이 아니면 첫 숫자 단어부터를 동호수로 봅니다 — 「LIU LI GARDEN 06 J.VILLA 1.」 → 「LIU LI GARDEN」 / 「06 J.VILLA 1」 (2026-12-09)
+  if(!unit){var w=String(name).trim().split(/\s+/),k=0;while(k<w.length&&!/\d/.test(w[k]))k++;
+    if(k>0&&k<w.length&&w.slice(0,k).join('').length>=3){var u4=hhcTrimSep(w.slice(k).join(' '));if(u4){name=hhcTrimSep(w.slice(0,k).join(' '));unit=u4;}}}
   return {name:name,unit:unit};
 }
 
