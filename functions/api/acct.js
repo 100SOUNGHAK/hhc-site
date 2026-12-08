@@ -5,6 +5,8 @@
 //  · 열쇠: settings/acct_link { admin_key, zero, staff:[{id,name,key,off,created_at,updated_at}] }
 //          관리자 화면 acct-admin.html 에서 직원을 추가하면 직원마다 열쇠가 생김(직원 일정표 열쇠와 별개).
 //          off === true(잠시 멈춤)인 직원은 열리지 않음. admin_key 는 관리자 화면 「내역 보기」 전용.
+//  · &t=exp (2026-12-08) → 💰 비용관리: 비용청구 항목(expense_items) {id,date,cat,amount,note,claimed,photos[{url,thumb}]}
+//      기간은 항목 날짜(date) 기준. 청구서(expense_claims)·은행 계좌는 보내지 않음.
 //  · 청구액 0원 인보이스: settings/acct_link.zero === true 일 때만 직원에게 보냄 (관리자 열쇠는 항상 받음)
 //  · 기간은 최대 400일. 인보이스 날짜(date, YYYY-MM-DD) 기준.
 //  · 보내는 것: 인보이스 번호 · 날짜 · 고객명 · 상태 · 금액(청구액·서비스 총액·적립금/상품권/포인트 차감·세금·입금액)만.
@@ -16,6 +18,13 @@ import { getDoc, listAll, json, fail, rateLimited } from './_lib/fs.js';
 const MASK = ['id', 'date', 'status', 'total', 'paidAmount', 'creditUse', 'voucherAmt', 'pointUse', 'currency',
   'customer.name', '_t.tax', 'cust_hidden'];
 let CACHE = null, CACHE_AT = 0;
+const EXP_MASK = ['date', 'cat', 'amount', 'note', 'claimed', 'photos'];
+let ECACHE = null, ECACHE_AT = 0;
+function erow(x){
+  const ph = (Array.isArray(x.photos) ? x.photos : []).filter(p => p && /^https:\/\/firebasestorage\.googleapis\.com\//.test(String(p.url || '')))
+    .map(p => ({ url: String(p.url), thumb: String(p.thumb || p.url) }));
+  return { id: x.__id, date: String(x.date || ''), cat: String(x.cat || '기타'), amount: r2(x.amount), note: String(x.note || ''), claimed: x.claimed === true, photos: ph };
+}
 
 const r2 = n => Math.round((Number(n) || 0) * 100) / 100;
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
@@ -54,16 +63,23 @@ export async function onRequestGet(context){
   if (!DATE_RE.test(from) || !DATE_RE.test(to) || from > to) return fail('bad-range', 400);
   if ((Date.parse(to) - Date.parse(from)) / 864e5 > 400) return fail('bad-range', 400);
   try{
-    const now = Date.now();
+    const now = Date.now(), exp = q.get('t') === 'exp';
     const [st, all] = await Promise.all([
       getDoc(env, 'settings', 'acct_link'),
-      (CACHE && now - CACHE_AT < 60e3) ? CACHE : listAll(env, 'invoices', 300, MASK)
+      exp ? ((ECACHE && now - ECACHE_AT < 60e3) ? ECACHE : listAll(env, 'expense_items', 300, EXP_MASK))
+          : ((CACHE && now - CACHE_AT < 60e3) ? CACHE : listAll(env, 'invoices', 300, MASK))
     ]);
-    if (all !== CACHE){ CACHE = all; CACHE_AT = now; }
+    if (exp){ if (all !== ECACHE){ ECACHE = all; ECACHE_AT = now; } }
+    else if (all !== CACHE){ CACHE = all; CACHE_AT = now; }
     if (!st) return fail('bad-key', 403);
     const isAdmin = !!(st.admin_key && st.admin_key === k);
     const staff = isAdmin ? null : (Array.isArray(st.staff) ? st.staff : []).find(x => x && x.key === k && x.off !== true);
     if (!isAdmin && !staff) return fail('bad-key', 403);
+    if (exp){
+      const rows = all.map(erow).filter(r => DATE_RE.test(r.date) && r.date >= from && r.date <= to)
+        .sort((a, b) => b.date.localeCompare(a.date));
+      return json({ ok: true, t: 'exp', staff: isAdmin ? '' : String(staff.name || ''), admin: isAdmin, from, to, rows });
+    }
     const showZero = isAdmin || st.zero === true;
     const rows = [];
     for (const x of all){

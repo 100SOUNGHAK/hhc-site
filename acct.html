@@ -19,6 +19,8 @@
    · 청구액 0원 인보이스는 관리자 설정(settings/acct_link.zero)이 켜져 있을 때만 서버가 내려 준다.
    · 목록을 누르면 고객용 인보이스 화면(hhc-invoice?view=번호)을 이 안에서 연다.
    · 내보내기: CSV(엑셀에서 바로 열림 · UTF-8 BOM) · 인쇄/PDF
+   · 💳 매출관리 / 💰 비용관리 (2026-12-08): 위쪽 두 갈래. 비용은 비용관리(expense-admin)에 등록한 항목을 /api/acct?t=exp 로 받아 보기만 함.
+       관리자 앱 안(embed=1)은 매출만 — 관리자 비용관리는 expense-admin 화면을 씀.
    · 📲 설치 (setup=1 — 관리자 화면의 「📱 설치 QR」): 열쇠를 기기에 저장하고 맨 위에 설치 카드를 띄움.
        안드로이드 Chrome = 「앱 설치」 한 번 · 왓츠앱/카톡 안 브라우저 = Chrome 으로 열기 · 아이폰 = Safari 공유 → 홈 화면에 추가.
        설치 아이콘은 manifest(start_url 에 열쇠 포함)로 열려 다시 설정할 필요 없음. embed=1 은 관리자 앱 안에 띄울 때(설치 카드 없음).
@@ -63,6 +65,20 @@ button{font-family:inherit}
 .ivb-lang button{border:0;background:transparent;color:#aebadb;font-size:11px;font-weight:800;padding:7px 10px;border-radius:999px;cursor:pointer}
 .ivb-lang button.on{background:#fff;color:var(--n)}
 /* 기간 단위 (일 · 월 · 반기 · 1년) */
+.ivb-kind{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-top:12px}
+.ivb-kind button{border:0;border-radius:12px;padding:10px 0;font-size:14.5px;font-weight:800;cursor:pointer;background:rgba(255,255,255,.08);color:#C6D5F5;box-shadow:inset 0 0 0 1px rgba(255,255,255,.12);transition:background .16s,color .16s}
+.ivb-kind button.on{background:linear-gradient(180deg,#E3C98A,var(--gold5));color:#1B1405;box-shadow:0 6px 14px -8px rgba(201,164,76,.9)}
+html.emb .ivb-kind{display:none}
+/* 💰 비용 — 품목별 합계 */
+.ivb-cat{padding:4px 14px 12px}
+.ivb-cr{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 10px;padding:8px 0;align-items:baseline}
+.ivb-cr+.ivb-cr{border-top:1px solid #EEF1F7}
+.ivb-cr b{font-size:14px;font-weight:800;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ivb-cr em{font-style:normal;font-size:14px;font-weight:800;font-variant-numeric:tabular-nums;text-align:right}
+.ivb-cr i{grid-column:1/-1;display:block;height:6px;border-radius:999px;background:#EEF1F7;overflow:hidden}
+.ivb-cr i span{display:block;height:100%;border-radius:999px;background:linear-gradient(90deg,#16346E,#4C6FB8)}
+.ivb-cr small{font-size:11.5px;color:var(--ink3);font-weight:700;margin-left:6px}
+.ivb-ph{flex:none;width:40px;height:40px;border-radius:10px;object-fit:cover;background:var(--soft)}
 .ivb-seg{display:grid;grid-template-columns:repeat(5,1fr);gap:4px;margin-top:12px;padding:4px;background:rgba(255,255,255,.1);border-radius:13px}
 .ivb-seg button{border:0;background:transparent;color:#C6D5F5;font-size:14px;font-weight:800;padding:9px 0;border-radius:10px;cursor:pointer;transition:background .16s,color .16s}
 .ivb-seg button.on{background:#fff;color:var(--n);box-shadow:0 2px 6px -2px rgba(4,12,26,.5)}
@@ -218,6 +234,7 @@ html.emb .ivb-tr{display:none}html.emb .ivb-seg{margin-top:0}
       <div class="ivb-ttl"><b id="t-ttl">회계관리</b><small id="t-sub">HAPPY HOME CARE</small></div>
       <div class="ivb-lang"><button type="button" data-l="ko">한국어</button><button type="button" data-l="en">EN</button></div>
     </div>
+    <div class="ivb-kind" id="kind"><button type="button" data-k="s"></button><button type="button" data-k="e"></button></div>
     <div class="ivb-seg" id="seg">
       <button type="button" data-m="d"></button><button type="button" data-m="m"></button><button type="button" data-m="h"></button><button type="button" data-m="y"></button><button type="button" data-m="c"></button>
     </div>
@@ -248,7 +265,7 @@ html.emb .ivb-tr{display:none}html.emb .ivb-seg{margin-top:0}
 (function(){
 'use strict';
 var T={
-  ko:{ttl:'회계관리',seg:{d:'일별',m:'월별',h:'반기',y:'1년',c:'기간'},rgF:'시작일',rgT:'종료일',rgMax:'기간은 최대 400일까지 볼 수 있습니다',rgQ:[['w','최근 7일'],['30','최근 30일'],['lm','지난달'],['q','이번 분기'],['ytd','올해 1월부터']],billed:'청구 합계',cnt:'건수',paid:'입금',due:'미수',
+  ko:{ttl:'회계관리',kS:'💳 매출관리',kE:'💰 비용관리',eTot:'비용 합계',eClm:'청구완료',eUn:'미청구',eCat:'품목별 합계',eNoPh:'영수증 사진이 없습니다',eEmpty:'이 기간에 등록된 비용이 없습니다',eSearch:'품목 · 내용 검색',eCsvH:['날짜','품목','내용','금액','청구 여부','영수증'],eReceipt:'영수증',seg:{d:'일별',m:'월별',h:'반기',y:'1년',c:'기간'},rgF:'시작일',rgT:'종료일',rgMax:'기간은 최대 400일까지 볼 수 있습니다',rgQ:[['w','최근 7일'],['30','최근 30일'],['lm','지난달'],['q','이번 분기'],['ytd','올해 1월부터']],billed:'청구 합계',cnt:'건수',paid:'입금',due:'미수',
     gross:'서비스 총액',ded:'적립금·상품권 차감',tax:'세금',all:'전체',fPaid:'입금완료',fDue:'미수',search:'고객명 · 번호 검색',
     st:{paid:'결제완료',billing:'청구중',overdue:'연체'},zero:'0원',n:'건',csv:'엑셀로 내보내기',print:'인쇄 · PDF',back:'목록',newWin:'새 창',
     month:'월',monthly:'월별 합계',mHint:'월을 누르면 그 달 인보이스 목록이 열립니다.',h1:'상반기',h2:'하반기',
@@ -262,7 +279,7 @@ var T={
     ios1:'아래쪽 <b>공유 버튼(□↑)</b>을 누릅니다',ios2:'<b>홈 화면에 추가</b>를 누릅니다',ios3:'홈 화면의 <b>HHC 회계관리</b> 아이콘으로 엽니다',
     and1:'오른쪽 위 <b>⋮</b> 를 누릅니다',and2:'<b>앱 설치</b> 또는 <b>홈 화면에 추가</b>를 누릅니다',
     done:'설치 완료',doneS:'이제 홈 화면의 HHC 회계관리 아이콘으로 여세요.',later:'나중에 하기'},
-  en:{ttl:'Accounting',seg:{d:'Day',m:'Month',h:'Half',y:'Year',c:'Range'},rgF:'From',rgT:'To',rgMax:'A range can be up to 400 days',rgQ:[['w','Last 7 days'],['30','Last 30 days'],['lm','Last month'],['q','This quarter'],['ytd','Year to date']],billed:'Total billed',cnt:'Invoices',paid:'Paid',due:'Unpaid',
+  en:{ttl:'Accounting',kS:'💳 Sales',kE:'💰 Expenses',eTot:'Total expenses',eClm:'Claimed',eUn:'Not claimed',eCat:'By category',eNoPh:'No receipt photo',eEmpty:'No expenses in this period',eSearch:'Search category · note',eCsvH:['Date','Category','Note','Amount','Claimed','Receipt'],eReceipt:'Receipt',seg:{d:'Day',m:'Month',h:'Half',y:'Year',c:'Range'},rgF:'From',rgT:'To',rgMax:'A range can be up to 400 days',rgQ:[['w','Last 7 days'],['30','Last 30 days'],['lm','Last month'],['q','This quarter'],['ytd','Year to date']],billed:'Total billed',cnt:'Invoices',paid:'Paid',due:'Unpaid',
     gross:'Service total',ded:'credit · voucher used',tax:'Tax',all:'All',fPaid:'Paid',fDue:'Unpaid',search:'Search customer · no.',
     st:{paid:'Paid',billing:'Billing',overdue:'Overdue'},zero:'RM 0',n:'',csv:'Export to Excel',print:'Print · PDF',back:'List',newWin:'Open',
     month:'Month',monthly:'Monthly totals',mHint:'Tap a month to see its invoices.',h1:'1st half',h2:'2nd half',
@@ -277,12 +294,14 @@ var T={
     and1:'Tap <b>⋮</b> at the top right',and2:'Tap <b>Install app</b> or <b>Add to Home screen</b>',
     done:'Installed',doneS:'Open it from the HHC 회계관리 icon on your home screen.',later:'Later'}
 };
+var CATS_EN={'유류비':'Fuel','차량관리비':'Vehicle Maintenance','교통비':'Transport','식대':'Meals','자재비':'Materials','커튼세탁비':'Curtain Cleaning','비품 및 장비':'Supplies & Equipment','통신비':'Communication','전기료':'Electricity','수도료':'Water','임대료(29 Kepong)':'Rent (29 Kepong)','임대료(139 Nadia)':'Rent (139 Nadia)','직원급여':'Staff Salary','기타':'Others'};
+function catName(c){return S.lang==='en'?(CATS_EN[c]||c):c;}
 var MON_EN=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
 var $=function(s){return document.querySelector(s);};
 var esc=function(s){return String(s==null?'':s).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];});};
 var K=window.__IK||'';
-var S={lang:'en',mode:'m',a:null,f:'all',q:'',data:null,key:'',err:'',staff:'',zero:false};
-try{S.lang=localStorage.getItem('hhc_acct_lang')||'en';S.mode=localStorage.getItem('hhc_acct_mode')||'m';}catch(e){}
+var S={kind:'s',lang:'en',mode:'m',a:null,f:'all',q:'',data:null,key:'',err:'',staff:'',zero:false};
+try{S.kind=localStorage.getItem('hhc_acct_kind')==='e'?'e':'s';S.lang=localStorage.getItem('hhc_acct_lang')||'en';S.mode=localStorage.getItem('hhc_acct_mode')||'m';}catch(e){}
 var qs=new URLSearchParams(location.search);if(qs.get('lang')==='ko'||qs.get('lang')==='en')S.lang=qs.get('lang');
 if(['d','m','h','y','c'].indexOf(qs.get('mode'))>=0)S.mode=qs.get('mode');
 try{S.cf=localStorage.getItem('hhc_acct_cf')||'';S.ct=localStorage.getItem('hhc_acct_ct')||'';}catch(e){}
@@ -293,7 +312,7 @@ var UA=navigator.userAgent,IS_IOS=/iPhone|iPad|iPod/i.test(UA)||(navigator.platf
 var IS_INAPP=/KAKAOTALK|WhatsApp|Line\/|FBAN|FBAV|FB_IAB|Instagram|NAVER\(inapp|; wv\)/i.test(UA);
 var IS_IOS_SAFARI=IS_IOS&&/Safari/i.test(UA)&&!/CriOS|FxiOS|EdgiOS|GSA/i.test(UA)&&!IS_INAPP;
 var STANDALONE=(window.matchMedia&&matchMedia('(display-mode: standalone)').matches)||navigator.standalone===true;
-var EMBED=qs.get('embed')==='1';if(EMBED)document.documentElement.classList.add('emb');
+var EMBED=qs.get('embed')==='1';if(EMBED)S.kind='s';if(qs.get('kind')==='e'&&!EMBED)S.kind='e';if(EMBED)document.documentElement.classList.add('emb');
 var SET={show:false,ev:null,done:false};
 try{SET.show=!EMBED&&!STANDALONE&&(qs.get('setup')==='1'||localStorage.getItem('hhc_acct_set')==='1');if(SET.show)localStorage.setItem('hhc_acct_set','1');}catch(e){}
 if(qs.get('setup')){try{qs.delete('setup');history.replaceState(null,'',location.pathname+'?'+qs.toString()+location.hash);}catch(e){}}
@@ -379,25 +398,28 @@ function num(v){return (Number(v)||0).toLocaleString('en-US',{minimumFractionDig
 // ── 자료 ──
 var CACHE={};
 function load(){
-  var r=range(),ck=r[0]+'|'+r[1];
+  var r=range(),ck=S.kind+'|'+r[0]+'|'+r[1];
   if(!K){S.err='nokey';render();return;}
   if(CACHE[ck]){S.data=CACHE[ck];S.key=ck;S.err='';render();return;}
   S.data=null;S.err='';render();
-  fetch('/api/acct?k='+encodeURIComponent(K)+'&from='+r[0]+'&to='+r[1],{cache:'no-store'})
+  fetch('/api/acct?k='+encodeURIComponent(K)+'&from='+r[0]+'&to='+r[1]+(S.kind==='e'?'&t=exp':''),{cache:'no-store'})
     .then(function(res){return res.json().then(function(j){return {s:res.status,j:j};});})
     .then(function(o){
-      if(ck!==range().join('|'))return;
+      if(ck!==S.kind+'|'+range().join('|'))return;
       if(!o.j||!o.j.ok){S.err=o.s===403?'badkey':'err';render();return;}
-      CACHE[ck]=o.j.rows||[];S.staff=o.j.staff||'';S.zero=!!o.j.zero;S.admin=!!o.j.admin;
+      CACHE[ck]=(o.j.rows||[]).map(function(x){return o.j.t==='exp'?expRow(x):x;});S.staff=o.j.staff||'';S.zero=!!o.j.zero;S.admin=!!o.j.admin;
       S.data=CACHE[ck];S.key=ck;render();
-    }).catch(function(){if(ck===range().join('|')){S.err='err';render();}});
+    }).catch(function(){if(ck===S.kind+'|'+range().join('|')){S.err='err';render();}});
 }
+// 💰 비용 항목 → 매출과 같은 모양 (합계·월별 표를 같이 씀): total=금액, paid=청구완료분, due=미청구분
+function expRow(x){var a=Number(x.amount)||0;return {exp:true,id:x.id,date:x.date,cat:x.cat,note:x.note,photos:x.photos||[],claimed:!!x.claimed,
+  name:x.cat,total:a,paid:x.claimed?a:0,due:x.claimed?0:a,gross:a,credit:0,voucher:0,tax:0,cur:'RM',st:x.claimed?'paid':'billing'};}
 function filtered(){
   var q=S.q.trim().toLowerCase().replace(/\s+/g,'');
   return (S.data||[]).filter(function(x){
     if(S.f==='paid'&&x.st!=='paid')return false;
     if(S.f==='due'&&!(x.due>0.005))return false;
-    if(q&&(x.name+x.id).toLowerCase().replace(/\s+/g,'').indexOf(q)<0)return false;
+    if(q&&(x.exp?(x.cat+catName(x.cat)+x.note):(x.name+x.id)).toLowerCase().replace(/\s+/g,'').indexOf(q)<0)return false;
     return true;
   });
 }
@@ -414,6 +436,10 @@ function pill(x){
 }
 function rowHtml(x,showDate){
   var p=parts(x.date);
+  if(x.exp){var ph=x.photos[0];
+    return '<button type="button" class="ivb-row" data-eid="'+esc(x.id)+'">'+(ph?'<img class="ivb-ph" loading="lazy" alt="" src="'+esc(ph.thumb)+'">':'')+
+      '<div class="ivb-bd"><div class="ivb-nm">'+esc(catName(x.cat))+'</div><div class="ivb-no">'+esc(x.note||'—')+'</div></div>'+
+      '<div class="ivb-am"><b>'+money(x.total,'RM')+'</b><span class="pill'+(x.claimed?'':' wait')+'">'+esc(x.claimed?L().eClm:L().eUn)+'</span></div>'+(ph?CHEV:'')+'</button>';}
   return '<button type="button" class="ivb-row" data-id="'+esc(x.id)+'"><div class="ivb-bd"><div class="ivb-nm">'+esc(x.name||'—')+'</div>'+
     '<div class="ivb-no">'+esc(x.id)+(showDate?' · '+(S.lang==='ko'?p.m+'.'+p.d:p.d+' '+MON_EN[p.m-1]):'')+'</div></div>'+
     '<div class="ivb-am"><b class="'+(x.zero?'zero':'')+'">'+money(x.total,x.cur)+'</b>'+pill(x)+'</div>'+CHEV+'</button>';
@@ -423,6 +449,8 @@ function render(){
   var l=L();
   document.documentElement.lang=S.lang;
   $('#t-ttl').textContent=l.ttl;
+  var E=S.kind==='e';
+  document.querySelectorAll('#kind button').forEach(function(b){b.textContent=b.dataset.k==='e'?l.kE:l.kS;b.classList.toggle('on',b.dataset.k===S.kind);});
   $('#t-sub').textContent=S.staff?'HAPPY HOME CARE · '+S.staff:'HAPPY HOME CARE';
   document.querySelectorAll('.ivb-lang button').forEach(function(b){b.classList.toggle('on',b.dataset.l===S.lang);});
   document.querySelectorAll('#seg button').forEach(function(b){b.textContent=l.seg[b.dataset.m];b.classList.toggle('on',b.dataset.m===S.mode);});
@@ -442,22 +470,28 @@ function render(){
   if(S.err){m.innerHTML=empty(l.err,l.errS);return;}
   if(!S.data){m.innerHTML='<div class="ivb-load">'+(S.lang==='ko'?'불러오는 중…':'Loading…')+'</div>';return;}
   var rows=filtered(),t=sum(rows),cur=(S.data[0]&&S.data[0].cur)||'RM';
-  var h=setupHtml()+'<section class="ivb-hero"><div class="k">'+esc(l.billed)+(S.zero?' · '+esc(l.zeroOn):'')+'</div>'+
+  var h=setupHtml()+'<section class="ivb-hero"><div class="k">'+esc(E?l.eTot:l.billed)+(!E&&S.zero?' · '+esc(l.zeroOn):'')+'</div>'+
     '<div class="v"><span>'+esc(cur)+'</span>'+num(t.total)+'</div>'+
-    (t.ded>0.005?'<div class="s">'+esc(l.gross)+' '+money(t.gross,cur)+'<br>'+esc(l.ded)+' − '+money(t.ded,cur)+'</div>':'')+
+    (!E&&t.ded>0.005?'<div class="s">'+esc(l.gross)+' '+money(t.gross,cur)+'<br>'+esc(l.ded)+' − '+money(t.ded,cur)+'</div>':'')+
     '<div class="m"><div><div class="k2">'+esc(l.cnt)+'</div><div class="v2">'+t.n+(l.n?' '+l.n:'')+'</div></div>'+
-    '<div><div class="k2">'+esc(l.paid)+'</div><div class="v2 ok">'+num(t.paid)+'</div></div>'+
-    '<div><div class="k2">'+esc(l.due)+'</div><div class="v2'+(t.due>0.005?' due':'')+'">'+num(t.due)+'</div></div></div></section>';
-  if(!S.data.length){m.innerHTML=h+empty(l.empty,l.emptyS);return;}
+    '<div><div class="k2">'+esc(E?l.eClm:l.paid)+'</div><div class="v2 ok">'+num(t.paid)+'</div></div>'+
+    '<div><div class="k2">'+esc(E?l.eUn:l.due)+'</div><div class="v2'+(t.due>0.005?' due':'')+'">'+num(t.due)+'</div></div></div></section>';
+  if(!S.data.length){m.innerHTML=h+empty(E?l.eEmpty:l.empty,l.emptyS);return;}
   h+='<div class="ivb-flt"><button type="button" class="ivb-chip'+(S.f==='all'?' on':'')+'" data-f="all">'+esc(l.all)+'</button>'+
-    '<button type="button" class="ivb-chip'+(S.f==='paid'?' on':'')+'" data-f="paid">'+esc(l.fPaid)+'</button>'+
-    '<button type="button" class="ivb-chip'+(S.f==='due'?' on':'')+'" data-f="due">'+esc(l.fDue)+'</button>'+
-    '<input class="ivb-q" id="q" type="search" placeholder="'+esc(l.search)+'" value="'+esc(S.q)+'"></div>';
+    '<button type="button" class="ivb-chip'+(S.f==='paid'?' on':'')+'" data-f="paid">'+esc(E?l.eClm:l.fPaid)+'</button>'+
+    '<button type="button" class="ivb-chip'+(S.f==='due'?' on':'')+'" data-f="due">'+esc(E?l.eUn:l.fDue)+'</button>'+
+    '<input class="ivb-q" id="q" type="search" placeholder="'+esc(E?l.eSearch:l.search)+'" value="'+esc(S.q)+'"></div>';
   if(!rows.length){m.innerHTML=h+empty(l.noMatch,l.noMatchS);bindQ();return;}
+  if(E){ // 품목별 합계 (큰 순서)
+    var bc={};rows.forEach(function(x){var c=bc[x.cat]=bc[x.cat]||{n:0,a:0};c.n++;c.a+=x.total;});
+    var cl=Object.keys(bc).sort(function(a,b){return bc[b].a-bc[a].a;}),mx=cl.length?bc[cl[0]].a:1;
+    h+='<div class="ivb-card"><div class="ivb-gh"><b>'+esc(l.eCat)+'</b><span>'+cl.length+'</span></div><div class="ivb-cat">'+cl.map(function(c){
+      return '<div class="ivb-cr"><b>'+esc(catName(c))+'<small>'+bc[c].n+(S.lang==='ko'?'건':'')+'</small></b><em>'+num(bc[c].a)+'</em><i><span style="width:'+Math.max(3,Math.round(bc[c].a/(mx||1)*100))+'%"></span></i></div>';}).join('')+'</div></div>';
+  }
   if(S.mode==='h'||S.mode==='y'||(S.mode==='c'&&days(S.cf,S.ct)>62)){
     var r=range(),p0=parts(r[0]),p1=parts(r[1]),by={},multiY=p0.y!==p1.y;
     rows.forEach(function(x){var k=x.date.slice(0,7);(by[k]=by[k]||[]).push(x);});
-    h+='<div class="ivb-card"><div class="ivb-gh"><b>'+esc(l.monthly)+'</b></div><table class="ivb-mt"><thead><tr><th>'+esc(l.month)+'</th><th>'+esc(l.cnt)+'</th><th>'+esc(l.billed)+'</th><th>'+esc(l.due)+'</th></tr></thead><tbody>';
+    h+='<div class="ivb-card"><div class="ivb-gh"><b>'+esc(l.monthly)+'</b></div><table class="ivb-mt"><thead><tr><th>'+esc(l.month)+'</th><th>'+esc(l.cnt)+'</th><th>'+esc(E?l.eTot:l.billed)+'</th><th>'+esc(E?l.eUn:l.due)+'</th></tr></thead><tbody>';
     for(var yy=p0.y,mm=p0.m;yy<p1.y||(yy===p1.y&&mm<=p1.m);mm===12?(yy++,mm=1):mm++){
       var k=yy+'-'+pad(mm),s=sum(by[k]||[]);
       h+='<tr data-mo="'+k+'"'+(s.n?'':' class="nil"')+'><td>'+(S.lang==='ko'?(multiY?String(yy).slice(2)+'년 ':'')+mm+'월':MON_EN[mm-1]+(multiY?' '+String(yy).slice(2):''))+'</td><td>'+s.n+'</td><td class="t">'+num(s.total)+'</td><td'+(s.due>0.005?' class="d"':'')+'>'+num(s.due)+'</td></tr>';
@@ -483,13 +517,20 @@ function bindQ(){var q=$('#q');if(!q)return;q.addEventListener('input',function(
 function csv(){
   var rows=filtered().slice().sort(function(a,b){return a.date.localeCompare(b.date)||a.id.localeCompare(b.id);});if(!rows.length)return;
   var l=L(),t=sum(rows),c=function(v){v=String(v==null?'':v);return /[",\n]/.test(v)?'"'+v.replace(/"/g,'""')+'"':v;},f=function(n){return (Number(n)||0).toFixed(2);};
+  if(S.kind==='e'){var o2=[l.eCsvH.join(',')];
+    rows.forEach(function(x){o2.push([x.date,catName(x.cat),x.note,f(x.total),x.claimed?l.eClm:l.eUn,(x.photos[0]&&x.photos[0].url)||''].map(c).join(','));});
+    o2.push([l.csvTot,t.n+'','',f(t.total),'',''].map(c).join(','));
+    var r2=range();saveCsv(o2,'HHC-expenses-'+(S.mode==='c'?r2[0]+'_'+r2[1]:S.mode==='d'?r2[0]:S.mode==='m'?r2[0].slice(0,7):S.mode==='h'?r2[0].slice(0,4)+'-H'+(parts(r2[0]).m<=6?1:2):r2[0].slice(0,4))+'.csv');return;}
   var out=[l.csvH.join(',')];
   rows.forEach(function(x){out.push([x.date,x.id,x.name,x.zero?l.zero:l.st[x.st],f(x.gross),f(x.credit),f(x.voucher),f(x.tax),f(x.total),f(x.paid),f(x.due)].map(c).join(','));});
   out.push([l.csvTot,'',t.n+'','',f(t.gross),'','',f(t.tax),f(t.total),f(t.paid),f(t.due)].map(c).join(','));
   var r=range(),name='HHC-invoices-'+(S.mode==='c'?r[0]+'_'+r[1]:S.mode==='d'?r[0]:S.mode==='m'?r[0].slice(0,7):S.mode==='h'?r[0].slice(0,4)+'-H'+(parts(r[0]).m<=6?1:2):r[0].slice(0,4))+'.csv';
+  saveCsv(out,name);
+}
+function saveCsv(out,name){
   var blob=new Blob(['﻿'+out.join('\r\n')],{type:'text/csv;charset=utf-8'});
   var a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name;document.body.appendChild(a);a.click();
-  setTimeout(function(){URL.revokeObjectURL(a.href);a.remove();},1500);toast(l.saved+' · '+name);
+  setTimeout(function(){URL.revokeObjectURL(a.href);a.remove();},1500);toast(L().saved+' · '+name);
 }
 var _tt=0;function toast(s){var e=$('#toast');e.textContent=s;e.classList.add('on');clearTimeout(_tt);_tt=setTimeout(function(){e.classList.remove('on');},2400);}
 
@@ -499,6 +540,14 @@ function openInv(id){
   $('#ov-n').textContent=id;$('#ov-a').href=u;$('#ov-f').src=u;
   $('#ov').classList.add('on');$('#ov').setAttribute('aria-hidden','false');
   try{history.pushState({inv:id},'');}catch(e){}
+}
+function openExp(id){
+  var x=(S.data||[]).find(function(r){return r.id===id;});if(!x)return;
+  if(!x.photos.length){toast(L().eNoPh);return;}
+  var u=x.photos[0].url;
+  $('#ov-n').textContent=L().eReceipt+' · '+catName(x.cat);$('#ov-a').href=u;$('#ov-f').src=u;
+  $('#ov').classList.add('on');$('#ov').setAttribute('aria-hidden','false');
+  try{history.pushState({exp:id},'');}catch(e){}
 }
 function closeInv(fromPop){
   if(!$('#ov').classList.contains('on'))return;
@@ -513,6 +562,8 @@ $('#ov-x').addEventListener('click',function(){closeInv(false);});
 $('#seg').addEventListener('click',function(e){var b=e.target.closest('button[data-m]');if(!b||b.dataset.m===S.mode)return;
   S.mode=b.dataset.m;try{localStorage.setItem('hhc_acct_mode',S.mode);}catch(_){}load();});
 $('#prev').addEventListener('click',function(){shift(-1);load();});
+$('#kind').addEventListener('click',function(e){var b=e.target.closest('button[data-k]');if(!b||b.dataset.k===S.kind)return;
+  S.kind=b.dataset.k;S.f='all';S.q='';try{localStorage.setItem('hhc_acct_kind',S.kind);}catch(_){}load();});
 // 📅 연도 고르기 — 지금 단위(일·월·반기·1년)는 그대로, 연도만 바꿈 (미래 날짜면 그해 오늘까지로)
 $('#yr').addEventListener('change',function(){var y=+this.value,p=parts(S.a);if(!y||y===p.y)return;
   var d=ymd(y,p.m,Math.min(p.d,lastDay(y,p.m)));if(d>myToday())d=myToday();S.a=d;load();});
@@ -530,7 +581,7 @@ $('#main').addEventListener('click',function(e){
     if(a==='copy'){var u=location.origin+location.pathname+'?k='+encodeURIComponent(K)+'&setup=1';(navigator.clipboard?navigator.clipboard.writeText(u):Promise.reject()).then(function(){toast(L().copied);}).catch(function(){prompt('',u);});}
     return;}
   var c=e.target.closest('.ivb-chip');if(c){S.f=c.dataset.f;render();return;}
-  var r=e.target.closest('.ivb-row');if(r){openInv(r.dataset.id);return;}
+  var r=e.target.closest('.ivb-row');if(r){if(r.dataset.eid)openExp(r.dataset.eid);else openInv(r.dataset.id);return;}
   var mo=e.target.closest('tr[data-mo]');if(mo){S.mode='m';S.a=mo.dataset.mo+'-01';try{localStorage.setItem('hhc_acct_mode','m');}catch(_){}load();window.scrollTo(0,0);}
 });
 $('#b-csv').addEventListener('click',csv);
