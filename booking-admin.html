@@ -898,6 +898,10 @@ html.sa body:has(.app-body.active){padding-left:200px}
 .nx-cdn{color:var(--text3)}
 .nx-dl a{color:#2563EB;font-weight:700;text-decoration:none}
 .nx-ab{display:flex;gap:6px;margin-top:8px;align-items:center}
+/* (2026-12-08) 응답 대기 카드 단추 3개 — 같은 폭 3칸 · 좁으면 두 줄로 (글자 겹침 방지) */
+.nx-ab.nx-ab3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr))}
+.nx-ab.nx-ab3 .nx-b{display:flex;min-width:0;padding:0 5px;white-space:normal;text-align:center;line-height:1.2;word-break:keep-all;font-size:12.5px;letter-spacing:-.02em}
+.nx-b.red{background:#FDECEC;color:var(--red)}
 .nx-ab .nx-b{height:42px;border-radius:11px}
 .nx-ab .nx-ib{width:42px;height:42px;border-radius:11px}
 .nx-ab details.rmore>summary{width:42px;height:42px;border-radius:11px;background:var(--surface);border:0}
@@ -1065,7 +1069,7 @@ html.sa body:has(.app-body.active){padding-left:200px}
 </head>
 <body>
 <script>if(self===top)document.documentElement.classList.add('sa');</script>
-<script src="/hhc-sendmsg.js?v=20261207h"></script><!-- hhc-sendmsg.js 를 고치면 v= 숫자도 바꿉니다 (예전 파일이 남아 있지 않게) -->
+<script src="/hhc-sendmsg.js?v=20261208m"></script><!-- hhc-sendmsg.js 를 고치면 v= 숫자도 바꿉니다 (예전 파일이 남아 있지 않게) -->
 <script src="/hhc-loc.js" defer></script>
 <script type="module" src="/hhc-locsync.js?v=20261201a"></script><!-- 📍 고객 위치 연동 · 변경 승인 (2026-11-17) -->
 <!-- ══ 좌측 고정 메뉴 (독립 실행 + 로그인 후에만 표시 — 관리자 허브 안에서는 자동 숨김) ══ -->
@@ -3466,7 +3470,7 @@ function renderList(){
         ${b.status==='confirmed'&&!isDoneBooking(b)?`<button onclick="reschedBooking('${b.__id}')"><i>🔁</i>일정 취소 · 새 일정 안내</button>`:''}
         <button onclick="bkChgOpen('${b.__id}')"><i>📨</i>변경 · 취소 안내장</button>
         <button onclick="bkItmSend('${b.__id}')"><i>🧾</i>품목 · 수량 변경 안내</button>
-        ${b.status==='waiting'||!b.status?`<button onclick="bkrOpen('${b.__id}')"><i>🔔</i>날짜 선택 다시 안내</button>`:''}
+        ${b.status==='waiting'||!b.status?`<button onclick="bkrOpen('${b.__id}')"><i>🔔</i>날짜 선택 다시 안내</button><button onclick="bkFullOpen('${b.__id}')"><i>📅</i>일정 마감 안내 · 신청 삭제</button>`:''}
         ${b.status!=='waiting'?`<button onclick="toWaitingBooking('${b.__id}')"><i>⏳</i>대기중으로 변경</button><div class="sep"></div>`:''}
         <button class="dgr" onclick="deleteBooking('${b.__id}')"><i>🗑</i>예약 삭제</button>
       </div>
@@ -3620,7 +3624,9 @@ function renderList(){
         <div class="nx-l2">${cand?`<span class="nx-cand">${cand}</span>`:`<span class="nx-sm"><span class="rmk">${escHtml(b.customer_memo||'고객 응답 대기')}</span></span>`}<button class="nx-qa sub" onclick="sendWA('${b.__id}')">🔁 링크</button></div>
         ${bkqLine(b)}
         <div class="nx-ex">${dl(b)}
-          <div class="nx-ab"><button class="nx-b sub" onclick="sendWA('${b.__id}')">🔁 링크 다시 보내기</button><button class="nx-b pri" onclick="bkrOpen('${b.__id}')">🔔 날짜 선택 다시 안내</button><button class="nx-b ok" onclick="confirmBookingManual('${b.__id}')">✓ 수기 확정</button></div>
+          <div class="nx-ab nx-ab3">${dates.length&&!CS.open
+            ?`<button class="nx-b sub" onclick="startEditList('${b.__id}')">✏️ 새 후보</button><button class="nx-b red" onclick="bkFullOpen('${b.__id}')">🗑 마감 삭제</button>`
+            :`<button class="nx-b sub" onclick="sendWA('${b.__id}')">🔁 링크 재발송</button><button class="nx-b pri" onclick="bkrOpen('${b.__id}')">🔔 다시 안내</button>`}<button class="nx-b ok" onclick="confirmBookingManual('${b.__id}')">✓ 수기 확정</button></div>
           ${tools(b,'',`<button class="nx-b sub" onclick="sendKakao('${b.__id}')">📤 안내 보내기</button>`)}
         </div>
       </div>
@@ -5177,7 +5183,8 @@ window.bkrOpen=function(id){
 };
 // 🗂 접수 정리 안내 (2026-12-07) — 날짜 고르기 안내를 보냈는데 고객이 고르지 않아 예약을 지울 때 고객에게 /closed 안내장
 //    문구 · 창은 /hhc-sendmsg.js (HHCMsg.cls · clsSheet) · 메시지 관리실에서 고친 줄('cls') 반영
-function bkClsOpen(b){
+//    full=true (2026-12-08) — 날짜 선택 전에 후보 일정이 모두 마감된 예약 → 「가능 일정 마감 안내」(연락 주시면 다시 일정 안내) 보내고 삭제
+function bkClsOpen(b,full){
   const nm0=b.customer_name||'';
   const ymd=v=>{if(!v)return '';const d=new Date(v);return isNaN(d.getTime())?'':new Date(d.getTime()+8*3600e3).toISOString().slice(0,10);};
   const rd=ymd(b.created_at),sd=ymd(b.bkq_first_at||b.bkq_sent_at||'');   // 날짜 고르기 안내 처음 보낸 날 (2026-12-07부터 기록 · 없으면 안내장에 「✓」)
@@ -5186,20 +5193,23 @@ function bkClsOpen(b){
   const getCust=bkCustP(b),getCid=async()=>{const m=await getCust();return m&&m._docId||'';};
   HHCMsg.clsSheet({
     kkName:()=>getCust().then(m=>(m&&m.name)||b.customer_name||'',()=>b.customer_name||''),   // 💛 카카오톡 단추 = 고객명 복사 (마이페이지 발송과 같게)
-    title:'🗑 예약 삭제 · 🗂 접수 정리 안내',noun:'예약',en:(b.customer_lang||'ko')==='en',
+    full:!!full,
+    title:full?'🗑 예약 삭제 · 📅 가능 일정 마감 안내':'🗑 예약 삭제 · 🗂 접수 정리 안내',noun:'예약',en:(b.customer_lang||'ko')==='en',
     sub:[nm0,'📅 고객 응답 대기',rd?'신청 '+rd.slice(5).replace('-','/'):''].filter(Boolean).join(' · '),
     phone:b.customer_phone,
     build:async en=>{
       const cid=await getCid(),nm=nm0||(en?'Customer':'고객');
-      const long=HHCMsg.clsUrl({kind:'b',rd,sd,items:ko,itemsEn:enL,cid,en});
+      const long=HHCMsg.clsUrl({kind:'b',full:!!full,rd,sd,items:ko,itemsEn:enL,cid,en});
       let u=long;try{u=await hhcShortUrl(long);}catch(e){}
-      return {long,link:u,msg:HHCMsg.applyEdits('cls',en,HHCMsg.cls({kind:'b',en,name:nm,rd,items:en?enL:ko,link:u}),nm)};
+      return {long,link:u,msg:HHCMsg.applyEdits('cls',en,HHCMsg.cls({kind:'b',full:!!full,en,name:nm,rd,items:en?enL:ko,link:u}),nm)};
     },
     push:clsPush(getCid,nm0,'cls'),
     ch:clsCh(getCust),
     del:()=>bkDoDelete(b.__id,b),toast:showToast
   });
 }
+// 📅 가능 일정 마감 안내 · 신청 삭제 (2026-12-08) — 카드 단추 · ⋮ 메뉴
+window.bkFullOpen=function(id){const b=allBookings.find(x=>x.__id===id);if(!b)return;if(!HHCMsg.clsSheet){window.deleteBooking(id);return;}bkClsOpen(b,true);};
 async function bkDoDelete(id,b){
   showLoading(true);
   try{
@@ -5215,7 +5225,8 @@ window.deleteBooking=function(id){
   const _slot=b&&(b.booking_date||(b.resched_from&&b.resched_from.date));
   if(b&&_slot&&!isDoneBooking(b)&&(b.status==='waiting'||b.status==='booked'||b.status==='confirmed')){window.bkChgOpen(id,{del:true});return;}
   // 🗂 날짜 고르기 안내 후 답이 없는 예약(고객 응답 대기 · 날짜 없음) → 접수 정리 안내 보내고 삭제 (2026-12-07)
-  if(b&&!_slot&&(b.status==='waiting'||!b.status)&&HHCMsg.clsSheet){bkClsOpen(b);return;}
+  //    후보 일정이 모두 마감·지난 예약이면 「가능 일정 마감 안내」로 (2026-12-08)
+  if(b&&!_slot&&(b.status==='waiting'||!b.status)&&HHCMsg.clsSheet){const C=bkCandState(b);bkClsOpen(b,C.ds.length>0&&!C.open);return;}
   showModal('삭제 확인',`'${b?.customer_name||''}' 예약을 삭제하시겠습니까? (연결된 캘린더 일정도 함께 삭제됩니다)`,true,async()=>{
     showLoading(true);
     try{
