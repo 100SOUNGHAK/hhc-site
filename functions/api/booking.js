@@ -5,7 +5,7 @@
 //       → 고객이 고른 일정·항목을 저장하고 관리자 기기로 푸시 알림
 //
 // (2026-11-16) 마감 시간 — 다른 고객이 이미 신청(booked)했거나 확정(confirmed)된 예약과
-//   같은 날 전후 1시간 이내인 후보 시간은 「마감」으로 막는다.
+//   같은 날 전후 1시간 이내인 후보 시간은 「마감」으로 막는다. → (2026-12-09) 30분 미만 차이만 (GAP)
 //   · GET 응답의 taken = { 'YYYY-MM-DD': ['후보 시간 문자열', …] } — 이 예약서의 후보 시간 중 막힌 것만(다른 고객 정보는 보내지 않음)
 //   · POST 는 저장 직전에 다시 확인 → 겹치면 409 slot-taken (저장하지 않음)
 //   · 지난 날짜(오늘의 지난 시간 포함)는 409 slot-past
@@ -28,7 +28,7 @@ function tMin(v){
   return h*60+mi;
 }
 const HOLD = { booked: 1, confirmed: 1 };   // 이 상태의 다른 예약이 시간을 차지함
-const GAP = 60;                              // 전후 1시간
+const GAP = 30;                              // (2026-12-09) 30분 미만 차이만 마감 — 9:00 확정이면 9:30 후보는 열림 (예전: 전후 1시간)
 // 다른 예약이 차지한 시간: { 날짜: [분, …] }
 async function busyMap(env, selfId, dates){
   const ds=[...new Set((dates||[]).filter(d=>/^\d{4}-\d{2}-\d{2}$/.test(d)))].slice(0,60);
@@ -41,7 +41,7 @@ async function busyMap(env, selfId, dates){
   }
   return out;
 }
-const clash=(busy,date,time)=>{ const m=tMin(time); if(m==null) return false; return (busy[date]||[]).some(x=>Math.abs(x-m)<=GAP); };
+const clash=(busy,date,time)=>{ const m=tMin(time); if(m==null) return false; return (busy[date]||[]).some(x=>Math.abs(x-m)<GAP); };
 function parseJ(s,d){ try{ const v=JSON.parse(s||''); return v&&typeof v==='object'?v:d; }catch(e){ return d; } }
 
 const MAX = { booking_date: 40, booking_time: 40, booking_items: 4000, booking_items_struct: 20000, booking_memo: 2000 };
