@@ -37,11 +37,14 @@ async function busyMap(env, selfId, dates){
   for(const r of rows){
     if(!r||r.__id===selfId||!HOLD[r.status]) continue;
     const m=tMin(r.booking_time); if(m==null) continue;
-    (out[r.booking_date]=out[r.booking_date]||[]).push(m);
+    (out[r.booking_date]=out[r.booking_date]||[]).push({m, id:r.__id});
   }
   return out;
 }
-const clash=(busy,date,time)=>{ const m=tMin(time); if(m==null) return false; return (busy[date]||[]).some(x=>Math.abs(x-m)<=GAP); };
+// force = 관리자가 「그래도 넣기」한 후보 시간 {날짜:{시간:[그때 겹친 예약ID…]}} (2026-12-09) — 그 예약들과는 겹쳐도 마감 아님
+const clash=(busy,date,time,force)=>{ const m=tMin(time); if(m==null) return false;
+  const ok=(force&&force[date]&&Array.isArray(force[date][time]))?force[date][time]:[];
+  return (busy[date]||[]).some(x=>Math.abs(x.m-m)<=GAP&&ok.indexOf(x.id)<0); };
 function parseJ(s,d){ try{ const v=JSON.parse(s||''); return v&&typeof v==='object'?v:d; }catch(e){ return d; } }
 
 const MAX = { booking_date: 40, booking_time: 40, booking_items: 4000, booking_items_struct: 20000, booking_memo: 2000 };
@@ -61,14 +64,16 @@ export async function onRequestGet(context){
       const T0 = new Date(Date.now()+8*3600e3).toISOString().slice(0,10);   // 말레이시아 오늘
       const dates = (parseJ(d.schedule_dates, [])||[]).filter(x=>String(x)>=T0);
       const times = parseJ(d.schedule_times, {});
+      const force = parseJ(d.schedule_force, {});
       if (dates.length) {
         const busy = await busyMap(env, id, dates);
         for (const dt of dates) {
-          const hit = (Array.isArray(times[dt])?times[dt]:[]).filter(t=>clash(busy,dt,t));
+          const hit = (Array.isArray(times[dt])?times[dt]:[]).filter(t=>clash(busy,dt,t,force));
           if (hit.length) taken[dt] = hit;
         }
       }
     } catch (e) { taken = {}; }
+    delete d.schedule_force;   // 다른 예약 ID가 들어 있어 고객에게는 보내지 않음
     return json({ ok: true, doc: d, taken });
   } catch (e) { return fail(e.message === 'env-missing' ? 'server-not-configured' : 'server-error', 500); }
 }
@@ -100,7 +105,7 @@ export async function onRequestPost(context){
     if (payload.booking_date < T0 || (payload.booking_date === T0 && pm != null && pm <= nowM.getUTCHours()*60+nowM.getUTCMinutes())) return fail('slot-past', 409);
     // 저장 직전 마감 확인 — 그사이 다른 고객이 신청·확정한 시간이면 저장하지 않는다
     const busy = await busyMap(env, id, [payload.booking_date]);
-    if (clash(busy, payload.booking_date, payload.booking_time)) return fail('slot-taken', 409);
+    if (clash(busy, payload.booking_date, payload.booking_time, parseJ(cur.schedule_force, {}))) return fail('slot-taken', 409);
     const isEdit = !!b.edit;
     if (isEdit) { payload.edited_at = payload.booked_at; payload.edit_count = (parseInt(cur.edit_count, 10) || 0) + 1; }
     const saved = await patchDoc(env, 'bookings', id, payload);

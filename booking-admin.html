@@ -3125,6 +3125,13 @@ document.getElementById('btn-save').addEventListener('click',async()=>{
     if(_dup.length&&!(await bkAsk('⚠️ 대기 중인 예약 있음',nbxDupText(_dup)+'\n\n같은 고객에게 링크가 두 번 갈 수 있습니다.\n그래도 새로 등록하시겠습니까?')))return;
   }
 
+  // ⚠️ 후보 시간이 다른 방문과 1시간 안이면 알려 주고 정하게 (2026-12-09)
+  let _nbForce='{}';
+  if(!instantConfirm&&!(_nbxNew&&_nbxNow)){
+    const _nr=bkCandNear(selectedDates,scheduleMap,currentBookingId);
+    if(!(await bkCandAsk(_nr)))return;
+    _nbForce=bkForceOf(_nr);
+  }
   // ⚠️ 즉시 확정 등록 — 같은 시간대(전후 1시간)에 확정된 예약이 있으면 먼저 알려 준다
   if(instantConfirm){
     const _cl=bkFindClash(bDate,bTime,currentBookingId);
@@ -3161,6 +3168,7 @@ document.getElementById('btn-save').addEventListener('click',async()=>{
       customer_lang:lang,
       schedule_dates:JSON.stringify(_sd),
       schedule_times:JSON.stringify(_sm),
+      schedule_force:_nbForce,
       status:instantConfirm?'confirmed':(existing?existing.status:'waiting'),
       booking_date:bDate,
       booking_time:bTime,
@@ -3408,11 +3416,12 @@ function bkCandState(b){
   try{ds=b.schedule_dates?JSON.parse(b.schedule_dates):[];}catch(e){}
   try{tm=b.schedule_times?JSON.parse(b.schedule_times):{};}catch(e){}
   if(!Array.isArray(ds))ds=[];if(!tm||typeof tm!=='object')tm={};
+  let fc={};try{fc=b.schedule_force?JSON.parse(b.schedule_force):{};}catch(e){}if(!fc||typeof fc!=='object')fc={};   // 관리자가 「그래도 넣기」한 시간 (2026-12-09)
   const T0=today(),nw=myNow(),nowM=nw.getHours()*60+nw.getMinutes(),out={},bz={};
   allBookings.forEach(o=>{
     if(o.__id===b.__id||(o.status!=='booked'&&o.status!=='confirmed')||!o.booking_date)return;
     const m=bkTimeMin(String(o.booking_time||'').split('|')[0]);if(m===99999)return;
-    (bz[o.booking_date]=bz[o.booking_date]||[]).push({m:m,nm:o.customer_name||'',cf:o.status==='confirmed'});
+    (bz[o.booking_date]=bz[o.booking_date]||[]).push({m:m,id:o.__id,nm:o.customer_name||'',cf:o.status==='confirmed'});
   });
   let open=0;
   ds.forEach(d=>{
@@ -3421,7 +3430,8 @@ function bkCandState(b){
     const ts=raw.map(v=>{
       const lb=v.split('|')[0].trim(),m=bkTimeMin(lb);
       if(dPast||(d===T0&&m!==99999&&m<=nowM))return {lb:lb,st:'past'};
-      const hit=m===99999?null:(bz[d]||[]).find(x=>Math.abs(x.m-m)<=60);
+      const ok=(fc[d]&&Array.isArray(fc[d][v]))?fc[d][v]:[];
+      const hit=m===99999?null:(bz[d]||[]).find(x=>Math.abs(x.m-m)<=60&&ok.indexOf(x.id)<0);
       return hit?{lb:lb,st:'full',by:hit.nm,cf:hit.cf}:{lb:lb,st:'ok'};
     });
     const nOk=ts.filter(x=>x.st==='ok').length;
@@ -3946,6 +3956,9 @@ window.saveEditList=async function(id){
       }
     }catch(_e){}
   }
+  // ⚠️ 후보 시간이 다른 방문과 1시간 안이면 알려 주고 정하게 (2026-12-09)
+  let _edForce=null;
+  if(nxMulti){const _nr=bkCandNear(nxMulti.a,nxMulti.m,id);if(!(await bkCandAsk(_nr)))return;_edForce=bkForceOf(_nr);}
   showLoading(true);
   try{
     const updated={
@@ -3964,6 +3977,7 @@ window.saveEditList=async function(id){
     if(nxMulti){
       updated.schedule_dates=JSON.stringify(nxMulti.a);
       updated.schedule_times=JSON.stringify(nxMulti.m);
+      updated.schedule_force=_edForce||'{}';
       const _pv=allBookings.find(x=>x.__id===id);
       if(_pv&&_pv.status==='booked'){updated.status='waiting';updated.booking_date='';updated.booking_time='';}
       // 🔁 확정 예약 → 기존 일정 취소 + 새 후보 안내: 취소한 일정을 남겨 안내 문구에 씁니다
@@ -4464,6 +4478,28 @@ function bkFindClash(date,time,excludeId){
     return t!==99999&&Math.abs(t-t0)<=60;
   }).sort(function(a,b){return bkTimeMin(a.booking_time)-bkTimeMin(b.booking_time);});
 }
+// ⚠️ 후보 시간 확인 (2026-12-09) — 저장할 때 후보 시간이 다른 고객의 신청·확정 방문과 전후 1시간 안이면 알려 주고 관리자가 정함
+//    「그래도 넣기」를 고르면 그 시간은 schedule_force {날짜:{시간:[그때 겹친 예약ID…]}} 에 남겨,
+//    그 예약들 때문에는 마감되지 않음(고객이 고를 수 있음). 그 뒤 새로 들어온 다른 예약과 겹치면 평소처럼 마감.
+function bkCandNear(sd,sm,exId){
+  const out=[];
+  (sd||[]).forEach(d=>{
+    (Array.isArray(sm&&sm[d])?sm[d]:[]).forEach(v=>{
+      const lb=String(v||'').split('|')[0].trim(),m=bkTimeMin(lb);if(!lb||m===99999)return;
+      const hits=allBookings.filter(o=>o.__id!==exId&&(o.status==='booked'||o.status==='confirmed')&&o.booking_date===d&&(()=>{const t=bkTimeMin(String(o.booking_time||'').split('|')[0]);return t!==99999&&Math.abs(t-m)<=60;})());
+      if(hits.length)out.push({d:d,v:String(v),lb:lb,hits:hits});
+    });
+  });
+  return out;
+}
+async function bkCandAsk(list){
+  if(!list.length)return true;
+  const rows=list.map(x=>{const dd=new Date(x.d+'T00:00:00');
+    return '· '+(dd.getMonth()+1)+'/'+dd.getDate()+' ('+'일월화수목금토'[dd.getDay()]+') '+x.lb+'\n   ↔ '+x.hits.map(o=>String(o.booking_time||'').split('|')[0]+' '+(o.customer_name||'고객')+(o.status==='booked'?' (신청)':' (확정)')).join(', ');}).join('\n');
+  return bkAsk('⚠️ 다른 방문과 가까운 후보 시간',
+    '아래 후보 시간은 다른 고객 방문과 1시간 안에 있습니다.\n\n'+rows+'\n\n확인을 누르면 이 시간도 그대로 보내고, 고객이 고를 수 있습니다.\n(직원·차량 배정을 확인해 주세요 · 취소를 누르면 저장하지 않고 돌아갑니다)');
+}
+function bkForceOf(list){const f={};list.forEach(x=>{(f[x.d]=f[x.d]||{})[x.v]=x.hits.map(o=>o.__id);});return JSON.stringify(f);}
 function bkClashText(date,time,list){
   const d=new Date(date+'T00:00:00');
   const w=(d.getMonth()+1)+'월 '+d.getDate()+'일 ('+'일월화수목금토'[d.getDay()]+') '+String(time||'').split('|')[0];
