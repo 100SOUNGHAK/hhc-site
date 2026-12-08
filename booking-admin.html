@@ -810,6 +810,16 @@ html.sa body:has(.app-body.active){padding-left:200px}
 .nx-bq{margin-top:6px;font-size:11.5px;font-weight:700;color:var(--text3);line-height:1.5}.nx-bq b{color:#B45309;font-weight:800}
 .nx-cand span{font-size:12px;font-weight:700;padding:3px 8px;border-radius:7px;background:#EAF1FE;color:#2563EB;font-variant-numeric:tabular-nums}
 .nx-cand span.pick{background:#2563EB;color:#fff}
+/* (2026-12-08) 후보일 마감 표시 — 다른 고객이 신청·확정해 고객이 고를 수 없는 날짜·시간 (고객 예약서와 같은 기준 · 실시간) */
+.nx-cand span.cx{background:#EEF1F6;color:#A3ADC2;text-decoration:line-through;text-decoration-thickness:1.5px}
+.nx-cand span.pt{position:relative}
+.nx-cand span.pt::after{content:'';position:absolute;top:3px;right:3px;width:6px;height:6px;border-radius:50%;background:#F0B429;box-shadow:0 0 0 1.5px #EAF1FE}
+.nx-mt.cxw{color:var(--amber)}.nx-mt.cxa{color:var(--red)}
+.nx-cd.cx b{color:#A3ADC2;text-decoration:line-through}
+.nx-tx{color:#A3ADC2;text-decoration:line-through}
+.nx-cxl{display:inline-block;margin-left:3px;padding:0 5px;border-radius:5px;font-size:10.5px;font-weight:800;line-height:1.6;background:#FDECEC;color:var(--red);text-decoration:none;vertical-align:1px}
+.nx-cxl.ps{background:#EEF1F6;color:#8390AC}
+.nx-dl .nx-cds{max-width:calc(100% - 50px)}
 .nx-flash{animation:nxFlash 1.6s ease}
 @keyframes nxFlash{0%,60%{box-shadow:0 0 0 3px rgba(37,99,235,.45)}100%{box-shadow:0 0 0 0 rgba(37,99,235,0)}}
 @media(prefers-reduced-motion:reduce){.nx-flash{animation:none}}
@@ -3383,6 +3393,40 @@ function bkTimeMin(v){
 }
 // 확정완료 건 중 예약일이 오늘보다 과거면 "작업완료"로 구분
 function isDoneBooking(b){return b.status==='confirmed'&&!!b.booking_date&&b.booking_date<today();}
+// (2026-12-08) 후보일 마감 판단 — 고객 예약서(/api/booking taken)와 같은 기준
+//  · 다른 고객이 신청(booked)·확정(confirmed)한 예약과 같은 날 전후 1시간 이내 = 마감
+//  · 지난 날짜, 오늘 이미 지난 시간 = 지남
+//  · 예약 목록이 바뀔 때마다(실시간 구독) 다시 그려지므로 바로 반영됩니다
+function bkCandState(b){
+  let ds=[],tm={};
+  try{ds=b.schedule_dates?JSON.parse(b.schedule_dates):[];}catch(e){}
+  try{tm=b.schedule_times?JSON.parse(b.schedule_times):{};}catch(e){}
+  if(!Array.isArray(ds))ds=[];if(!tm||typeof tm!=='object')tm={};
+  const T0=today(),nw=myNow(),nowM=nw.getHours()*60+nw.getMinutes(),out={},bz={};
+  allBookings.forEach(o=>{
+    if(o.__id===b.__id||(o.status!=='booked'&&o.status!=='confirmed')||!o.booking_date)return;
+    const m=bkTimeMin(String(o.booking_time||'').split('|')[0]);if(m===99999)return;
+    (bz[o.booking_date]=bz[o.booking_date]||[]).push({m:m,nm:o.customer_name||'',cf:o.status==='confirmed'});
+  });
+  let open=0;
+  ds.forEach(d=>{
+    const raw=(Array.isArray(tm[d])?tm[d]:[]).map(v=>String(v||'')).filter(v=>v.split('|')[0].trim());
+    const dPast=d<T0;
+    const ts=raw.map(v=>{
+      const lb=v.split('|')[0].trim(),m=bkTimeMin(lb);
+      if(dPast||(d===T0&&m!==99999&&m<=nowM))return {lb:lb,st:'past'};
+      const hit=m===99999?null:(bz[d]||[]).find(x=>Math.abs(x.m-m)<=60);
+      return hit?{lb:lb,st:'full',by:hit.nm,cf:hit.cf}:{lb:lb,st:'ok'};
+    });
+    const nOk=ts.filter(x=>x.st==='ok').length;
+    const st=dPast?'past':(ts.length&&!nOk)?(ts.every(x=>x.st==='past')?'past':'full'):(nOk<ts.length?'part':'ok');
+    if(st==='ok'||st==='part')open++;
+    out[d]={st:st,ts:ts};
+  });
+  return {ds:ds,map:out,open:open};
+}
+// 시간이 지나 「지남」이 되는 후보도 반영 — 5분마다 목록 다시 그리기 (수정 중일 때는 건너뜀)
+setInterval(function(){try{if(!editingListId&&document.visibilityState==='visible'&&allBookings.length)renderList();}catch(e){}},5*60e3);
 window.renderList=renderList;
 function renderList(){
   const el=document.getElementById('customer-list');
@@ -3393,14 +3437,19 @@ function renderList(){
   const mdShort=d=>{const x=new Date(d+'T00:00:00');return isNaN(x)?d:(x.getMonth()+1)+'/'+x.getDate()+' '+DOW[x.getDay()];};
   // 후보일 + 그 날짜의 후보 시간 (schedule_times: {날짜:[시간…]}) — 날짜마다 한 줄
   const candOf=b=>{
-    let ds=[],tm={};
-    try{ds=b.schedule_dates?JSON.parse(b.schedule_dates):[];}catch(e){}
-    try{tm=b.schedule_times?JSON.parse(b.schedule_times):{};}catch(e){}
-    if(!Array.isArray(ds)||!ds.length)return '';
-    if(!tm||typeof tm!=='object')tm={};
-    return '<span class="nx-cds">'+ds.map(d=>{
-      const ts=(Array.isArray(tm[d])?tm[d]:[]).map(v=>String(v||'').split('|')[0].trim()).filter(Boolean);
-      return `<span class="nx-cd"><b>${escHtml(mdShort(d))}</b>${ts.length?' · '+ts.map(escHtml).join(', '):' · <span class="nx-cdn">시간 미정</span>'}</span>`;
+    const C=bkCandState(b);
+    if(!C.ds.length)return '';
+    // 확정 대기 중인 예약만 마감·지남 표시 (이미 확정된 예약의 후보 기록은 그대로)
+    const live=b.status!=='confirmed';
+    return '<span class="nx-cds">'+C.ds.map(d=>{
+      const S=C.map[d]||{st:'ok',ts:[]};
+      const tx=S.ts.map(x=>{
+        if(!live||x.st==='ok')return escHtml(x.lb);
+        if(x.st==='past')return `<span class="nx-tx">${escHtml(x.lb)}</span><span class="nx-cxl ps">지남</span>`;
+        return `<span class="nx-tx">${escHtml(x.lb)}</span><span class="nx-cxl" title="${escAttr((x.by||'다른 고객')+(x.cf?' 확정':' 신청'))}">마감</span>`;
+      });
+      const dead=live&&(S.st==='full'||S.st==='past');
+      return `<span class="nx-cd${dead?' cx':''}"><b>${escHtml(mdShort(d))}</b>${tx.length?' · '+tx.join(', '):' · <span class="nx-cdn">시간 미정</span>'}${live&&S.st==='past'&&!S.ts.length?'<span class="nx-cxl ps">지남</span>':''}</span>`;
     }).join('')+'</span>';
   };
   const addDay=n=>{const x=new Date(T0+'T00:00:00');x.setDate(x.getDate()+n);return x.getFullYear()+'-'+String(x.getMonth()+1).padStart(2,'0')+'-'+String(x.getDate()).padStart(2,'0');};
@@ -3555,11 +3604,19 @@ function renderList(){
         </div>
       </div>`;
     }
-    const cand=dates.map(d=>`<span>${mdShort(d)}</span>`).join('');
+    const CS=bkCandState(b);
+    const cand=dates.map(d=>{const st=(CS.map[d]||{}).st;const cl=st==='full'||st==='past'?'cx':st==='part'?'pt':'';
+      const tt=st==='full'?'모든 후보 시간 마감 (다른 고객 예약)':st==='past'?'지난 날짜':st==='part'?'일부 시간 마감':'';
+      return `<span${cl?` class="${cl}"`:''}${tt?` title="${tt}"`:''}>${mdShort(d)}</span>`;}).join('');
+    const nDead=dates.length-CS.open;
+    const meta=!dates.length?'<span class="nx-mt">후보일 없음</span>'
+      :!nDead?`<span class="nx-mt">후보 ${dates.length}일</span>`
+      :!CS.open?'<span class="nx-mt cxa" title="고객이 고를 수 있는 후보가 없습니다 · 새 후보를 보내 주세요">모두 마감</span>'
+      :`<span class="nx-mt cxw" title="${nDead}일은 마감·지남">후보 ${dates.length}일 · 남은 ${CS.open}일</span>`;
     return `<div class="customer-item nx-row" data-id="${b.__id}">
       <div class="nx-ic a">⏳</div>
       <div class="nx-bd">
-        ${nameLine(b,`<span class="nx-mt">${dates.length?'후보 '+dates.length+'일':'후보일 없음'}</span>`)}
+        ${nameLine(b,meta)}
         <div class="nx-l2">${cand?`<span class="nx-cand">${cand}</span>`:`<span class="nx-sm"><span class="rmk">${escHtml(b.customer_memo||'고객 응답 대기')}</span></span>`}<button class="nx-qa sub" onclick="sendWA('${b.__id}')">🔁 링크</button></div>
         ${bkqLine(b)}
         <div class="nx-ex">${dl(b)}
@@ -3608,12 +3665,14 @@ function renderList(){
   const secPastFold=`<div class="nx-sh2 g">🏁 지난 작업<span class="c">${past.length}</span></div>${past.some(b=>b.__id===editingListId)?pan(past.filter(b=>b.__id===editingListId),b=>visitRow(b,true)):''}${past.length?`<button type="button" class="nx-more" onclick="setListFilter('done')">지난 작업 ${past.length}건 보기</button>`:''}`;
   const secPast=sh('🏁 지난 작업','g',past.length,'최근 방문부터')+(past.length?pan(past,b=>visitRow(b,true)):empty('지난 작업이 없습니다'));
 
+  const _openIds=[...el.querySelectorAll('.nx-row.open[data-id]')].map(x=>x.dataset.id);   // 실시간 갱신 때 펼친 카드 유지 (2026-12-08)
   const LF=q?'all':listFilter;   // 검색할 때는 전체 묶음에서 찾습니다
   el.classList.toggle('nx-bk2',LF==='all');
   if(LF==='all')el.innerHTML=`<div class="ga-t nx-col2">${secTodo}</div><div class="ga-u nx-col2">${secUp}</div><div class="ga-p nx-col2">${q?secPast:secPastFold}</div>`;
   else if(LF==='waiting')el.innerHTML=secTodoFull;
   else if(LF==='confirmed')el.innerHTML=secUp;
   else el.innerHTML=secPast;
+  _openIds.forEach(id=>{const r=el.querySelector('.nx-row[data-id="'+(window.CSS&&CSS.escape?CSS.escape(id):id)+'"]');if(r)r.classList.add('open');});
   if(editingListId){renderEditPicked();nxDpInit();}
 }
 
