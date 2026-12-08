@@ -8,6 +8,7 @@
      · title / desc / url 을 생략하면 msg 에서 자동으로 뽑습니다
          제목 = 첫 *굵은 글씨* 줄 · 설명 = 그 아래 안내 줄(주소·서명 제외) · 주소 = 첫 「👉 https://…」
      · copy:false 이면 문구를 복사하지 않습니다 (화면이 클립보드를 따로 쓰는 경우)
+     · name  : 카톡 대화방 이름(고객명) — 생략하면 첫 줄 인사에서 찾음. 찾으면 문구 대신 고객명을 복사 (2026-12-08)
      · 주소가 두 개 이상이면 두 번째 주소는 카드의 두 번째 버튼이 됩니다 (그 줄 앞 글자가 버튼 이름)
 
    동작: ① 전체 문구(굵은 글씨 표시 제거)를 먼저 복사 ② 카카오 공유창을 그림 카드로 엶
@@ -63,17 +64,51 @@
     return { title: title, desc: desc, links: links };
   }
 
+  // 👤 고객명(= 카톡 대화방 이름) — 문구 첫 줄 인사에서 찾기 (2026-12-08)
+  //    「안녕하세요, 홍길동 고객님」 「안녕하세요 홍길동님,」 「Hello, John 😊」 「Dear John,」
+  function nameOf(msg){
+    var L = plain(msg).split('\n').map(function(x){ return x.trim(); }).filter(Boolean)[0] || '', m, n = '';
+    if ((m = /^안녕하세요[,!.]?\s*(.+?)\s*(?:고객)?님/.exec(L))) n = m[1];
+    else if ((m = /^(?:Hello|Hi|Dear)[,!]?\s+(.+?)\s*(?:[,!:.]|\u{1F60A}|$)/u.exec(L))) n = m[1];
+    n = n.replace(/[\u{1F000}-\u{1FAFF}\u2600-\u27BF\uFE0F]/gu, '').trim();
+    return (!n || /^(customer|고객|해피홈케어|happy home care)$/i.test(n)) ? '' : n.slice(0, 80);
+  }
+  // 고객명 복사 + 화면 위 안내 (마이페이지 발송과 같은 방식) — 다른 화면에서도 씁니다: hhcKkName(이름, 영어?)
+  function banner(t){
+    try{
+      var d = document, el = d.getElementById('hhc-kk-nm');
+      if (!el){ el = d.createElement('div'); el.id = 'hhc-kk-nm';
+        el.style.cssText = 'position:fixed;left:50%;top:14px;transform:translateX(-50%);z-index:2147483647;max-width:92vw;padding:12px 18px;border-radius:14px;background:#FEE500;color:#191600;font:700 14px/1.4 -apple-system,BlinkMacSystemFont,"Apple SD Gothic Neo","Noto Sans KR",sans-serif;box-shadow:0 8px 24px rgba(0,0,0,.18);text-align:center;pointer-events:none;transition:opacity .25s';
+        d.body.appendChild(el); }
+      el.textContent = t; el.style.opacity = '1'; el.style.display = 'block';
+      clearTimeout(banner._t); banner._t = setTimeout(function(){ el.style.opacity = '0'; setTimeout(function(){ el.style.display = 'none'; }, 260); }, 4500);
+    }catch(_){}
+  }
+  function copyName(nm, en, show){
+    nm = String(nm || '').trim(); if (!nm) return false;
+    try{ navigator.clipboard.writeText(nm).catch(function(){}); }catch(_){}
+    if (show !== false) banner(en ? '💛 “' + nm + '” copied · paste it into the KakaoTalk search box' : '💛 「' + nm + '」 이름이 복사되었습니다 · 공유창 검색칸에 붙여넣으세요');
+    return true;
+  }
+  window.hhcKkName = function(nm, en){ return copyName(nm, en); };
+  window.hhcKkNameOf = nameOf;
+
   window.hhcKkCard = async function(o){
     o = o || {};
     var msg = String(o.msg || ''), en = !!o.en;
-    if (o.copy !== false){ try{ await navigator.clipboard.writeText(plain(msg)); }catch(_){} }
+    // 💛 고객명을 먼저 복사(공유창 검색칸 붙여넣기용) — 고객명을 못 찾으면 예전처럼 전체 문구 복사 (2026-12-08)
+    //    카드를 열지 못하면 전체 문구를 복사해 둡니다 (손으로 붙여 보내기)
+    var nm = o.copy === false ? '' : String(o.name || nameOf(msg) || '').trim();
+    if (o.copy !== false){ if (nm) copyName(nm, en, false); else { try{ await navigator.clipboard.writeText(plain(msg)); }catch(_){} } }
+    var fail = async function(){ if (nm){ try{ await navigator.clipboard.writeText(plain(msg)); }catch(_){} } return false; };
     var p = parse(msg);
     var url = o.url || (p.links[0] && p.links[0].url) || '';
-    if (!url) return false;
-    var key = getKey(); if (!key) return false;
-    var K; try{ K = await load(); }catch(_){ return false; }
-    try{ if (!K.isInitialized()) K.init(key); }catch(_){ try{ localStorage.removeItem('hhc_kakao_key'); }catch(__){} return false; }
-    var share = K.Share || K.Link; if (!share || !share.sendDefault) return false;
+    if (!url) return fail();
+    var key = getKey(); if (!key) return fail();
+    var K; try{ K = await load(); }catch(_){ return fail(); }
+    try{ if (!K.isInitialized()) K.init(key); }catch(_){ try{ localStorage.removeItem('hhc_kakao_key'); }catch(__){} return fail(); }
+    var share = K.Share || K.Link; if (!share || !share.sendDefault) return fail();
+    if (nm) copyName(nm, en);
     var lk = { mobileWebUrl: url, webUrl: url };
     var btns = [{ title: cut(o.btn || (en ? 'Open' : '열기'), 14), link: lk }];
     var two = p.links.filter(function(l){ return l.url !== url; })[0];
@@ -87,7 +122,7 @@
                    imageUrl: img, imageWidth: 1200, imageHeight: 630, link: lk },
         buttons: btns });
       return true;
-    }catch(_){ return false; }
+    }catch(_){ return fail(); }
   };
   window.hhcKkParse = parse;   // 시험용
 })();
