@@ -76,7 +76,7 @@ body{font-family:'Apple SD Gothic Neo','Noto Sans KR',-apple-system,sans-serif;b
 .cxk{font-size:10px;font-weight:800;display:flex;gap:5px;align-items:center;flex-wrap:wrap;grid-column:2}
 .cxk .t{border-radius:4px;padding:1px 6px}
 .t-gift{background:#FEF3C7;color:#92600A}.t-disc{background:#EDE4FF;color:#6B3FB8}.t-qt{background:#DBEAFE;color:#1D4ED8}
-.t-rq{background:#D5F2EC;color:#0B6B5E}.t-bk{background:#E0E4FF;color:#3D52A0}.t-sc{background:#E9EDF3;color:#4B5563}
+.t-rq{background:#D5F2EC;color:#0B6B5E}.t-cl{background:#F1F5F9;color:#475569}.k-cl{background:linear-gradient(150deg,#F1F5F9,#E2E8F0)}.cxvia{font-weight:600;color:#94A3B8;font-size:.86em}.t-bk{background:#E0E4FF;color:#3D52A0}.t-sc{background:#E9EDF3;color:#4B5563}
 .cxk .no{color:var(--ink3);font-weight:700;font-family:ui-monospace,Menlo,monospace;font-size:10px}
 .cxt{font-size:14px;font-weight:900;color:#0F1C3F;line-height:1.35;grid-column:2;word-break:break-word}
 .cxs{font-size:11.5px;color:var(--ink2);line-height:1.5;grid-column:2;word-break:break-word}
@@ -1581,7 +1581,7 @@ body{font-family:'Pretendard','Apple SD Gothic Neo','Noto Sans KR',-apple-system
 </head>
 <body>
 <script>if(self===top)document.documentElement.classList.add('sa');</script>
-<script src="/hhc-sendmsg.js?v=20261207h"></script><!-- hhc-sendmsg.js 를 고치면 v= 숫자도 바꿉니다 (예전 파일이 남아 있지 않게) -->
+<script src="/hhc-sendmsg.js?v=20261209c"></script><!-- hhc-sendmsg.js 를 고치면 v= 숫자도 바꿉니다 (예전 파일이 남아 있지 않게) -->
 <script src="/hhc-loc.js" defer></script>
 <script type="module" src="/hhc-locsync.js?v=20261201a"></script><!-- 📍 고객 위치 연동 · 변경 승인 (2026-11-17) --><!-- 📍 고객 방문 위치 등록 창 (의뢰서·예약관리·직원 일정표와 같은 구글맵 창) -->
 <!-- ══ 좌측 고정 메뉴 (독립 실행 시에만 표시 — 관리자 허브 안에서는 자동 숨김) ══ -->
@@ -2396,6 +2396,8 @@ function subscribeAll(){
     RAW[n]=snap.docs.map(d=>{const x=d.data()||{};x.__id=d.id;return x;});
     scheduleRebuild();
   },err=>console.warn('sub',n,err.message)));
+  // 🗂 처리 기록 (2026-12-09) — 의뢰·예약을 지울 때 남긴 기록(closed_log): 마감 안내 · 접수 정리 · 취소 안내 · 삭제
+  _subs.push(onSnapshot(collection(db,'closed_log'),snap=>{CL_LOG=snap.docs.map(d=>{const x=d.data()||{};x.__id=d.id;return x;});scheduleRebuild();},err=>console.warn('closed_log',err.message)));
   // ✏️ 메시지 관리실에서 고친 문구 (settings/msg_edits) — 바뀌면 바로 발송 창 문구에 반영 (2026-12-05)
   _subs.push(onSnapshot(doc(db,'settings','msg_edits'),d=>{MSG_EDITS=d.exists()?(d.data()||{}):{};if(window.HHCMsg&&HHCMsg.setEdits)HHCMsg.setEdits(MSG_EDITS);},err=>console.warn('msg_edits',err.message)));
 }
@@ -4380,22 +4382,24 @@ window.openDrawer=function(idx){
   h+='<div class="mini">'+
     '<div class="mc"><b>'+e.docs.requests.length+'</b>📥 의뢰</div>'+
     '<div class="mc"><b>'+e.docs.bookings.length+'</b>🗓️ 예약</div>'+
-    '<div class="mc"><b>'+e.docs.schedules.length+'</b>📅 스케줄</div></div>';
+    '<div class="mc"><b>'+e.docs.schedules.length+'</b>📅 스케줄</div>'+(caClosedFor(e).length?'<div class="mc"><b>'+caClosedFor(e).length+'</b>🗂 처리</div>':'')+'</div>';
   // 기타 기록 — 의뢰·예약·스케줄도 항목별 삭제 가능
   const etcRows=[];
   [['requests','📥'],['bookings','🗓️'],['schedules','📅']].forEach(pair=>{
     e.docs[pair[0]].forEach(x=>etcRows.push({coll:pair[0],ic:pair[1],x}));
   });
+  caClosedFor(e).forEach(x=>etcRows.push({coll:'closed_log',ic:'🗂',x}));   // 🗂 취소·마감·정리로 지운 의뢰·예약 (2026-12-09)
   if(etcRows.length){
     h+='<div class="dcard'+(caFold('etc')?' fold':'')+'" data-fold="etc"><div class="dcard-h dch"><span class="chv">▾</span>📂 기타 기록 (의뢰·예약·스케줄)<span class="cnt">'+etcRows.length+'건</span></div>';
     const ETC_T={requests:'📥 의뢰',bookings:'🗓️ 예약',schedules:'📅 스케줄'},_et=caToday();
-    const _ek={requests:'rq',bookings:'bk',schedules:'sc'};
-    const _ed=r=>r.coll==='requests'?String(r.x.created_at||'').slice(0,10):r.coll==='bookings'?String(r.x.booking_date||String(r.x.created_at||'').slice(0,10)):String(r.x.date||'');
+    const _ek={requests:'rq',bookings:'bk',schedules:'sc',closed_log:'cl'};
+    const _ed=r=>r.coll==='closed_log'?String(r.x.at||'').slice(0,10):r.coll==='requests'?String(r.x.created_at||'').slice(0,10):r.coll==='bookings'?String(r.x.booking_date||String(r.x.created_at||'').slice(0,10)):String(r.x.date||'');
     etcRows.sort((a,b)=>_ed(b).localeCompare(_ed(a)));
     const _en=k=>etcRows.filter(r=>_ek[r.coll]===k).length;
-    h+='<div class="cx-tab">'+[['all','전체',etcRows.length],['rq','📥 의뢰',_en('rq')],['bk','🗓️ 예약',_en('bk')],['sc','📅 스케줄',_en('sc')]]
+    h+='<div class="cx-tab">'+[['all','전체',etcRows.length],['rq','📥 의뢰',_en('rq')],['bk','🗓️ 예약',_en('bk')],['sc','📅 스케줄',_en('sc')],['cl','🗂 처리',_en('cl')]]
       .filter(t=>t[0]==='all'||t[2]>0).map(t=>'<button type="button"'+(t[0]==='all'?' class="on"':'')+' onclick="cxEtab(this,\''+t[0]+'\')">'+t[1]+'<b>'+t[2]+'</b></button>').join('')+'</div>';
     h+=etcRows.map(r=>{
+      if(r.coll==='closed_log')return cxClosedRow(r.x);
       const x=r.x,k=_ek[r.coll],u=window.caEditUrl(r.coll,x);
       const t=(ETC_T[r.coll]||'기록')+' 열기·수정 — '+docSummary(r.coll,x);
       let ic,kc,lab,no='',ttl,sub,st;
@@ -8193,11 +8197,38 @@ function cxQtState(x,t){
   const d=x.validUntil?cxDays(x.validUntil,t):null;
   return d!==null&&d<=7?{c:'s-soon',t:'⏳ D-'+d}:{c:'s-ok',t:'✅ 유효'+(d!==null?' · D-'+d:'')};
 }
+// 🗂 처리 기록 (2026-12-09) — closed_log: 의뢰·예약을 지울 때 남긴 기록 (booking-admin bkLogClosed · request-admin _mkDel)
+var CL_LOG=[];
+const CL_RS={full:['📅','가능 일정 마감 안내 후 삭제','마감 안내·삭제'],noreply:['🗂','무응답 · 접수 정리 안내 후 삭제','정리 안내·삭제'],cancel:['📨','예약 취소 안내 후 삭제','취소 안내·삭제'],delete:['🗑','삭제 (안내 없이)','삭제됨']};
+const CL_VIA={wa:'WhatsApp',kk:'카카오톡',pn:'앱 알림',cp:'복사해서 보냄',sent:'보냄'};
+function caClosedFor(e){
+  if(!e||!CL_LOG.length)return [];
+  const ps=new Set([e.phone,e.master&&e.master.phone].map(pn).filter(v=>v&&v.length>=6));
+  const ns=new Set([e.name].concat(e.aliases||[],(e.master&&e.master.aliases)||[]).map(nn).filter(Boolean));
+  return CL_LOG.filter(l=>{const p=pn(l.customer_phone);return (p&&ps.has(p))||ns.has(nn(l.customer_name));});
+}
+function cxClosedRow(x){
+  const rs=CL_RS[x.reason]||CL_RS.delete,b=x.kind==='b';
+  const at=new Date(x.at||'');const atS=isNaN(at)?'':(at.getMonth()+1)+'/'+at.getDate();
+  const via=x.reason==='delete'?'':(x.via?' · '+(CL_VIA[x.via]||'보냄'):' · 안내 없이');
+  let when='';
+  if(b){const tm=String(x.booking_time||'').trim();
+    when=x.booking_date?cxKd(x.booking_date)+(tm?' '+tm:''):(Array.isArray(x.cand)&&x.cand.length?'후보 '+x.cand.slice(0,4).map(d=>{const t=new Date(d+'T00:00:00');return isNaN(t)?d:(t.getMonth()+1)+'/'+t.getDate();}).join(', ')+(x.cand.length>4?' 외':''):'');}
+  else{const r=String(x.rd||'').slice(0,10);when=r?'접수 '+r:'';}
+  return '<div class="cxr dim" data-k="cl"><div class="cxi k-cl">'+rs[0]+'</div>'+
+    '<div class="cxk"><span class="t t-cl">'+(b?'예약':'의뢰')+' 처리</span>'+(atS?'<span class="no">'+esc(atS)+'</span>':'')+'</div>'+
+    '<div class="cxt">'+esc(rs[1])+'<span class="cxvia">'+esc(via)+'</span></div>'+
+    '<div class="cxs">'+esc([String(x.items||'').split('\n')[0],when].filter(Boolean).join(' · '))+'</div>'+
+    '<div class="cxrt"><span class="cxst s-off">'+rs[2]+'</span></div></div>';
+}
 function cxRqItems(x){let a=[];try{a=typeof x.items==='string'?JSON.parse(x.items||'[]'):(x.items||[]);}catch(_){a=[];}
   if(!Array.isArray(a))return '';return a.map(i=>((i.cat?i.cat+' ':'')+(i.svc||i.name||'')+(i.qty&&String(i.qty)!=='1'?' ×'+i.qty:'')).trim()).filter(Boolean).join(', ');}
 function cxRqState(x){
   if(x.status==='excluded')return {c:'s-off',t:'제외',dim:1};
-  if(x.converted_to_booking||x.converted_booking_id)return {c:'s-blue',t:'→ 예약 전환됨',dim:1};
+  if(x.converted_to_booking||x.converted_booking_id){
+    const _cl=x.converted_booking_id&&CL_LOG.find(l=>l.kind==='b'&&l.src_id===x.converted_booking_id);   // 전환된 예약이 나중에 지워졌으면 그 처리 결과 (2026-12-09)
+    if(_cl)return {c:'s-off',t:'→ 예약 '+(CL_RS[_cl.reason]||CL_RS.delete)[2],dim:1};
+    return {c:'s-blue',t:'→ 예약 전환됨',dim:1};}
   if(x.status==='completed'||x.status==='paid')return {c:'s-ok',t:'처리완료'};
   return {c:'s-new',t:'🔔 새 의뢰'};
 }

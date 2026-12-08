@@ -1071,7 +1071,7 @@ html.sa body:has(.app-body.active){padding-left:200px}
 </head>
 <body>
 <script>if(self===top)document.documentElement.classList.add('sa');</script>
-<script src="/hhc-sendmsg.js?v=20261208m"></script><!-- hhc-sendmsg.js 를 고치면 v= 숫자도 바꿉니다 (예전 파일이 남아 있지 않게) -->
+<script src="/hhc-sendmsg.js?v=20261209c"></script><!-- hhc-sendmsg.js 를 고치면 v= 숫자도 바꿉니다 (예전 파일이 남아 있지 않게) -->
 <script src="/hhc-loc.js" defer></script>
 <script type="module" src="/hhc-locsync.js?v=20261201a"></script><!-- 📍 고객 위치 연동 · 변경 승인 (2026-11-17) -->
 <!-- ══ 좌측 고정 메뉴 (독립 실행 + 로그인 후에만 표시 — 관리자 허브 안에서는 자동 숨김) ══ -->
@@ -5042,8 +5042,8 @@ window.bkChgOpen=function(id,opt){
       desc:x?(en?'Please open the link to see the details.':'링크를 열고 취소 내용을 확인해 주세요.'):(en?'Please open the link to see the new date.':'링크를 열고 바뀐 일정을 확인해 주세요.'),
       img:(x?'og-cancel':'og-change')+(en?'-en':'')+'.jpg',btn:en?'View notice':'안내 보기'};},
     push:clsPush(getCid,b.customer_name||'','chg'),ch:clsCh(getCust),
-    del:BKCHG.del?()=>bkDoDelete(b.__id,b):null,noun:'예약',
-    onSent:async()=>{if(BKCHG.del)await bkDoDelete(b.__id,b);},toast:showToast
+    del:BKCHG.del?()=>bkDoDelete(b.__id,b,{reason:'cancel'}):null,noun:'예약',
+    onSent:async(via)=>{if(BKCHG.del)await bkDoDelete(b.__id,b,{reason:'cancel',via:via||'sent'});},toast:showToast
   });
 };
 // 변경 · 취소 안내장 선택 칸 (발송 창 ② 자리)
@@ -5243,14 +5243,26 @@ function bkClsOpen(b,full){
     },
     push:clsPush(getCid,nm0,'cls'),
     ch:clsCh(getCust),
-    del:()=>bkDoDelete(b.__id,b),toast:showToast
+    del:via=>bkDoDelete(b.__id,b,{reason:full?'full':'noreply',via:via||''}),toast:showToast
   });
 }
 // 📅 가능 일정 마감 안내 · 신청 삭제 (2026-12-08) — 카드 단추 · ⋮ 메뉴
 window.bkFullOpen=function(id){const b=allBookings.find(x=>x.__id===id);if(!b)return;if(!HHCMsg.clsSheet){window.deleteBooking(id);return;}bkClsOpen(b,true);};
-async function bkDoDelete(id,b){
+// 🗂 처리 기록 (2026-12-09) — 예약을 지우기 전에 closed_log 에 한 줄 남겨 총괄 고객관리 「의뢰·예약·일정」에서 보이게
+//   reason : full(가능 일정 마감 안내) · noreply(접수 정리 안내) · cancel(변경·취소 안내) · delete(그냥 삭제) · via : 보낸 방법(없으면 안내 없이)
+async function bkLogClosed(b,lg){
+  if(!b)return;
+  try{
+    let ds=[];try{ds=JSON.parse(b.schedule_dates||'[]');}catch(e){}
+    await addDoc(collection(db,'closed_log'),{kind:'b',src_id:b.__id||'',customer_name:b.customer_name||'',customer_phone:b.customer_phone||'',
+      items:String(b.booking_items||'').slice(0,500),status:b.status||'',booking_date:b.booking_date||'',booking_time:String(b.booking_time||'').split('|')[0],
+      cand:Array.isArray(ds)?ds.slice(0,12):[],rd:b.created_at||'',reason:(lg&&lg.reason)||'delete',via:(lg&&lg.via)||'',at:new Date().toISOString()});
+  }catch(e){console.warn('closed_log',e&&e.message);}
+}
+async function bkDoDelete(id,b,lg){
   showLoading(true);
   try{
+    await bkLogClosed(b,lg);
     const n=await removeBookingMirror(id,b);   // 삭제 전에 일정부터 정리 (예약 정보가 필요합니다)
     await deleteDoc(doc(db,'bookings',id));
     showToast(n?'✓ 삭제되었습니다 (캘린더 일정 '+n+'건 포함)':'✓ 삭제되었습니다');
@@ -5269,6 +5281,7 @@ window.deleteBooking=function(id){
     showLoading(true);
     try{
       const n=await removeBookingMirror(id,b);   // 삭제 전에 일정부터 정리 (예약 정보가 필요합니다)
+      await bkLogClosed(b,{reason:'delete'});
       await deleteDoc(doc(db,'bookings',id));
       showToast(n?'✓ 삭제되었습니다 (캘린더 일정 '+n+'건 포함)':'✓ 삭제되었습니다');
     }

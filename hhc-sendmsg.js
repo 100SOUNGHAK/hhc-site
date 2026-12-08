@@ -555,7 +555,7 @@ function clsSheet(o){
   x.curLb=o.full?'📅 가능 일정 마감 안내':'🗂 접수 정리 안내';
   x.kk=function(en){var K=clsKk(en,o.full);return {title:K.t,desc:K.d,img:'og-closed'+(en?'-en':'')+'.jpg',btn:en?'View notice':'안내 보기'};};
   x.hint='🗑 아래에서 보내기(WhatsApp · 카카오톡 · 앱 알림 · 복사)를 누르면 '+(o.full?'마감 안내':'정리 안내')+'가 나가고 <b>이 '+o.noun+(o.noun==='의뢰'?'가':'이')+' 자동으로 삭제</b>됩니다. 삭제 후에도 고객 안내장은 열립니다.';
-  x.onSent=function(){return o.del();};
+  x.onSent=function(via){return o.del(via||'sent');};   // via = 보낸 방법 (안내 없이 삭제만 → 인자 없음)
   return sendSheet(x);
 }
 // ══ 📅 날짜 고르기 다시 안내 (2026-12-07) — 날짜 고르기 안내를 보냈는데 고르지 않은 고객에게 한 번 더 ══
