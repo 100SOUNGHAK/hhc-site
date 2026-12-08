@@ -414,6 +414,7 @@ function clsUrl(o){
   if(it.length)q+='&i='+encodeURIComponent(it.join('\n'));
   if(ie.length)q+='&ie='+encodeURIComponent(ie.join('\n'));
   if(o.cid)q+='&c='+encodeURIComponent(o.cid);
+  if(o.place)q+='&n='+encodeURIComponent(String(o.place).slice(0,80));   // 🏠 콘도명·동호수 — 고객이 왓츠앱 문의할 때 함께 (2026-12-09)
   if(o.en)q+='&lang=en';
   return BASE+'/closed?'+q;
 }
