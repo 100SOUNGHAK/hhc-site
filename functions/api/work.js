@@ -188,7 +188,7 @@ async function custChIndex(env){   // 고객관리 연락 경로 = customers.ca_
   const cs = await listAll(env, 'customers', 300, ['phone', 'name', 'aliases', 'ca_ch']).catch(() => []);
   const byP = {}, byN = {};
   for (const c of cs){
-    const v = String(c && c.ca_ch || '').toUpperCase(), o = { ch: (v === 'K' || v === 'W') ? v : '', phone: String(c && c.phone || '') };
+    const v = String(c && c.ca_ch || '').toUpperCase(), o = { ch: (v === 'K' || v === 'W') ? v : '', phone: String(c && c.phone || ''), name: String(c && c.name || '').trim() };
     const p = pn(o.phone); if (p.length >= 6 && !byP[p]) byP[p] = o;
     [c && c.name].concat(Array.isArray(c && c.aliases) ? c.aliases : []).forEach(a => { const k = nn(a); if (k && !byN[k]) byN[k] = o; });
   }
@@ -509,7 +509,7 @@ export async function onRequestGet(context){
         // 고객관리에서 찾기: 연락처 → 이름·별칭 (일정에 전화번호가 없으면 고객관리 번호를 씀)
         const c = (pn(ph).length >= 6 && chI.byP[pn(ph)]) || chI.byN[nn(nm)] || null;
         if (!ph && c) ph = c.phone;
-        j.cust = { n: nm.slice(0, 80), p: waNum(ph), l: String(o.customer_lang || '') === 'en' ? 'en' : 'ko', ch: c ? c.ch : '' };
+        j.cust = { n: nm.slice(0, 80), p: waNum(ph), l: String(o.customer_lang || '') === 'en' ? 'en' : 'ko', ch: c ? c.ch : '', kn: (c && c.name || nm).slice(0, 80) };   // kn = 고객관리 고객명(카톡 대화방 이름) — 카톡 공유창 검색칸 붙여넣기용 (2026-12-08)
       });
       // ✏️ 메시지 관리실에서 고친 방문 안내 문구 (settings/msg_edits 중 'v:' 종류만) (2026-12-05)
       const me = await getDoc(env, 'settings', 'msg_edits').catch(() => null);
