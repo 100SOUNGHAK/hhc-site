@@ -3432,6 +3432,15 @@ function isDoneBooking(b){return b.status==='confirmed'&&!!b.booking_date&&b.boo
 //  · 다른 고객이 신청(booked)·확정(confirmed)한 예약과 같은 날 전후 1시간 이내 = 마감
 //  · 지난 날짜, 오늘 이미 지난 시간 = 지남
 //  · 예약 목록이 바뀔 때마다(실시간 구독) 다시 그려지므로 바로 반영됩니다
+// (2026-12-09) 캘린더 수기 일정(예약 미러 아닌 것)이 차지한 시간 — 고객 예약서(/api/booking)와 같은 기준
+//   시작 전 1시간 ~ (시작+1시간 · 끝 중 늦은 때) · 시간 없는 종일 일정은 빼고 · id = 'sch_'+일정ID
+function bkSchBusy(d){
+  return (schedules[d]||[]).filter(s=>!s.booking_id).map(s=>{
+    const m=bkTimeMin(String(s.time_s||''));if(!s.time_s||m===99999)return null;
+    const e0=s.time_e?bkTimeMin(String(s.time_e)):99999,e=(e0!==99999&&e0>m)?e0:m;
+    return {m:m,e:e,id:'sch_'+s._id,nm:(s.customer_name||s.title||'일정'),cf:true,sch:true,tl:String(s.time_s)+(s.time_e?'~'+s.time_e:'')};
+  }).filter(Boolean);
+}
 function bkCandState(b){
   let ds=[],tm={};
   try{ds=b.schedule_dates?JSON.parse(b.schedule_dates):[];}catch(e){}
@@ -3442,8 +3451,9 @@ function bkCandState(b){
   allBookings.forEach(o=>{
     if(o.__id===b.__id||(o.status!=='booked'&&o.status!=='confirmed')||!o.booking_date)return;
     const m=bkTimeMin(String(o.booking_time||'').split('|')[0]);if(m===99999)return;
-    (bz[o.booking_date]=bz[o.booking_date]||[]).push({m:m,id:o.__id,nm:o.customer_name||'',cf:o.status==='confirmed'});
+    (bz[o.booking_date]=bz[o.booking_date]||[]).push({m:m,e:m,id:o.__id,nm:o.customer_name||'',cf:o.status==='confirmed'});
   });
+  ds.forEach(d=>{bz[d]=(bz[d]||[]).concat(bkSchBusy(d));});
   let open=0;
   ds.forEach(d=>{
     const raw=(Array.isArray(tm[d])?tm[d]:[]).map(v=>String(v||'')).filter(v=>v.split('|')[0].trim());
@@ -3452,7 +3462,7 @@ function bkCandState(b){
       const lb=v.split('|')[0].trim(),m=bkTimeMin(lb);
       if(dPast||(d===T0&&m!==99999&&m<=nowM))return {lb:lb,st:'past'};
       const ok=(fc[d]&&Array.isArray(fc[d][v]))?fc[d][v]:[];
-      const hit=m===99999?null:(bz[d]||[]).find(x=>Math.abs(x.m-m)<=60&&ok.indexOf(x.id)<0);
+      const hit=m===99999?null:(bz[d]||[]).find(x=>m>=x.m-60&&m<=Math.max(x.m+60,x.e)&&ok.indexOf(x.id)<0);
       return hit?{lb:lb,st:'full',by:hit.nm,cf:hit.cf}:{lb:lb,st:'ok'};
     });
     const nOk=ts.filter(x=>x.st==='ok').length;
@@ -4206,6 +4216,7 @@ async function schSubscribe(){
       schRenderCal();
       if(schSelDate)schRenderDay(schSelDate);
       if(typeof renderCalendar==='function'&&document.getElementById('cal-grid'))renderCalendar();
+      try{if(!editingListId&&allBookings.length)renderList();}catch(e){}   // 캘린더 일정이 바뀌면 후보 마감 표시도 다시 (2026-12-09)
     });
   }catch(e){console.error('schedules subscribe error:',e);}
 }
@@ -4528,6 +4539,7 @@ function bkCandNear(sd,sm,exId){
     (Array.isArray(sm&&sm[d])?sm[d]:[]).forEach(v=>{
       const lb=String(v||'').split('|')[0].trim(),m=bkTimeMin(lb);if(!lb||m===99999)return;
       const hits=allBookings.filter(o=>o.__id!==exId&&(o.status==='booked'||o.status==='confirmed')&&o.booking_date===d&&(()=>{const t=bkTimeMin(String(o.booking_time||'').split('|')[0]);return t!==99999&&Math.abs(t-m)<=60;})());
+      bkSchBusy(d).forEach(x=>{if(m>=x.m-60&&m<=Math.max(x.m+60,x.e))hits.push({__id:x.id,booking_time:x.tl,customer_name:x.nm,status:'sch'});});   // 캘린더 수기 일정 (2026-12-09)
       if(hits.length)out.push({d:d,v:String(v),lb:lb,hits:hits});
     });
   });
@@ -4536,7 +4548,7 @@ function bkCandNear(sd,sm,exId){
 async function bkCandAsk(list){
   if(!list.length)return true;
   const rows=list.map(x=>{const dd=new Date(x.d+'T00:00:00');
-    return '· '+(dd.getMonth()+1)+'/'+dd.getDate()+' ('+'일월화수목금토'[dd.getDay()]+') '+x.lb+'\n   ↔ '+x.hits.map(o=>String(o.booking_time||'').split('|')[0]+' '+(o.customer_name||'고객')+(o.status==='booked'?' (신청)':' (확정)')).join(', ');}).join('\n');
+    return '· '+(dd.getMonth()+1)+'/'+dd.getDate()+' ('+'일월화수목금토'[dd.getDay()]+') '+x.lb+'\n   ↔ '+x.hits.map(o=>String(o.booking_time||'').split('|')[0]+' '+(o.customer_name||'고객')+(o.status==='booked'?' (신청)':o.status==='sch'?' (캘린더 일정)':' (확정)')).join(', ');}).join('\n');
   return bkAsk('⚠️ 다른 방문과 가까운 후보 시간',
     '아래 후보 시간은 다른 고객 방문과 1시간 안에 있습니다.\n\n'+rows+'\n\n확인을 누르면 이 시간도 그대로 보내고, 고객이 고를 수 있습니다.\n(직원·차량 배정을 확인해 주세요 · 취소를 누르면 저장하지 않고 돌아갑니다)');
 }
