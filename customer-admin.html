@@ -9576,6 +9576,11 @@ function caJbTm(v){const t=caJbMs(v);if(!t)return '';const d=new Date(t),p=n=>St
 function caJbBmin(v){const s=String(v==null?'':v).split('|')[0].trim();if(!s)return null;const pm=/오후|저녁|p\.?m\.?/i.test(s),am=/오전|아침|a\.?m\.?/i.test(s);
   let m=s.match(/(\d{1,2})\s*[:시]\s*(\d{1,2})?/);if(!m){const d=s.match(/(\d{1,2})/);if(!d)return null;m=[null,d[1],null];}
   let h=parseInt(m[1],10)||0;const mi=parseInt(m[2]||'0',10)||0;if(pm&&h<12)h+=12;if(am&&h===12)h=0;return h*60+mi;}
+// 이 방문일 이후 날짜로 작성된 인보이스(고객에게 숨기지 않은 것) 또는 점검보고서가 있는지 (2026-12-09)
+function caJbWorked(D,bd){
+  return (D.invoices||[]).some(function(x){return String(x.date||'')>=bd&&x.cust_hidden!==true&&x.status!=='void'&&x.status!=='cancelled';})||
+         (D.inspections||[]).some(function(x){return String(x.date||'')>=bd;});
+}
 function caJob(e){
   const D=e.docs||{},now=Date.now(),DAY=864e5,td=caToday();
   const rqs=(D.requests||[]).slice().sort((a,b)=>caJbMs(b.submitted_at||b.created_at)-caJbMs(a.submitted_at||a.created_at));
@@ -9590,7 +9595,10 @@ function caJob(e){
   if(bk){const s=String(bk.status||'');
     if(s==='confirmed'){const d=String(bk.booking_date||''),nm=new Date(),mn=nm.getHours()*60+nm.getMinutes(),bm=caJbBmin(bk.booking_time);
       const _lv=bk.visit_live,_lt=_lv&&Date.parse(_lv.at||''),_live=!!_lv&&!isNaN(_lt)&&Date.now()-_lt<4*36e5;   // 🚗 현장 안내 4시간 안은 방문 진행 중 (2026-11-25)
-      st=(!_live&&d&&(d<td||(d===td&&bm!=null&&bm+180<=mn)))?'done':'bkc';when=caJbMs(bk.confirmed_at||bk.updated_at||bk.created_at);}
+      // 2026-12-09 — 방문일(이후) 날짜로 인보이스·점검보고서를 이미 만들었으면 시간과 상관없이 「작업 완료」
+      //   (일정 화면에서 인보이스·보고서 작성 → 감사·청구 안내까지 보낸 경우도 바로 4단계로)
+      const _wk=!!d&&caJbWorked(D,d);
+      st=(_wk||(!_live&&d&&(d<td||(d===td&&bm!=null&&bm+180<=mn))))?'done':'bkc';when=caJbMs(bk.confirmed_at||bk.updated_at||bk.created_at);}
     else if(s==='booked'){st='bkd';when=caJbMs(bk.booked_at||bk.updated_at||bk.created_at);}
     else{st='bk';when=caJbMs(bk.unconfirmed_at||bk.created_at);}}
   // 오래된 일은 카드에서 뺌
@@ -9620,7 +9628,7 @@ window.caJobToBooking=function(idx){const e=entries[idx],J=e&&caJob(e),r=J&&J.re
 //  안내 발송은 이 화면의 발송 창을 그 안내가 골라진 채로 엽니다.
 function caActPanel(e,idx){
   const T=caToday(),D=e.docs||{};
-  const bks=(D.bookings||[]).filter(function(x){return !cxBkState(x,T).dim;})
+  const bks=(D.bookings||[]).filter(function(x){return !cxBkState(x,T).dim&&!(x.status==='confirmed'&&x.booking_date&&caJbWorked(D,String(x.booking_date)));})
     .sort(function(a,b){return String(a.booking_date||'9').localeCompare(String(b.booking_date||'9'));});
   const rqs=(D.requests||[]).filter(function(x){return !cxRqState(x).dim;});
   const lk=function(u,t,lb,cls){return '<a class="ca-ab'+(cls?' '+cls:'')+'" target="_blank" rel="noopener" data-t="'+esc(t)+'" href="'+u+'" onclick="return caView(this.href,this.dataset.t,event)">'+lb+'</a>';};
@@ -9695,7 +9703,8 @@ function caJourney(e,idx){
     bk:['고객 날짜 선택 기다리는 중','고객이 고르면 관리자 앱 알림이 오고, 이 카드가 「확정하기」로 바뀝니다'],
     bkd:['고객이 '+when+' 신청 — 확정해 주세요','확정하면 발송 창에 「예약 확정」 안내가 자동으로 골라집니다'],
     bkc:[when+' 방문 — 작업 후 인보이스 작성','인보이스를 확정하면 「작업완료 감사·청구」를 보낼 수 있습니다'],
-    done:[J.inv?'감사 · 청구 안내 보내기':'방문 끝 — 인보이스 작성',J.inv?'결제가 확인되면 인보이스를 「결제완료」로 바꿔 주세요':'인보이스를 작성 · 확정하면 감사·청구 안내를 보낼 수 있습니다']}[st];
+    done:J.inv&&J.inv.status==='paid'?['결제까지 완료 — 이번 작업 끝','다음 정기관리 시기가 되면 고객 목록에 알려 드립니다']
+      :[J.inv?'감사 · 청구 안내 → 입금 확인':'방문 끝 — 인보이스 작성',J.inv?'이미 보냈다면 입금 확인 후 인보이스를 「결제완료」로 바꿔 주세요':'인보이스를 작성 · 확정하면 감사·청구 안내를 보낼 수 있습니다']}[st];
   const lk=(coll,x,t,lb,cls)=>x?'<a class="btn'+(cls?' '+cls:'')+'" target="_blank" rel="noopener" data-t="'+esc(t)+'" href="'+window.caEditUrl(coll,x)+'" onclick="return caView(this.href,this.dataset.t,event)">'+lb+'</a>':'';
   const row=(ic,ti,sub,on,acts)=>'<div class="jb-r'+(on?'':' dim')+'"><span class="ic">'+ic+'</span><div><b>'+ti+'</b><small>'+sub+'</small>'+(acts?'<div class="jb-a">'+acts+'</div>':'')+'</div></div>';
   // 2026-12-09 — 지금 할 일 + 바로 누를 버튼 하나만 보이고, 단계별 기록·안내장은 「자세히」로 접어 둡니다
@@ -9703,7 +9712,7 @@ function caJourney(e,idx){
     :st==='bk'?lk('bookings',J.bk,'🛎️ 예약','✏️ 후보 날짜 · 품목 수정')
     :st==='bkd'?lk('bookings',J.bk,'🛎️ 예약 확정','✅ 확정하기','ok')
     :st==='bkc'?'<button type="button" class="btn p" onclick="caMakeInvoice('+idx+')">🧾 인보이스 작성</button>'
-    :(J.inv?'<button type="button" class="btn p" onclick="caSendModal('+idx+')">📤 감사 · 청구 보내기</button>':'<button type="button" class="btn p" onclick="caMakeInvoice('+idx+')">🧾 인보이스 작성</button>');
+    :(J.inv?(J.inv.status==='paid'?lk('invoices',J.inv,'🧾 인보이스','🧾 인보이스 보기'):'<button type="button" class="btn p" onclick="caSendModal('+idx+',{tpl:\'tk\',inv:\''+esc(J.inv.__id)+'\'})">📤 감사·청구 안내</button>'+'<button type="button" class="btn ok" onclick="caPqOpen();caPqSh(\''+esc(J.inv.__id)+'\')">✅ 결제완료</button>'):'<button type="button" class="btn p" onclick="caMakeInvoice('+idx+')">🧾 인보이스 작성</button>');
   let h='<div class="jb'+(window._jbOpen?' open':'')+'"><div class="jb-h"><b>📍 진행 현황</b><span class="pill '+lab[0]+'">'+lab[1]+'</span></div>'+
     '<div class="jb-bar"><i style="width:'+(Math.min(I,3)/3*75)+'%"></i>'+['의뢰','예약 신청','예약 확정','작업 완료'].map((t,k)=>{const dn=k<I||(st==='done'&&k===3);return '<div class="'+(dn?'done':k===I?'cur':'')+'"><span>'+(dn?'✓':k+1)+'</span><em>'+t+'</em></div>';}).join('')+'</div>'+
     '<div class="jb-now"><b>👉 지금 할 일</b><span>'+esc(todo[0])+'</span><small>'+esc(todo[1])+'</small>'+(go?'<div class="jb-go">'+go+'</div>':'')+'</div>'+(st==='bkc'?caVisitBox(J.bk):'')+
