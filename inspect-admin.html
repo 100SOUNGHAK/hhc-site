@@ -7541,8 +7541,14 @@ window.__collectByType=collectByType; // m29 고객 화면 미리보기용
 window.collectData=collectData; // 2026-12-04 자동 의견 재료(factsFor) · 빠진 문제 확인(m52) · 에어컨 카드 상태가 문제 사진 · 설비 · 누설을 읽도록 — 모듈 밖에서 안 보여 빈 자료로 쓰이던 문제 수정
 /* 2026-12-04 세척 작업 자동 채우기(m54) — 연결된 인보이스 품목 · 같은 날 같은 고객 일정 품목 */
 window.__invItemsNow=async function(){var l=window.curInvLink||{};if(!l.invoice_id)return null;try{if(!invFindI(l.invoice_id))await loadInvoicesForLink(true);}catch(e){}var x=invFindI(l.invoice_id);return x?{id:x.id||l.invoice_id,items:x.items||[]}:null;};
-window.__schedTxt=async function(date,name){if(!DB||!date)return '';try{var sn=await getDocs(query(collection(DB,'schedules'),where('date','==',date)));var nm=String(name||'').replace(/\s+/g,''),out=[];
-  sn.docs.forEach(function(d){var x=d.data()||{},t=String(x.title||''),m=String(x.memo||'');if(nm&&(t+m).replace(/\s+/g,'').indexOf(nm)<0)return;var it=t.split(' — ').slice(1).join(' — ');if(!it){var mm=m.match(/🔧\s*([^·]+(?:·[^📝📍📞]+)?)/);it=mm?mm[1]:'';}if(it)out.push(it);});
+window.__schedTxt=async function(date,name){if(!DB||!date)return '';try{var sn=await getDocs(query(collection(DB,'schedules'),where('date','==',date)));var nm=String(name||'').replace(/\s+/g,'').toLowerCase(),out=[];
+  /* 2026-12-09 고객명이 비어 있으면 그날 모든 고객 일정의 품목이 합쳐지던 문제(기본세척 3대 → 11대) — 고객명이 있어야만 찾고, 일정 제목의 고객명과 맞는 것만, 같은 품목 글은 한 번만 */
+  if(!nm)return '';
+  sn.docs.forEach(function(d){var x=d.data()||{},t=String(x.title||''),m=String(x.memo||'');
+    /* 메모장 수리요청 · 커튼 재설치 일정(🔧 증상 글)은 세척 품목이 아님 — 수리 증상의 「8대」가 세척 수량에 더해지던 문제 */
+    if(x.type==='repair'||/^\s*(🛠|🧺)/.test(t)||/메모장\(/.test(m))return;var tn=t.split(' — ')[0].replace(/\s+/g,'').toLowerCase();
+    var hit=tn===nm||(nm.length>=3&&tn.length>=3&&(tn.indexOf(nm)>=0||nm.indexOf(tn)>=0));if(!hit)return;
+    var it=t.split(' — ').slice(1).join(' — ');if(!it){var mm=m.match(/🔧\s*([^·]+(?:·[^📝📍📞]+)?)/);it=mm?mm[1]:'';}if(it&&out.indexOf(it)<0)out.push(it);});
   return out.join(', ');}catch(e){return '';}};
 function saveDraft(){
   if(currentEditId)return; // 기존 보고서 수정 중엔 미저장
@@ -15572,16 +15578,18 @@ body:has(.m51-ov.on) #hhcAuthChip{display:none!important}
   function methOf(t,k){if(/전체\s*분해|완전\s*분해|full\s*dis/i.test(t))return k==='out'?'dis':'full';if(/반\s*분해|half/i.test(t))return k==='wall'?'half':'full';
     if(/스팀\s*그릴|grille/i.test(t))return k==='duct'?'grill':'steam';if(/스팀|살균|steam|steril/i.test(t))return k==='duct'?'grill':(k==='out'?'chem':'steam');
     if(/약품|화학|chemical/i.test(t))return k==='duct'?'basic':'chem';if(/분해/.test(t))return k==='out'?'dis':(k==='wall'?'half':'full');if(/기본|basic|general|세척|청소|clean/i.test(t))return 'basic';return '';}
-  function parse(list){var out=[];list.forEach(function(x){var t=String(x.t||''),k=kindOf(t);if(!k)return;var m=methOf(t,k);if(!m)return;if(MS[k].indexOf(m)<0)m=MS[k][0];
-      var c=t.match(/(\d+)\s*대/),n=c?+c[1]:(+x.q||1);var e=out.filter(function(r){return r.kind===k&&r.method===m;})[0];if(e)e.n+=n;else out.push({kind:k,method:m,n:n});});return out;}
+  var NOTCLEAN=/수리|가스|냉매|충전|교체|설치|이전|누수|점검|진단|할인|repair|gas|refrigerant|replace|install|relocat|leak|inspect|diagnos|discount/i;
+  function parse(list){var out=[];list.forEach(function(x){var t=String(x.t||''),k=kindOf(t);if(!k)return;if(NOTCLEAN.test(t))return; /* 수리 · 점검 · 설치 · 할인 줄은 세척 수량에 넣지 않음 */var m=methOf(t,k);if(!m)return;if(MS[k].indexOf(m)<0)m=MS[k][0];
+      var c=t.match(/(\d+)\s*(?:대|units?\b)/i),n=c?+c[1]:(+x.q||1);var e=out.filter(function(r){return r.kind===k&&r.method===m;})[0];if(e)e.n+=n;else out.push({kind:k,method:m,n:n});});return out;}
   function splitSched(txt){return String(txt||'').split(/,\s*(?=[^,]*\()|\n/).map(function(t){return {t:t,q:1};}).filter(function(x){return x.t.trim();});}
-  async function autoFill(force){
-    if(S.loading)return;if(!force&&(S.rows.length||S.touched))return;S.loading=true;draw();
+  async function autoFill(force,rekey){
+    if(S.loading)return;if(!force&&S.touched)return;if(!force&&!rekey&&S.rows.length)return;if(!force&&rekey&&S.rows.length&&(!S.auto||S.ok))return;S.loading=true;draw();
     var src='',rows=[];
     try{var inv=window.__invItemsNow?await window.__invItemsNow():null;if(inv&&inv.items.length){rows=parse(inv.items.map(function(i){return {t:i.name,q:i.qty};}));if(rows.length)src='인보이스 '+inv.id;}}catch(e){}
-    if(!rows.length){try{var d=($('f-date')||{}).value,c=($('f-client')||{}).value;var tx=window.__schedTxt?await window.__schedTxt(d,c):'';if(tx){rows=parse(splitSched(tx));if(rows.length)src=(d||'')+' 일정';}}catch(e){}}
+    if(!rows.length){try{var d=($('f-date')||{}).value,c=($('f-client')||{}).value;var tx=window.__schedTxt&&String(c||'').trim()?await window.__schedTxt(d,c):'';if(tx){rows=parse(splitSched(tx));if(rows.length)src=(d||'')+' 일정';}}catch(e){}}
     S.loading=false;
-    if(rows.length&&(force||(!S.rows.length&&!S.touched))){S.rows=rows;S.ok=false;S.auto=src;}
+    if(rows.length&&(force||!S.touched)){S.rows=rows;S.ok=false;S.auto=src;}
+    else if(!rows.length&&rekey&&S.auto&&!S.ok&&!S.touched){S.rows=[];S.auto='';} /* 고객 · 날짜가 바뀌어 맞는 품목이 없으면 이전 자동 내용 비움 */
     else if(force&&!rows.length&&typeof toast==='function')toast('인보이스 · 일정에서 세척 품목을 찾지 못했습니다 — 직접 넣어 주세요');
     draw();try{if(window.__scheduleDraft)window.__scheduleDraft();}catch(e){}
   }
@@ -15621,7 +15629,7 @@ body:has(.m51-ov.on) #hhcAuthChip{display:none!important}
     if(!S.rows.length)setTimeout(function(){autoFill(false);},2500);};
   var nr=window.newReport;if(typeof nr==='function')window.newReport=function(){var r=nr.apply(this,arguments);S={rows:[],ok:false,auto:'',touched:false,loading:false};draw();setTimeout(function(){autoFill(false);},2500);return r;};
   /* 인보이스를 연결하거나 고객 · 날짜를 고르면(초안) 비어 있을 때만 다시 시도 */
-  var lastKey='';setInterval(function(){draw0();var k=((window.curInvLink||{}).invoice_id||'')+'|'+(($('f-date')||{}).value||'')+'|'+(($('f-client')||{}).value||'');if(k!==lastKey){lastKey=k;if(!S.rows.length&&!S.touched)autoFill(false);}},2500);
+  var lastKey='';setInterval(function(){draw0();var k=((window.curInvLink||{}).invoice_id||'')+'|'+(($('f-date')||{}).value||'')+'|'+(($('f-client')||{}).value||'');if(k!==lastKey){lastKey=k;if(!S.touched)autoFill(false,true);}},2500);
   function draw0(){if(!box.isConnected)draw();var on=/^(inspect|dispatch)$/.test(RT());if((box.style.display==='none')===on)draw();}
   draw();
 })();
