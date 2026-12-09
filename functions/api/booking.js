@@ -9,7 +9,7 @@
 //   · GET 응답의 taken = { 'YYYY-MM-DD': ['후보 시간 문자열', …] } — 이 예약서의 후보 시간 중 막힌 것만(다른 고객 정보는 보내지 않음)
 //   · POST 는 저장 직전에 다시 확인 → 겹치면 409 slot-taken (저장하지 않음)
 //   · 지난 날짜(오늘의 지난 시간 포함)는 409 slot-past
-//   · (2026-12-09) 캘린더 수기 일정(schedules)도 막음 (시작 전후 1시간, 긴 일정은 끝날 때까지)
+//   · (2026-12-09) 캘린더 수기 일정(schedules)도 막음 (시작 30분 전 ~ 끝 30분 뒤)
 //   · 관리자가 그 예약을 「대기중」으로 돌리거나 삭제하면 자동으로 다시 열림(상태만 보고 판단)
 //
 // 고객이 바꿀 수 있는 필드만 받는다(아래 목록). 그 밖의 필드(고객명·전화·관리자 메모 등)는 보내도 무시한다.
@@ -29,9 +29,10 @@ function tMin(v){
   return h*60+mi;
 }
 const HOLD = { booked: 1, confirmed: 1 };   // 이 상태의 다른 예약이 시간을 차지함
-const GAP = 60;                              // 전후 1시간
+const GAP = 60;                              // 전후 1시간 (다른 고객 신청·확정 예약)
+const SGAP = 30;                             // 캘린더 수기 일정: 시작 30분 전 ~ 끝 30분 뒤 (2026-12-09)
 // 다른 예약이 차지한 시간: { 날짜: [{m:시작분, e:끝분, id}, …] }
-// (2026-12-09) 캘린더 수기 일정(schedules · 예약 미러 아닌 것)도 그 시간을 차지함 — 시작 전 1시간 ~ (시작+1시간과 끝 시간 중 늦은 때)까지 막음
+// (2026-12-09) 캘린더 수기 일정(schedules · 예약 미러 아닌 것)도 그 시간을 차지함 — 시작 30분 전 ~ 끝(없으면 시작) 30분 뒤까지 막음
 //   id 는 'sch_' + 일정 문서 ID (관리자 「그래도 넣기」 schedule_force 에도 같은 모양으로 남음)
 async function busyMap(env, selfId, dates){
   const ds=[...new Set((dates||[]).filter(d=>/^\d{4}-\d{2}-\d{2}$/.test(d)))].slice(0,60);
@@ -40,21 +41,21 @@ async function busyMap(env, selfId, dates){
   for(const r of rows){
     if(!r||r.__id===selfId||!HOLD[r.status]) continue;
     const m=tMin(r.booking_time); if(m==null) continue;
-    (out[r.booking_date]=out[r.booking_date]||[]).push({m, e:m, id:r.__id});
+    (out[r.booking_date]=out[r.booking_date]||[]).push({a:m-GAP, b:m+GAP, id:r.__id});
   }
   let sch=[]; try { sch=await queryIn(env,'schedules','date',ds,300); } catch(e){ sch=[]; }
   for(const s of sch){
     if(!s||s.booking_id) continue;                                 // 확정 예약 미러는 위 bookings 로 이미 셈
     const m=tMin(s.time_s); if(m==null) continue;                   // 시간 없는(종일) 일정은 막지 않음
     const e=tMin(s.time_e); const en=(e!=null&&e>m)?e:m;
-    (out[s.date]=out[s.date]||[]).push({m, e:en, id:'sch_'+s.__id});
+    (out[s.date]=out[s.date]||[]).push({a:m-SGAP, b:en+SGAP, id:'sch_'+s.__id});
   }
   return out;
 }
 // force = 관리자가 「그래도 넣기」한 후보 시간 {날짜:{시간:[그때 겹친 예약ID…]}} (2026-12-09) — 그 예약들과는 겹쳐도 마감 아님
 const clash=(busy,date,time,force)=>{ const m=tMin(time); if(m==null) return false;
   const ok=(force&&force[date]&&Array.isArray(force[date][time]))?force[date][time]:[];
-  return (busy[date]||[]).some(x=>m>=x.m-GAP&&m<=Math.max(x.m+GAP,x.e)&&ok.indexOf(x.id)<0); };
+  return (busy[date]||[]).some(x=>m>=x.a&&m<=x.b&&ok.indexOf(x.id)<0); };
 function parseJ(s,d){ try{ const v=JSON.parse(s||''); return v&&typeof v==='object'?v:d; }catch(e){ return d; } }
 
 const MAX = { booking_date: 40, booking_time: 40, booking_items: 4000, booking_items_struct: 20000, booking_memo: 2000 };
