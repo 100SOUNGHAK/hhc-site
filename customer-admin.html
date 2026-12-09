@@ -1645,6 +1645,10 @@ body{font-family:'Pretendard','Apple SD Gothic Neo','Noto Sans KR',-apple-system
 #drawer .dz-mk#dz-mk .dz-mk-g button{min-height:72px;font-size:12px}
 #drawer .dz-mk#dz-mk .dz-mk-g i{width:44px;height:44px;border-radius:13px;font-size:21px}
 @media (prefers-reduced-motion:reduce){#drawer .dz-mk#dz-mk,#drawer .jb-tg i,#drawer .dz-bar button{transition:none}}
+/* 기록 없음 한 줄 (2026-12-09) */
+#drawer .dz-zero{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin:10px 2px 0}
+#drawer .dz-zero span{font-size:11.5px;font-weight:800;color:var(--dz-ink3);margin-right:2px}
+#drawer .dz-zero button{border:1px dashed #D5DCE8;background:transparent;color:var(--dz-ink2);font-family:inherit;font-size:12px;font-weight:800;border-radius:999px;padding:6px 10px;cursor:pointer}
 /* 📅 의뢰 · 예약 칸 (2026-12-09) */
 #drawer .ca-act{background:#fff;border-radius:16px;padding:12px 12px 4px;margin-bottom:10px;box-shadow:var(--dz-card)}
 #drawer .ca-top{display:flex;align-items:center;gap:8px;margin:0 2px 8px}
@@ -4102,7 +4106,7 @@ const DZ_SEC=[
   ['contracts','📑','계약서',['.dcard[data-fold="contracts"]']],
   ['coupons','🎫','상품권',['.dcard[data-fold="coupons"]']],
   ['quotes','🧾','견적서',['.dcard[data-fold="quotes"]']],
-  ['etc','📂','의뢰·예약·일정',['.mini','.dcard[data-fold="etc"]']],
+  ['etc','📂','예약 기록',['.mini','.dcard[data-fold="etc"]']],
   ['care','🌿','정기관리 안내',['.dcard.dz-care']],   // 2026-12-09 상세 화면에서 기록 버튼으로 옮김
   ['mg','⚙️','고객 관리',['.dmg']]
 ];
@@ -4120,9 +4124,16 @@ function caDzSplit(d,e){
     const live=D.contracts.filter(x=>x.status!=='ended'); sub.bal=live.length?fmtRM(live.reduce((a,x)=>a+caBal(x).remain,0)):'';
     try{const P=ptCalc(e);sub.pt='RM '+P.bal.toLocaleString();}catch(_){}
     sub.mg='연결 · 비활성 · 삭제';
+    // 🗓 최근 날짜 한 줄 (2026-12-09) — 열어 보지 않아도 마지막 기록이 언제인지
+    { const md=function(a,f){const v=a.map(f).filter(Boolean).sort().pop();return v?String(v).slice(5,10).replace('-','/'):'';};
+      const li=md(D.inspections,function(x){return String(x.date||'');});if(li)sub.inspections='최근 '+li;
+      const lq=md(D.quotes,function(x){return String(x.issueDate||x.date||'');});if(lq&&!sub.quotes)sub.quotes='최근 '+lq;
+      const cl=D.contracts.filter(function(x){return x.status!=='ended';}).length;if(D.contracts.length)sub.contracts=cl?'유효 '+cl+'건':'모두 종료';
+      const le=md(D.requests.concat(D.bookings),function(x){return String(x.booking_date||x.submitted_at||x.created_at||'');});if(le)sub.etc='의뢰·일정 포함 · 최근 '+le;
+      if(!sub.memos&&(D.memos||[]).length)sub.memos='모두 완료'; }
     { const c=careDue(e),nL=(e.careLog||[]).length;
       sub.care=(c&&!c.sent)?'<em class="w">'+(c.k===6?'6개월':'3개월')+' 안내 대상</em>':(nL?'발송 '+nL+'회':'대상 아님'); } }
-  let btns='';
+  let btns='',zb='';
   DZ_SEC.forEach(function(S){
     const els=[];S[3].forEach(function(q){wrap.querySelectorAll(q).forEach(function(x){if(els.indexOf(x)<0)els.push(x);});});
     if(!els.length)return;
@@ -4130,12 +4141,17 @@ function caDzSplit(d,e){
     els.forEach(function(x){x.classList.remove('fold');box.appendChild(x);});
     st.appendChild(box);
     const c=(S[0] in n)?n[S[0]]:null;
+    // 2026-12-09 — 패키지 잔액·포인트는 위 숫자 칸을 누르면 열리므로 버튼을 두 번 두지 않고,
+    //              기록이 0건인 것은 아래 한 줄(「기록 없음」)에 작게 모읍니다
+    if(S[0]==='bal'||S[0]==='pt')return;
+    if(c===0){zb+='<button type="button" onclick="caDzOpen(\''+S[0]+'\')">'+S[1]+' '+S[2]+'</button>';return;}
     btns+='<button type="button" class="dz-sb'+(c===0?' z':'')+'" onclick="caDzOpen(\''+S[0]+'\')">'+
       '<i>'+S[1]+'</i><span class="t"><b>'+S[2]+'</b>'+(sub[S[0]]?'<small>'+sub[S[0]]+'</small>':'')+'</span>'+
       (c!=null?'<span class="c">'+c+'</span>':'')+'<span class="ar">›</span></button>';
   });
   const g=document.createElement('div');g.className='dz-secs';
-  g.innerHTML='<div class="dz-secs-t">기록 보기 · 관리</div><div class="dz-secs-g">'+btns+'</div>';
+  g.innerHTML='<div class="dz-secs-t">기록 보기 · 관리</div><div class="dz-secs-g">'+btns+'</div>'+
+    (zb?'<div class="dz-zero"><span>기록 없음</span>'+zb+'</div>':'');
   wrap.appendChild(g);d.appendChild(st);
   // 다시 그려진 경우 — 같은 고객이면 열려 있던 팝업을 새 내용으로 다시 채웁니다
   const k=entryKey(e);
