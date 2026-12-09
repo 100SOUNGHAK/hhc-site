@@ -71,6 +71,36 @@ export async function loadDoc(env, t, id){
           .map(x => ({ _id: x.__id, type: x.type || 'inspect', date: x.date || '', hidden: x.cust_hidden === true, ...fbIt(x) }));
       }
     } catch (e) {}
+    // 💳 이 고객의 다른 미결제 청구 (2026-12-09) — 감사 안내장(/thanks)이 「남은 청구」를 함께 안내.
+    //   보낸 인보이스가 적립금 0원·결제완료여도 청구중·연체 인보이스가 남아 있으면 그 금액·결제 계좌를 보여 주려고.
+    //   같은 고객 = 소속 연결(ca_link)이 같거나, 연결이 없으면 전화번호 또는 이름이 같음. 확정 전(cust_hidden)·작성중은 제외.
+    //   고객에게 필요한 값(번호·날짜·기한·품목명·금액)만 보냄.
+    out.open = [];
+    try {
+      const c = d.customer || {}, cp = pn(c.phone), cn = nn(c.name), me = d.__id, myId = String(d.id || '');
+      if (cp || cn || d.ca_link) {
+        const rows = await queryIn(env, 'invoices', 'status', ['billing', 'overdue'], 500).catch(() => []);
+        const num = v => parseFloat(v) || 0;
+        out.open = rows
+          .filter(x => x.__id !== me && !(myId && String(x.id || '') === myId) && x.cust_hidden !== true)
+          .filter(x => {
+            if (d.ca_link || x.ca_link) return !!d.ca_link && x.ca_link === d.ca_link;
+            const xc = x.customer || {};
+            return (cp && pn(xc.phone) === cp) || (cn && nn(xc.name) === cn);
+          })
+          .map(x => {
+            const tt = x._t || {}, items = Array.isArray(x.items) ? x.items : [];
+            const grand = tt.grand != null ? num(tt.grand) : (x.total != null ? num(x.total) : items.reduce((a, li) => a + num(li && li.price) * (num(li && li.qty) || 1), 0));
+            const paid = x.paidAmount != null ? num(x.paidAmount) : (x.payments || []).reduce((a, p) => a + num(p && p.amt), 0);
+            const title = (items.map(li => String((li && li.name) || '').replace(/^[A-Z]{2,}[-]?\d+[A-Za-z0-9-]*[\s:·-]*/, '').replace(/^\[[^\]]*\]\s*/, '').trim()).filter(Boolean)[0] || '').slice(0, 120);   // 품목 코드·[분류] 떼고 첫 품목명
+            return { _id: x.__id, id: x.id || '', date: x.date || '', due: x.due || '', status: x.status || 'billing',
+              title, more: Math.max(0, items.length - 1), grand: Math.round(grand * 100) / 100, due_amt: Math.round(Math.max(0, grand - paid) * 100) / 100 };
+          })
+          .filter(x => x.due_amt > 0.005)
+          .sort((a, z) => String(a.date).localeCompare(String(z.date)))
+          .slice(0, 6);
+      }
+    } catch (e) {}
   }
   if (t === 'contract') {
     // 계약서 화면: 이용내역의 인보이스에 연결된 점검보고서 → 「점검보고서 보기」 버튼용 (inv_id → [{id,type,date}])

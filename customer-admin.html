@@ -6870,7 +6870,11 @@ window.caSendModal=async function(idx,opt){   // opt = {tpl:'cmp',amt,memo} — 
     return !paid&&(x.status==='overdue'||(/^\d{4}-\d{2}-\d{2}$/.test(String(x.due||''))&&String(x.due)<_tdy));}
   // 💛 카드 문구 (카카오톡 카드 · 왓츠앱 링크 미리보기 · 앱 알림 공통) — 2026-11-25 대표님 지정 문구를 다듬음
   // 🖼 발송 내용 → 그림 (og-tk-*.jpg) : 적립금 차감 cr · 결제 기한 지남 due · 결제 완료 paid · 청구 bill (2026-11-26)
+  // 💳 이 고객의 다른 미결제 청구 (2026-12-09) — 보낸 인보이스가 적립금 0원·결제완료여도 남은 청구를 함께 안내 (안내장 /api/doc 의 open 과 같은 기준)
+  function tkOpen(x){const me=x&&(x.__id||x.id);return ((D.invoices)||[]).filter(v=>v&&v!==x&&(v.__id||v.id)!==me&&v.cust_hidden!==true&&(v.status==='billing'||v.status==='overdue')&&invDue(v)>0.005);}
+  function tkOpenSum(x){return Math.round(tkOpen(x).reduce((a,v)=>a+invDue(v),0)*100)/100;}
   function tkSt(){const x=curCoupon();if(!x)return '';const due=invDue(x),tot=invTotal(x),paid=(x.status==='paid')||due<=0.005;
+    const op=tkOpen(x);if((paid||(tkCr(x)>0.005&&tot<=0.005))&&!tkOd(x)&&op.length)return op.some(tkOd)?'due':'bill';   // 남은 청구가 있으면 청구 그림
     return (tkCr(x)>0.005&&tot<=0.005)?'cr':(tkOd(x)?'due':(paid?'paid':'bill'));}
   function tkKkTitle(en){const x=curCoupon();if(!x)return '';const td=String(x.date||'').slice(0,10)===_tdy;
     return tkOd(x)?(en?'A gentle payment reminder':'결제 확인을 부탁드립니다'):(en?'Thank you for trusting us with your home!':'믿고 맡겨 주셔서 감사합니다!');}   // 2026-12-05 「오늘」 없이 — 결제 확인이 며칠 뒤여도 자연스럽게
@@ -6879,14 +6883,18 @@ window.caSendModal=async function(idx,opt){   // opt = {tpl:'cmp',amt,memo} — 
     const due=invDue(x),tot=invTotal(x),paid=(x.status==='paid')||due<=0.005,cr=tkCr(x),od=tkOd(x);
     const rp=tkReps(x).pub.length>0;
     const my=en?'📱 Check them anytime on MY PAGE':'📱 마이페이지에서 언제든 확인하세요';
+    const opN=tkOpen(x).length,opS=tkOpenSum(x);
+    const opl=opN?(paid||(cr>0.005&&tot<=0.005)?(en?'💳 Open bill'+(opN>1?'s':'')+' to pay ':'💳 결제하실 남은 청구 ')+sRM(opS):(en?'➕ Other open bill'+(opN>1?'s':'')+' ':'➕ 함께 남은 청구 ')+sRM(opS))+'\n':'';
+    if(cr>0.005&&tot<=0.005&&opN){const c=tkCt(x),rem=c?ctBal(c).remain:null;
+      return opl+(rem!=null?(en?'💰 Remaining credit ':'💰 남은 적립금 ')+sRM(rem)+'\n':'')+my;}
     if(cr>0.005&&tot<=0.005){const c=tkCt(x),rem=c?ctBal(c).remain:null;
       return (rem!=null?(en?'💰 Remaining credit ':'💰 남은 적립금 ')+sRM(rem)+'\n':'')+
         (en?'📑 Invoice'+(rp?' · Report':'')+' · Usage statement':'📑 인보이스'+(rp?' · 작업 보고서':'')+' · 이용내역서')+'\n'+my;}
     const _t2=x._t||{},sv=Math.round(((parseFloat(_t2.discTotal)||0)+(parseFloat(_t2.pts!=null?_t2.pts:x.pointUse)||0))*100)/100;
     const svl=sv>0.005?(en?'🎁 You saved '+sRM(sv):'🎁 '+sRM(sv)+' 할인 혜택 적용')+'\n':'';   // 🎁 받은 혜택 (할인 · 포인트)
-    if(od)return (en?'💳 Amount due ':'💳 결제하실 금액 ')+sRM(due)+'\n'+svl+(en?'🙏 Already paid? Just send us the receipt':'🙏 이미 이체하셨다면 영수증만 보내 주세요');
-    if(paid)return (en?'✅ Paid · ':'✅ 결제 완료 · ')+sRM(tot)+'\n'+svl+my;
-    return (en?'💳 Amount due ':'💳 결제하실 금액 ')+sRM(due)+'\n'+svl+my;
+    if(od)return (en?'💳 Amount due ':'💳 결제하실 금액 ')+sRM(due)+'\n'+opl+svl+(en?'🙏 Already paid? Just send us the receipt':'🙏 이미 이체하셨다면 영수증만 보내 주세요');
+    if(paid)return (en?'✅ Paid · ':'✅ 결제 완료 · ')+sRM(tot)+'\n'+opl+(opN?'':svl)+my;
+    return (en?'💳 Amount due ':'💳 결제하실 금액 ')+sRM(due)+'\n'+opl+svl+my;
   }
   function tkMsg(en){
     const x=curCoupon();
@@ -6899,8 +6907,9 @@ window.caSendModal=async function(idx,opt){   // opt = {tpl:'cmp',amt,memo} — 
     const rp=tkReps(x).pub.length>0;
     // 💬 2026-11-25 카드형 — 왓츠앱은 링크 위에 그림 · 제목 · 설명(카카오톡 카드와 같은 문구)을 붙여 보여 줍니다.
     //    본문은 인사 + 링크 한 줄만 (같은 문구가 두 번 보이지 않게). 그림을 누르면 안내장이 열립니다.
-    const lb=en?('📑 Invoice'+(paid?'':' · Bank details')+(rp?' · Report':'')+(cr>0.005?' · Usage':''))
-               :('📑 인보이스'+(paid?'':' · 결제 계좌')+(rp?' · 작업 보고서':'')+(cr>0.005?' · 이용내역서':''));
+    const _op=tkOpen(x).length>0;   // 💳 남은 청구가 있으면 결제 계좌도 안내
+    const lb=en?('📑 Invoice'+(paid&&!_op?'':' · Bank details')+(rp?' · Report':'')+(cr>0.005?' · Usage':''))
+               :('📑 인보이스'+(paid&&!_op?'':' · 결제 계좌')+(rp?' · 작업 보고서':'')+(cr>0.005?' · 이용내역서':''));
     return sHi(en,nm)+sLk(lb);
   }
   function awMsg(en){
