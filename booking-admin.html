@@ -817,6 +817,7 @@ html.sa body:has(.app-body.active){padding-left:200px}
 .nx-mt.cxw{color:var(--amber)}.nx-mt.cxa{color:var(--red)}
 .nx-cd.cx b{color:#A3ADC2;text-decoration:line-through}
 .nx-tx{color:#A3ADC2;text-decoration:line-through}
+.nx-cxl.ex{background:#E8F1FF;color:#1D4ED8}button.nx-cxl{border:0;cursor:pointer;font-family:inherit}
 .nx-cxl{display:inline-block;margin-left:3px;padding:0 5px;border-radius:5px;font-size:10.5px;font-weight:800;line-height:1.6;background:#FDECEC;color:var(--red);text-decoration:none;vertical-align:1px}
 .nx-cxl.ps{background:#EEF1F6;color:#8390AC}
 .nx-dl .nx-cds{max-width:calc(100% - 50px)}
@@ -3432,6 +3433,29 @@ function isDoneBooking(b){return b.status==='confirmed'&&!!b.booking_date&&b.boo
 //  · 다른 고객이 신청(booked)·확정(confirmed)한 예약과 같은 날 전후 1시간 이내 = 마감
 //  · 지난 날짜, 오늘 이미 지난 시간 = 지남
 //  · 예약 목록이 바뀔 때마다(실시간 구독) 다시 그려지므로 바로 반영됩니다
+// ✋ 마감 예외 (2026-12-09) — 대기 카드의 「마감」 후보 시간을 눌러 예외로 열기 / 「예외」를 눌러 다시 마감 규칙 적용
+//   on: 지금 그 시간과 가까운 예약·캘린더 일정 ID를 schedule_force 에 넣음 → 고객이 고를 수 있음
+//       (그 뒤 새로 들어온 다른 예약과 겹치면 평소처럼 마감)
+//   off: 그 시간의 schedule_force 를 지움 → 다시 마감 규칙대로
+window.bkExToggle=async function(bid,d,v,on){
+  const b=allBookings.find(x=>x.__id===bid);if(!b)return;
+  let fc={};try{fc=b.schedule_force?JSON.parse(b.schedule_force):{};}catch(e){}if(!fc||typeof fc!=='object')fc={};
+  const lb=String(v).split('|')[0].trim(),m=bkTimeMin(lb),dd=new Date(d+'T00:00:00');
+  const when=(dd.getMonth()+1)+'/'+dd.getDate()+' ('+'일월화수목금토'[dd.getDay()]+') '+lb;
+  if(on){
+    const bz=[];allBookings.forEach(o=>{if(o.__id===bid||(o.status!=='booked'&&o.status!=='confirmed')||o.booking_date!==d)return;
+      const t=bkTimeMin(String(o.booking_time||'').split('|')[0]);if(t!==99999&&m>=t-60&&m<=t+60)bz.push({id:o.__id,nm:(o.customer_name||'고객')+' '+String(o.booking_time||'').split('|')[0]+(o.status==='booked'?' (신청)':' (확정)')});});
+    bkSchBusy(d).forEach(x=>{if(m>=x.a&&m<=x.b)bz.push({id:x.id,nm:x.nm+' '+x.tl+' (캘린더 일정)'});});
+    if(!bz.length){showToast('이 시간은 이미 열려 있어요');return;}
+    if(!(await bkAsk('✋ 예외로 열기',when+' 후보를 예외로 열까요?\n\n가까운 방문:\n'+bz.map(x=>'· '+x.nm).join('\n')+'\n\n고객이 이 시간을 고를 수 있게 됩니다.\n(직원·차량 배정을 확인해 주세요 · 「예외」를 다시 누르면 되돌릴 수 있어요)')))return;
+    (fc[d]=fc[d]||{})[v]=bz.map(x=>x.id);
+  }else{
+    if(!(await bkAsk('예외 해제',when+' 의 예외를 풀까요?\n\n다시 마감 규칙대로 가까운 방문이 있으면 「마감」으로 바뀝니다.')))return;
+    if(fc[d]){delete fc[d][v];if(!Object.keys(fc[d]).length)delete fc[d];}
+  }
+  try{showLoading(true);await updateDoc(doc(db,'bookings',bid),{schedule_force:JSON.stringify(fc)});showLoading(false);showToast(on?'✓ 예외로 열었어요':'✓ 예외를 풀었어요');}
+  catch(e){showLoading(false);showToast('저장 실패: '+(e&&e.message||e));}
+};
 // (2026-12-09) 캘린더 수기 일정(예약 미러 아닌 것)이 차지한 시간 — 고객 예약서(/api/booking)와 같은 기준
 //   시작 30분 전 ~ 끝(없으면 시작) 30분 뒤 · 시간 없는 종일 일정은 빼고 · id = 'sch_'+일정ID
 function bkSchBusy(d){
@@ -3462,8 +3486,10 @@ function bkCandState(b){
       const lb=v.split('|')[0].trim(),m=bkTimeMin(lb);
       if(dPast||(d===T0&&m!==99999&&m<=nowM))return {lb:lb,st:'past'};
       const ok=(fc[d]&&Array.isArray(fc[d][v]))?fc[d][v]:[];
-      const hit=m===99999?null:(bz[d]||[]).find(x=>m>=x.a&&m<=x.b&&ok.indexOf(x.id)<0);
-      return hit?{lb:lb,st:'full',by:hit.nm,cf:hit.cf}:{lb:lb,st:'ok'};
+      const near=m===99999?[]:(bz[d]||[]).filter(x=>m>=x.a&&m<=x.b);
+      const hit=near.find(x=>ok.indexOf(x.id)<0);
+      // ex = 관리자가 「예외로 열기」해서 마감 규칙을 건너뛴 시간 (2026-12-09)
+      return hit?{lb:lb,v:v,st:'full',by:hit.nm,cf:hit.cf,sch:!!hit.sch}:{lb:lb,v:v,st:'ok',ex:near.length>0,exBy:near.map(x=>x.nm).join(', ')};
     });
     const nOk=ts.filter(x=>x.st==='ok').length;
     const st=dPast?'past':(ts.length&&!nOk)?(ts.every(x=>x.st==='past')?'past':'full'):(nOk<ts.length?'part':'ok');
@@ -3491,9 +3517,10 @@ function renderList(){
     return '<span class="nx-cds">'+C.ds.map(d=>{
       const S=C.map[d]||{st:'ok',ts:[]};
       const tx=S.ts.map(x=>{
-        if(!live||x.st==='ok')return escHtml(x.lb);
+        if(!live)return escHtml(x.lb);
+        if(x.st==='ok')return x.ex?`${escHtml(x.lb)}<button type="button" class="nx-cxl ex" onclick="event.stopPropagation();bkExToggle('${b.__id}','${d}',${escAttr(JSON.stringify(x.v))},false)" title="${escAttr('예외로 열어 둔 시간 · 가까운 방문: '+x.exBy+' · 누르면 예외 해제')}">예외</button>`:escHtml(x.lb);
         if(x.st==='past')return `<span class="nx-tx">${escHtml(x.lb)}</span><span class="nx-cxl ps">지남</span>`;
-        return `<span class="nx-tx">${escHtml(x.lb)}</span><span class="nx-cxl" title="${escAttr((x.by||'다른 고객')+(x.cf?' 확정':' 신청'))}">마감</span>`;
+        return `<span class="nx-tx">${escHtml(x.lb)}</span><button type="button" class="nx-cxl" onclick="event.stopPropagation();bkExToggle('${b.__id}','${d}',${escAttr(JSON.stringify(x.v))},true)" title="${escAttr((x.by||'다른 고객')+(x.sch?' 캘린더 일정':x.cf?' 확정':' 신청')+' · 누르면 예외로 열기')}">마감 ▾</button>`;
       });
       const dead=live&&(S.st==='full'||S.st==='past');
       return `<span class="nx-cd${dead?' cx':''}"><b>${escHtml(mdShort(d))}</b>${tx.length?' · '+tx.join(', '):' · <span class="nx-cdn">시간 미정</span>'}${live&&S.st==='past'&&!S.ts.length?'<span class="nx-cxl ps">지남</span>':''}</span>`;
