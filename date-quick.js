@@ -2,10 +2,13 @@
    <input type="date" data-dq="past">  → 오늘·어제·그제 단추 + ◀ ▶ 하루 이동
    <input type="date" data-dq="due:inv-date"> → 기준 날짜(id) +3일·+7일·+14일·월말
    날짜 글자를 누르면 폰 기본 달력이 그대로 열립니다.
-   값을 바꾸면 input·change 이벤트를 보내므로 기존 처리(번호·만기일 자동 등)가 그대로 돕니다. */
+   값을 바꾸면 input·change 이벤트를 보내므로 기존 처리(번호·만기일 자동 등)가 그대로 돕니다.
+   <html lang="en"> 이면 영어로 보입니다. 화면 언어를 바꾼 뒤 DQ.redraw() 를 부르면 다시 그립니다. */
 (function(){
   if(window.DQ)return;
-  var WK=['일','월','화','수','목','금','토'];
+  var WK=['일','월','화','수','목','금','토'],WKE=['Sun','Mon','Tue','Wed','Thu','Fri','Sat'],
+      MOE=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'],ALL=[];
+  function EN(){return /^en/i.test(document.documentElement.lang||'');}
   function p2(n){return(n<10?'0':'')+n;}
   function ymd(d){return d.getFullYear()+'-'+p2(d.getMonth()+1)+'-'+p2(d.getDate());}
   function parse(s){var m=/^(\d{4})-(\d\d)-(\d\d)$/.exec(s||'');return m?new Date(+m[1],m[2]-1,+m[3]):null;}
@@ -43,6 +46,8 @@
 
   function relTxt(d){
     var n=diff(d);
+    if(EN()){if(n===0)return'Today';if(n===-1)return'Yesterday';if(n===1)return'Tomorrow';
+      if(n<-60||n>60)return'';return n<0?(-n)+' days ago':'in '+n+' days';}
     if(n===0)return'오늘';if(n===-1)return'어제';if(n===-2)return'그제';if(n===1)return'내일';
     if(n<-60||n>60)return'';
     return n<0?(-n)+'일 전':n+'일 후';
@@ -90,10 +95,10 @@
     function drawPan(){
       if(!pan.classList.contains('open'))return;
       var d=parse(inp.value)||today(),ny=new Date().getFullYear(),o='';
-      for(var y=ny+1;y>=2000;y--)o+='<option value="'+y+'"'+(y===py?' selected':'')+'>'+y+'년</option>';
+      for(var y=ny+1;y>=2000;y--)o+='<option value="'+y+'"'+(y===py?' selected':'')+'>'+y+(EN()?'':'년')+'</option>';
       var h='<div class="dq-yr"><button type="button" data-y="-1" aria-label="이전 해">◀</button><select>'+o+'</select><button type="button" data-y="1" aria-label="다음 해">▶</button></div><div class="dq-mg">';
       var tn=new Date();
-      for(var m=0;m<12;m++)h+='<button type="button" class="dq-m'+(py===d.getFullYear()&&m===d.getMonth()?' on':'')+(py===tn.getFullYear()&&m===tn.getMonth()?' now':'')+'" data-m="'+m+'">'+(m+1)+'월</button>';
+      for(var m=0;m<12;m++)h+='<button type="button" class="dq-m'+(py===d.getFullYear()&&m===d.getMonth()?' on':'')+(py===tn.getFullYear()&&m===tn.getMonth()?' now':'')+'" data-m="'+m+'">'+(EN()?MOE[m]:(m+1)+'월')+'</button>';
       pan.innerHTML=h+'</div>';
       pan.querySelector('select').onchange=function(){py=+this.value;drawPan();};
       [].forEach.call(pan.querySelectorAll('[data-y]'),function(b){b.onclick=function(){py=Math.min(ny+1,Math.max(2000,py+(+b.getAttribute('data-y'))));drawPan();};});
@@ -104,18 +109,21 @@
 
     function baseDate(){var b=base&&document.getElementById(base);return parse(b&&b.value)||today();}
     function opts(){
+      var en=EN();
       if(mode==='due'){var b=baseDate(),e=new Date(b.getFullYear(),b.getMonth()+1,0);
-        return[['+3일',add(b,3)],['+7일',add(b,7)],['+14일',add(b,14)],['월말',e]];}
+        return[[en?'+3 days':'+3일',add(b,3)],[en?'+7 days':'+7일',add(b,7)],[en?'+14 days':'+14일',add(b,14)],[en?'Month end':'월말',e]];}
       var t=today();
-      if(mode==='next')return[['오늘',t],['내일',add(t,1)],['모레',add(t,2)],['+7일',add(t,7)]];
-      return[['오늘',t],['어제',add(t,-1)],['그제',add(t,-2)]];
+      if(mode==='next')return[[en?'Today':'오늘',t],[en?'Tomorrow':'내일',add(t,1)],[en?'In 2 days':'모레',add(t,2)],[en?'+7 days':'+7일',add(t,7)]];
+      return[[en?'Today':'오늘',t],[en?'Yesterday':'어제',add(t,-1)],[en?'2 days ago':'그제',add(t,-2)]];
     }
     function draw(){
       var d=parse(inp.value);
-      if(!d){txt.innerHTML='<span class="dq-d dq-empty">날짜 고르기</span>';}
+      var en=EN();
+      prev.setAttribute('aria-label',en?'Previous day':'하루 전');next.setAttribute('aria-label',en?'Next day':'하루 뒤');
+      if(!d){txt.innerHTML='<span class="dq-d dq-empty">'+(en?'Pick a date':'날짜 고르기')+'</span>';}
       else{
         var ty=d.getFullYear()!==new Date().getFullYear();
-        txt.innerHTML='<span class="dq-d">'+(d.getMonth()+1)+'월 '+d.getDate()+'일 ('+WK[d.getDay()]+')</span>'+
+        txt.innerHTML='<span class="dq-d">'+(en?WKE[d.getDay()]+', '+d.getDate()+' '+MOE[d.getMonth()]:(d.getMonth()+1)+'월 '+d.getDate()+'일 ('+WK[d.getDay()]+')')+'</span>'+
           '<span class="dq-y">'+d.getFullYear()+'</span>'+
           '<span class="dq-rel'+(diff(d)<0?' past':'')+'">'+relTxt(d)+'</span>';
         if(!ty)txt.querySelector('.dq-y').style.display='none';
@@ -126,7 +134,7 @@
         c.className='dq-c'+(v===inp.value?' on':'');c.textContent=o[0];
         c.onclick=function(){set(inp,v);};chips.appendChild(c);
       });
-      var dd=d||today();ym.textContent=dd.getFullYear()+'년 '+(dd.getMonth()+1)+'월 ▾';
+      var dd=d||today();ym.textContent=en?MOE[dd.getMonth()]+' '+dd.getFullYear()+' ▾':dd.getFullYear()+'년 '+(dd.getMonth()+1)+'월 ▾';
       ym.classList.toggle('on',pan.classList.contains('open'));if(mode!=='due')chips.appendChild(ym);
     }
     prev.onclick=function(){set(inp,ymd(add(parse(inp.value)||today(),-1)));};
@@ -140,12 +148,13 @@
     Object.defineProperty(inp,'value',{configurable:true,get:function(){return desc.get.call(this);},
       set:function(v){desc.set.call(this,v);draw();}});
     if(base){var b=document.getElementById(base);if(b){b.addEventListener('input',draw);b.addEventListener('change',draw);}}
+    ALL.push(function(){draw();drawPan();});
     draw();
   }
   function scan(root){(root||document).querySelectorAll('input[type=date][data-dq]').forEach(attach);}
   var st=document.createElement('style');st.textContent=css;
   (document.head||document.documentElement).appendChild(st);
-  window.DQ={attach:attach,scan:scan};
+  window.DQ={attach:attach,scan:scan,redraw:function(){ALL.forEach(function(f){f();});}};
   var pend=0;
   function start(){
     scan();
