@@ -44,14 +44,14 @@
     /* 💧 워터마크 (2026-12-10) — 결제 전 문서는 「증빙자료로 사용 불가」. 결제완료되면 사라짐 */
     '#pl-wm{position:fixed;inset:0;z-index:50;pointer-events:none;overflow:hidden;display:none}'+
     'html.paywm #pl-wm{display:block}'+
-    '.pl-wmg{position:absolute;left:-50%;top:-50%;width:200%;height:200%;display:flex;flex-wrap:wrap;align-content:flex-start;gap:96px 70px;padding:20px;transform:rotate(-28deg);transform-origin:50% 50%;pointer-events:none}'+
-    '.pl-wmg span{display:block;text-align:center;white-space:nowrap;font-family:"Pretendard Variable",Pretendard,"Apple SD Gothic Neo","Noto Sans KR",-apple-system,sans-serif;color:rgba(185,40,40,.13);-webkit-print-color-adjust:exact;print-color-adjust:exact}'+
-    '.pl-wmg span b{display:block;font-size:22px;font-weight:900;letter-spacing:.02em}'+
-    '.pl-wmg span i{display:block;font-style:normal;font-size:12px;font-weight:800;letter-spacing:.06em;margin-top:2px}'+
+    '.pl-wmg{position:absolute;left:-50%;top:-50%;width:200%;height:200%;display:flex;flex-wrap:wrap;align-content:flex-start;gap:120px 80px;padding:20px;transform:rotate(-28deg);transform-origin:50% 50%;pointer-events:none}'+
+    '.pl-wmg span{display:block;text-align:center;white-space:nowrap;font-family:"Pretendard Variable",Pretendard,"Apple SD Gothic Neo","Noto Sans KR",-apple-system,sans-serif;color:rgba(185,40,40,.22);-webkit-print-color-adjust:exact;print-color-adjust:exact}'+
+    '.pl-wmg span b{display:block;font-size:34px;font-weight:900;letter-spacing:.02em}'+
+    '.pl-wmg span i{display:block;font-style:normal;font-size:18px;font-weight:800;letter-spacing:.06em;margin-top:4px}'+
     '.pl-wmd{position:absolute;inset:0;overflow:hidden;pointer-events:none;z-index:5}'+
     /* 인쇄: 보고서는 화면 워터마크가 페이지마다 찍힘 · 인보이스(A4 문서)는 문서 안 워터마크를 씀 · 잠금 상태 인쇄는 안내 문구만 */
     '@media print{html.paywm #pl-wm{display:block!important;visibility:visible!important}html.paylock.paywm #pl-wm{display:none!important}'+
-      'html.paywm .pl-wmg span{color:rgba(185,40,40,.16)!important}}'+
+      'html.paywm .pl-wmg span{color:rgba(185,40,40,.24)!important}}'+
     '@media print{'+
       'html.paylock body *{visibility:hidden!important}'+
       'html.paylock body>*{display:none!important}'+
