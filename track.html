@@ -24,7 +24,8 @@
      · 고급 화면 (2026-12-10): 차분한 지도 색(고속도로 번호판·가게 표시 숨김), 흰 테두리 경로 선, 차 위 말풍선(이동 중 · N분), 집 핀 위 방문지 이름,
        도착 카드 4단계 진행(출발·이동 중·곧 도착·도착), 큰 남은 시간 + 도착 예정 시각, 남은 거리·출발·위치 갱신 3칸
      · 교통 (2026-12-10): eta.trf {lv ok|slow|jam, dly 평소보다 더 걸리는 분} → 원활·일부 정체·정체 배지, eta.late(분) → 「교통 상황으로 도착이 N분 늦어졌습니다」,
-       차가 90초 넘게 40m 안에 머물면 차 말풍선 「정체 구간 통과 중」 -->
+       차가 90초 넘게 40m 안에 머물면 차 말풍선 「정체 구간 통과 중」
+     · 위성 (2026-12-10): 지도/위성 버튼, 「곧 도착」이 되면 한 번 자동으로 위성(길 이름 포함)으로 바꿈 — 고객이 버튼을 누른 뒤에는 자동으로 바꾸지 않음 -->
 <style>
 :root{--n:#0E2350;--n2:#16346E;--bl:#2563EB;--ink:#14192A;--ink2:#5A6478;--ink3:#98A1B4;--line:#E4E9F2;--soft:#F6F8FC;--ok:#0E9B63;--red:#DC2626;--gold:#B98A16;
 --g5:#c9a44c;--g3:#e3c98a;--g50:#fbf5e6;
@@ -151,12 +152,16 @@ body{font-family:Pretendard,"Apple SD Gothic Neo","Noto Sans KR",system-ui,sans-
 .trk-trf.jam b{background:rgba(248,113,113,.2);color:#FCA5A5}.trk-trf.jam b i{background:#EF4444}
 .trk-late{margin:-4px 0 12px;padding:9px 12px;border-radius:12px;background:rgba(240,180,41,.14);border:1px solid rgba(240,180,41,.35);color:#FCD34D;font-size:13px;font-weight:700;line-height:1.4}
 .trk-tag.slow i{background:#F0B429}.trk-tag.jam i{background:#EF4444}
+/* 지도 / 위성 */
+.trk-mt{position:absolute;right:12px;bottom:200px;z-index:3;display:flex;flex-direction:column;background:#fff;border-radius:12px;box-shadow:var(--e1);padding:3px;gap:2px}
+.trk-mt button{width:36px;height:34px;border:0;border-radius:9px;background:none;font:800 11.5px/1 inherit;color:var(--ink2);cursor:pointer}
+.trk-mt button.on{background:#0E2350;color:#fff}
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 </style></head><body>
 <div class="trk" id="trk">
   <div class="trk-top"><div class="trk-lg">H</div><div class="trk-tt"><b id="t-tt">기사님 위치 보기</b><small>HAPPY HOME CARE</small></div>
     <div class="trk-lang"><i id="l-ko" data-l="ko">한국어</i><i id="l-en" data-l="en">EN</i></div></div>
-  <div class="trk-map"><div class="ph" id="ph"></div><div id="gm"></div><button class="trk-fit" id="fit" type="button" aria-label="Fit"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#0E2350" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="6.5"/><circle cx="12" cy="12" r="2" fill="#0E2350"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/></svg></button></div>
+  <div class="trk-map"><div class="ph" id="ph"></div><div id="gm"></div><div class="trk-mt" id="mt"><button type="button" data-m="roadmap" class="on" id="mt-r"></button><button type="button" data-m="hybrid" id="mt-s"></button></div><button class="trk-fit" id="fit" type="button" aria-label="Fit"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#0E2350" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="6.5"/><circle cx="12" cy="12" r="2" fill="#0E2350"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/></svg></button></div>
   <div class="trk-sheet">
     <div class="trk-eta" id="eta"></div>
     <div class="trk-card">
@@ -177,7 +182,7 @@ var T={ko:{tt:'기사님 위치 보기',st:'기사님이 이동 중입니다',st
     mu:'분 후 도착',at:function(a,k){return '<b>'+a+'</b> 도착 예정'+(k?' · 남은 거리 '+k+' km':'')+' · 구글맵 교통 반영';},
     atA:function(a,d){return '<b>'+a+'</b> 도착'+(d>1?' · 예정보다 '+d+'분 빨리 도착했습니다':'');},
     wait:'출발하셨습니다. 차량 위치가 곧 표시됩니다.',calc:'도착 예정 시간을 계산하고 있습니다…',noEta:'차량 위치는 지도에서 확인하실 수 있습니다. 도착 예정 시간은 잠시 후 표시됩니다.',ended:'이 링크는 종료되었습니다. 문의는 아래 단추를 눌러 주세요.',
-    e1:'출발',e2:'도착',stp:['출발','이동 중','곧 도착','도착'],early:function(d){return '예정보다 '+d+'분 빨리 도착했습니다';},left:'도착까지 남은 시간',eat:'도착 예정',k1:'남은 거리',k3:'위치 갱신',k3a:'소요 시간',ago:function(s){return s<3?'방금':s<60?s+'초 전':Math.round(s/60)+'분 전';},mn:'분',tag:'이동 중',tagN:'곧 도착',tagJ:'정체 구간 통과 중',trf:{ok:'원활',slow:'일부 정체',jam:'정체'},trfD:function(d){return d>0?'평소보다 약 '+d+'분 더 걸리고 있습니다':'교통 흐름이 좋습니다';},late:function(m){return '⏱ 교통 상황으로 도착이 '+m+'분 늦어졌습니다';},dest:'방문지',nm:'해피홈케어 팀',nmS:'전문 기사팀이 방문합니다',r1:'방문 일정',r2:'서비스',r3:'방문 장소',
+    e1:'출발',e2:'도착',stp:['출발','이동 중','곧 도착','도착'],early:function(d){return '예정보다 '+d+'분 빨리 도착했습니다';},left:'도착까지 남은 시간',eat:'도착 예정',k1:'남은 거리',k3:'위치 갱신',k3a:'소요 시간',ago:function(s){return s<3?'방금':s<60?s+'초 전':Math.round(s/60)+'분 전';},mn:'분',tag:'이동 중',tagN:'곧 도착',tagJ:'정체 구간 통과 중',mtR:'지도',mtS:'위성',trf:{ok:'원활',slow:'일부 정체',jam:'정체'},trfD:function(d){return d>0?'평소보다 약 '+d+'분 더 걸리고 있습니다':'교통 흐름이 좋습니다';},late:function(m){return '⏱ 교통 상황으로 도착이 '+m+'분 늦어졌습니다';},dest:'방문지',nm:'해피홈케어 팀',nmS:'전문 기사팀이 방문합니다',r1:'방문 일정',r2:'서비스',r3:'방문 장소',
     note:'위치는 이동 중에만 공유되며, 도착하면 자동으로 종료됩니다.',upd:function(s){return s<3?'방금 갱신된 위치':s<60?s+'초 전 위치':Math.round(s/60)+'분 전 위치';},
     noteA:'위치 공유가 종료되었습니다. 이용해 주셔서 감사합니다.',b1:'전화하기',b2:'왓츠앱 문의',none:'<b>링크를 찾을 수 없습니다</b>주소가 바르게 열렸는지 확인해 주세요.',net:'인터넷 연결을 확인하는 중…',
     dow:['일','월','화','수','목','금','토'],cat:{ac_home:'에어컨 세척',ac_shop:'에어컨 세척',washer:'세탁기 세척',dryer:'건조기 세척',mattress:'매트리스 청소',sofa:'쇼파 청소',curtain:'커튼 세탁',hood:'주방후드 세척',fridge:'냉장고 청소',purifier:'공기청정기 청소',fan:'실링팬 청소',chair:'식탁의자 세탁',carpet:'카페트 세탁'},unit:'대',etc:'기타 서비스'},
@@ -185,7 +190,7 @@ var T={ko:{tt:'기사님 위치 보기',st:'기사님이 이동 중입니다',st
     mu:'min away',at:function(a,k){return 'Arriving <b>'+a+'</b>'+(k?' · '+k+' km left':'')+' · live traffic';},
     atA:function(a,d){return 'Arrived <b>'+a+'</b>'+(d>1?' · '+d+' min earlier than expected':'');},
     wait:'Your technician has departed. The vehicle will appear on the map shortly.',calc:'Calculating arrival time…',noEta:'You can see the vehicle on the map. The arrival time will appear shortly.',ended:'This link has ended. Please contact us using the buttons below.',
-    e1:'Departed',e2:'Arrival',stp:['Departed','On the way','Almost there','Arrived'],early:function(d){return d+' min earlier than expected';},left:'Time to arrival',eat:'Arriving at',k1:'Distance left',k3:'Last update',k3a:'Travel time',ago:function(s){return s<3?'just now':s<60?s+'s ago':Math.round(s/60)+' min ago';},mn:'min',tag:'On the way',tagN:'Almost there',tagJ:'In slow traffic',trf:{ok:'Clear',slow:'Some congestion',jam:'Heavy traffic'},trfD:function(d){return d>0?'About '+d+' min slower':'Traffic is moving well';},late:function(m){return '⏱ Arrival delayed '+m+' min due to traffic';},dest:'Your place',nm:'Happy Home Care Team',nmS:'Our professional team is on the way',r1:'Visit',r2:'Service',r3:'Address',
+    e1:'Departed',e2:'Arrival',stp:['Departed','On the way','Almost there','Arrived'],early:function(d){return d+' min earlier than expected';},left:'Time to arrival',eat:'Arriving at',k1:'Distance left',k3:'Last update',k3a:'Travel time',ago:function(s){return s<3?'just now':s<60?s+'s ago':Math.round(s/60)+' min ago';},mn:'min',tag:'On the way',tagN:'Almost there',tagJ:'In slow traffic',mtR:'Map',mtS:'Sat',trf:{ok:'Clear',slow:'Some congestion',jam:'Heavy traffic'},trfD:function(d){return d>0?'About '+d+' min slower':'Traffic is moving well';},late:function(m){return '⏱ Arrival delayed '+m+' min due to traffic';},dest:'Your place',nm:'Happy Home Care Team',nmS:'Our professional team is on the way',r1:'Visit',r2:'Service',r3:'Address',
     note:'Location is shared only while on the way and stops on arrival.',upd:function(s){return s<3?'Updated just now':s<60?'Location '+s+' s ago':'Location '+Math.round(s/60)+' min ago';},
     noteA:'Location sharing has ended. Thank you!',b1:'Call',b2:'WhatsApp',none:'<b>Link not found</b>Please check that the link opened correctly.',net:'Checking connection…',
     dow:['Sun','Mon','Tue','Wed','Thu','Fri','Sat'],cat:{ac_home:'Aircon cleaning',ac_shop:'Aircon cleaning',washer:'Washer cleaning',dryer:'Dryer cleaning',mattress:'Mattress cleaning',sofa:'Sofa cleaning',curtain:'Curtain cleaning',hood:'Kitchen hood cleaning',fridge:'Fridge cleaning',purifier:'Air purifier cleaning',fan:'Ceiling fan cleaning',chair:'Dining chair cleaning',carpet:'Carpet cleaning'},unit:'',etc:'Other service'}};
@@ -204,6 +209,7 @@ function render(){
     if(TIMER){clearInterval(TIMER);TIMER=null;}return;}
   $('l-ko').classList.toggle('on',L==='ko');$('l-en').classList.toggle('on',L==='en');
   $('t-tt').textContent=t.tt;$('t-nm').textContent=t.nm;$('t-nmS').textContent=t.nmS;$('t-b1').textContent=t.b1;$('t-b2').textContent=t.b2;
+  $('mt-r').textContent=t.mtR;$('mt-s').textContent=t.mtS;
   $('t-r1').textContent=t.r1;$('t-r2').textContent=t.r2;$('t-r3').textContent=t.r3;
   if(!D){$('eta').innerHTML='<span class="trk-st"><i></i><span>'+esc(t.stW)+'</span></span><div class="trk-wait"><i></i><span>'+esc(t.net)+'</span></div>';return;}
   var i=D.info||{},s=D.status,el=$('trk');
@@ -381,7 +387,7 @@ function drawMap(){
   if(!D||D.none){ph.textContent='';return;}
   loadMaps().then(function(){
     ph.style.display='none';mkClass();
-    if(!MAP){MAP=new google.maps.Map($('gm'),{center:D.dest||{lat:3.15,lng:101.65},zoom:14,disableDefaultUI:true,zoomControl:true,gestureHandling:'greedy',clickableIcons:false,
+    if(!MAP){MAP=new google.maps.Map($('gm'),{center:D.dest||{lat:3.15,lng:101.65},zoom:14,mapTypeId:MT,disableDefaultUI:true,zoomControl:true,gestureHandling:'greedy',clickableIcons:false,
       styles:MAPSTYLE});
       MAP.addListener('dragstart',function(){FOLLOW=false;});
       MAP.addListener('zoom_changed',function(){if(CAMZ!==null&&MAP.getZoom()!==CAMZ)FOLLOW=false;});
@@ -389,6 +395,7 @@ function drawMap(){
     if(D.dest){if(!HOME){HOME=new Mk(HOME_HTML,5);HOME.setMap(MAP);}HOME.setPos(new google.maps.LatLng(D.dest.lat,D.dest.lng));}
     if(HOME){HOME.el.firstChild.classList.toggle('on',D.status==='near');var hl=HOME.el.querySelector('.trk-hlab'),inf=D.info||{},nmh=String(inf.place||'').trim();hl.textContent=D.status==='ended'?'':(nmh.length>22?nmh.slice(0,21)+'…':nmh)||T[L].dest;}
     var live=(D.status==='moving'||D.status==='near')&&D.pos;
+    if(D.status==='near'&&!MTUSER&&!MTAUTO){MTAUTO=true;setMT('hybrid');}
     if(live){
       if(!CAR){CAR=new Mk(CAR_HTML,9);CAR.setMap(MAP);}
       carTag();onFix();if(!CAR.p)CAR.setPos(new google.maps.LatLng(G.ll.lat,G.ll.lng));
@@ -398,6 +405,9 @@ function drawMap(){
   }).catch(function(){ph.style.display='grid';ph.textContent=L==='ko'?'지도를 불러오지 못했습니다':'Map unavailable';});
 }
 function fit(){FOLLOW=true;cam(true);}
+var MT='roadmap',MTUSER=false,MTAUTO=false;   // 지도 종류: 「곧 도착」이 되면 한 번 자동 위성 (고객이 고른 뒤에는 그대로)
+function setMT(m){MT=m;if(MAP)MAP.setMapTypeId(m);$('mt-r').classList.toggle('on',m==='roadmap');$('mt-s').classList.toggle('on',m!=='roadmap');}
+document.querySelectorAll('#mt button').forEach(function(b){b.onclick=function(){MTUSER=true;setMT(b.dataset.m);};});
 $('fit').onclick=function(){FITTED=false;fit();};
 // ⑤ 도착 카드: 남은 분·진행 막대·「N초 전 위치」를 1초마다
 function prog(){var e=D&&D.eta;return D&&D.dep&&e&&e.at>D.dep?Math.max(.04,Math.min(.97,(Date.now()-D.dep)/(e.at-D.dep))):.5;}
