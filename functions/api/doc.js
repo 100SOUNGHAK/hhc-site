@@ -105,6 +105,8 @@ export async function loadDoc(env, t, id){
   if (t === 'contract') {
     // 계약서 화면: 이용내역의 인보이스에 연결된 점검보고서 → 「점검보고서 보기」 버튼용 (inv_id → [{id,type,date}])
     let hist = []; try { hist = typeof d.usage_history === 'string' ? JSON.parse(d.usage_history || '[]') : (d.usage_history || []); } catch (e) { hist = []; }
+    // 🔗 합친 기존 계약의 지난 이용내역도 같은 계약서에서 보이므로 함께 찾음 (2026-12-10)
+    try { const mf = typeof d.merged_from === 'string' ? JSON.parse(d.merged_from || '[]') : (d.merged_from || []); (Array.isArray(mf) ? mf : []).forEach(m => { if (Array.isArray(m && m.hist)) hist = hist.concat(m.hist); }); } catch (e) {}
     const ids = [...new Set(hist.map(u => String((u && u.inv_id) || '')).filter(Boolean))].slice(0, 200);
     const map = {};
     try {
