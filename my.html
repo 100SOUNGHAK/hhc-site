@@ -948,6 +948,7 @@ const css=`
 .ivr .shb{width:36px;height:36px;border-radius:11px;display:grid;place-items:center;flex:none;background:#F2F4F8;color:#0E2350}
 .ivr .vwb{height:36px;padding:0 12px;border-radius:11px;flex:none;background:#0E2350;color:#fff;font-size:13px;font-weight:850;letter-spacing:-.2px;box-shadow:0 3px 8px rgba(14,35,80,.22)}
 .ivr .vwb+.shb{margin-left:-5px}
+.ivr .shb.lk{color:#B98A16;background:#FBF3DC;opacity:.85}.ivr.lk{opacity:.55}
 .ivr .ck{width:22px;height:22px;border-radius:7px;flex:none;box-shadow:inset 0 0 0 2px #C9D1E0;display:grid;place-items:center;color:#fff;font-size:13px;font-weight:900}
 .ivr.on .ck{background:#0E2350;box-shadow:none}
 .ivr.on{background:linear-gradient(90deg,rgba(14,35,80,.05),rgba(14,35,80,0))}
@@ -1014,7 +1015,17 @@ const chev='<span class="c-3">'+ic('i-chev',16)+'</span>';
 let BK={items:[],day:null};let IVSEL=false,IVPICK=[],RET=null,BKPRE=null;let SHL=null,SHMSG='';
 const SHI='<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="margin-right:4px"><path d="M12 3v12M7 8l5-5 5 5M5 13v6h14v-6"/></svg>';
 
+/* 🔒 결제 전 보기 전용 (2026-12-10) — 결제 전 인보이스·보고서는 마이페이지에서도 공유 안 됨. 관리자 예외(share_ok)면 허용.
+   보고서: 연결 인보이스(invoice_id), 없으면 같은 날(커튼·쇼파·매트리스는 앞뒤 14일) 인보이스로 판단 — 서버 /api/doc 과 같은 기준 */
+const ivLk=x=>!!x&&x.st!=='paid'&&(x.amt-x.paid)>0.005&&!x.sok;
+const rpLk=r=>{if(!r)return false;const iv=D.invoices||[];
+  if(r.inv){const x=iv.find(i=>i.no===r.inv||i.id===r.inv);return x?ivLk(x):false;}
+  const R=r.ty==='fabric'?14:0;return iv.some(x=>x.date&&r.date&&Math.abs(days(pd(x.date),pd(r.date)))<=R&&ivLk(x));};
+const LKI='<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>';
 const SX={
+ lockMsg(){open(tx('결제 완료 후 공유할 수 있어요','Sharing opens after payment'),
+   '<div class="sx-hero" style="background:#FBF3DC;color:#5A3F05"><div class="v" style="font-size:34px">🔒</div><div class="s" style="color:#6B4E0B">'+tx('결제 전 인보이스 · 보고서는 화면으로 보기만 가능합니다.<br>결제가 확인되면 공유 · 인쇄(PDF 저장)를 하실 수 있어요.','Unpaid invoices and reports are view-only.<br>Once your payment is confirmed, you can share and print (save as PDF).')+'</div></div>'+
+   '<button class="sx-btn" data-sx="pay">'+T[LANG].tPayB+'</button>',{back:RET||(()=>SX.ivp())});},
  open,close,setRet(f){RET=f;},
  pay(){const s=S();
    if(!s.unpaid.length)return SX.invoices();
@@ -1033,11 +1044,12 @@ const SX={
    const body='<div class="ivtop"><span>'+tx('전체 '+xs.length+'건','All '+xs.length)+'</span><button class="'+(IVSEL?'on':'')+'" data-sx="ivsel">'+(IVSEL?tx('선택 취소','Cancel'):tx('여러 개 선택','Select to share'))+'</button></div>'+
     (s.due&&!IVSEL?'<div class="ivsum"><div><span>'+tx('미납 '+s.unpaid.length+'건',s.unpaid.length+' unpaid')+'</span><b>RM '+f2(s.due)+'</b></div><button data-sx="pay">'+T[LANG].tPayB+'</button></div>':'')+
     '<div class="ivbx">'+xs.map(x=>{const t=invSt(x),d=pd(x.date),on=IVPICK.includes(x.no),cl=t[0]==='bad'?'r':t[0]==='warn'?'a':'o';
-      return '<div class="ivr'+(on?' on':'')+'" data-sx="'+(IVSEL?'ivpick:':'iv:')+x.no+'">'+(IVSEL?'<span class="ck">'+(on?'✓':'')+'</span>':'')+
+      const lk=IVSEL&&ivLk(x);
+      return '<div class="ivr'+(on?' on':'')+(lk?' lk':'')+'" data-sx="'+(lk?'lockMsg':(IVSEL?'ivpick:':'iv:')+x.no)+'">'+(IVSEL?'<span class="ck">'+(lk?'🔒':(on?'✓':''))+'</span>':'')+
        '<span class="cal '+(x.st==='paid'?'':cl)+'"><i>'+(en()?MON_EN[d.getMonth()].toUpperCase():(d.getMonth()+1)+'월')+'</i><b>'+d.getDate()+'</b></span>'+
        '<span class="tx"><b>'+(x.isNew?'<span class="ivnew">NEW</span>':'')+x[LANG]+'</b><small>'+x.no+' · '+d.getFullYear()+'</small></span>'+
        '<span class="rt"><b>RM '+f2(x.st==='paid'?x.amt:x.amt-x.paid)+'</b><span class="'+cl+'">'+t[1]+'</span></span>'+
-       (IVSEL?'':'<button class="vwb" data-sx="go" data-u="'+ea(ivUrl(x.no))+'" aria-label="view">'+tx('보기','View')+'</button><button class="shb" data-sx="share:'+x.no+'" aria-label="share">'+SH+'</button>')+'</div>';}).join('')+'</div>';
+       (IVSEL?'':'<button class="vwb" data-sx="go" data-u="'+ea(ivUrl(x.no))+'" aria-label="view">'+tx('보기','View')+'</button>'+(ivLk(x)?'<button class="shb lk" data-sx="lockMsg" aria-label="locked">'+LKI+'</button>':'<button class="shb" data-sx="share:'+x.no+'" aria-label="share">'+SH+'</button>'))+'</div>';}).join('')+'</div>';
    let foot='';
    if(IVSEL){const sx=xs.filter(x=>IVPICK.includes(x.no)),due=sx.reduce((a,x)=>a+(x.st==='paid'?0:x.amt-x.paid),0);
      foot='<div class="selbar-in"><button class="x" data-sx="ivsel">'+tx('취소','Cancel')+'</button><span class="tx"><small>'+tx(sx.length+'건 선택',sx.length+' selected')+'</small><b>'+(due>0?'RM '+f2(due)+tx(' 미납',' due'):(sx.length?tx('모두 결제 완료','All paid'):tx('인보이스를 눌러 고르세요','Tap invoices')))+'</b></span><button class="go'+(sx.length?'':' dis')+'" data-sx="share:'+IVPICK.join(',')+'">'+tx('선택 공유','Share')+'</button></div>';}
@@ -1053,9 +1065,9 @@ const SX={
       '<div><span>'+(x.st==='paid'?tx('상태','Status'):tx('결제 기한','Due'))+'</span><b class="'+(t[0]==='bad'?'c-r':t[0]==='warn'?'c-a':'c-o')+'">'+(x.st==='paid'?t[1]:ds(x.due))+'</b></div></div>'+
     (sub>x.amt+0.5&&!cr?'<div class="sx-note">'+tx('할인 · 추가 비용이 반영된 금액이에요. 자세한 내역은 인보이스에서 확인하세요.','Discounts and extra fees are applied. See the invoice for details.')+'</div>':'')+
     (cr?'<div class="sx-note">'+tx('회원 할인이 적용된 금액이 회원권 잔액에서 차감됐어요.','The member-discounted amount was deducted from your membership balance.')+'</div>':'')+
-    '<div class="sx-2"><button class="sx-btn lt" data-sx="share:'+no+'">'+SHI+tx('공유','Share')+'</button><button class="sx-btn" data-sx="go" data-u="'+ea(ivUrl(no))+'">'+tx('인보이스 열기','Open invoice')+'</button></div>',
+    '<div class="sx-2">'+(ivLk(x)?'<button class="sx-btn lt" data-sx="lockMsg" style="opacity:.6">🔒 '+tx('결제 후 공유','Share after payment')+'</button>':'<button class="sx-btn lt" data-sx="share:'+no+'">'+SHI+tx('공유','Share')+'</button>')+'<button class="sx-btn" data-sx="go" data-u="'+ea(ivUrl(no))+'">'+tx('인보이스 열기','Open invoice')+'</button></div>',
     {back:RET||(()=>SX.ivp())});},
- share(nos,lang){SHL=lang||SHL||'en';const L2=SHL;const ko=L2!=='en';
+ share(nos,lang){if(nos.some(n=>ivLk(D.invoices.find(i=>i.no===n))))return SX.lockMsg();SHL=lang||SHL||'en';const L2=SHL;const ko=L2!=='en';
    const xs=nos.map(n=>D.invoices.find(i=>i.no===n)).filter(Boolean);const nm=ko?D.name.ko:(D.name.en||D.name.ko);
    const stT=x=>{if(x.st==='paid'&&x.cu>0)return ko?'회원권 결제':'Paid by membership';return x.st==='overdue'?(ko?'기한 지남':'Overdue'):x.st==='billing'?(ko?'청구 중':'Billed'):(ko?'결제 완료':'Paid');};
    const amt=x=>x.st==='paid'?x.amt:x.amt-x.paid;
@@ -1078,7 +1090,7 @@ const SX={
    open(r[LANG],'<div class="sx-photo" style="background-image:url('+r.img+')"><span>'+tx('현장 사진','Site photo')+'</span></div>'+
     '<div class="sx-g3"><div><span>'+tx('점검일','Date')+'</span><b>'+ds(r.date)+'</b></div><div><span>'+tx('결과','Result')+'</span><b class="'+(r.w?'c-a':'c-o')+'">'+(r.n?(r.w?tx('주의 ','Watch ')+r.w:tx('정상','OK')):tx('완료','Done'))+'</b></div><div><span>'+tx('사진','Photos')+'</span><b>'+r.ph+'</b></div></div>'+
     ((en()?r.ope:r.op)?'<div class="sx-t">'+tx('담당 기사 의견','Technician’s note')+'</div><div class="sx-note">'+(en()?r.ope:r.op)+'</div>':'')+
-    '<div class="sx-2"><button class="sx-btn lt" data-sx="nshare" data-t="'+ea((r.en||r[LANG])+'\n👉 '+r.url+'&lang=en')+'">'+tx('보고서 공유','Share')+'</button><button class="sx-btn" data-sx="go" data-u="'+ea(r.url+'&lang='+LANG)+'">'+tx('전체 보고서 보기','Full report')+'</button></div>',{back:()=>SX.reports()});},
+    '<div class="sx-2">'+(rpLk(r)?'<button class="sx-btn lt" data-sx="lockMsg" style="opacity:.6">🔒 '+tx('결제 후 공유','Share after payment')+'</button>':'<button class="sx-btn lt" data-sx="nshare" data-t="'+ea((r.en||r[LANG])+'\n👉 '+r.url+'&lang=en')+'">'+tx('보고서 공유','Share')+'</button>')+'<button class="sx-btn" data-sx="go" data-u="'+ea(r.url+'&lang='+LANG)+'">'+tx('전체 보고서 보기','Full report')+'</button></div>',{back:()=>SX.reports()});},
  reports(){RET=null;open(T[LANG].rp,'<div class="ivtop"><span>'+tx('전체 '+D.reports.length+'건','All '+D.reports.length)+'</span></div><div class="ivbx">'+D.reports.map((r,i)=>'<div class="ivr" data-sx="rp:'+i+'"><span class="ph" style="background-image:url('+r.img+')"></span><span class="tx"><b>'+r[LANG]+'</b><small>'+dd(r.date)+' · '+(en()?r.sen:r.sko)+'</small></span><span class="rt">'+(r.isNew?'<span class="o">'+T[LANG].newB+'</span>':'<span style="color:#98A1B4">›</span>')+'</span></div>').join('')+'</div>',{full:true});},
  care(k){const r=careRows().find(x=>x.k===k),cl=r.st==='bad'?'red':r.st==='warn'?'':'teal';
    open(r[LANG],'<div class="sx-hero '+cl+'"><small>'+T[LANG][r.st]+'</small><div class="v">'+leftTx(r)+'</div><div class="s">'+T[LANG].dNext+' '+dd(r.next)+'</div><div class="tr"><i style="width:'+r.rem+'%"></i></div></div>'+
@@ -1445,7 +1457,7 @@ function buildFromApi(j,svc){
     const st=x.status==='paid'?'paid':(x.status==='overdue'||(x.due&&String(x.due)<todayISO()&&t-p>0.005)?'overdue':'billing');
     return {no,id:x.__id||no,date:String(x.date||'').slice(0,10),due:String(x.due||'').slice(0,10),st,cu,it,
       ko:catLine(x.items,false)||nm+(more>0?' 외 '+more+'건':''),en:catLine(x.items,true)||nm+(more>0?' +'+more:''),
-      amt:t>0?t:cu,paid:st==='paid'?(t>0?t:cu):p};});
+      amt:t>0?t:cu,paid:st==='paid'?(t>0?t:cu):p,sok:x.share_ok===true};});
   // 🆕 새 인보이스 (2026-11-24) — 보고서처럼 14일 이내 작성 + 이 기기에서 아직 열어 보지 않은 것
   {const sn=ivSeen();invoices.forEach(v=>{v.isNew=!!(v.date&&days(pd(v.date),TODAY)<=14&&days(pd(v.date),TODAY)>=0&&!sn[v.no]);});}
   // 보고서
@@ -1457,7 +1469,7 @@ function buildFromApi(j,svc){
     const photo=[].concat(r.cleanAfter||[],r.workPhotos||[],r.problemPhotos||[]).map(x=>typeof x==='string'?x:(x&&(x.url||x.src))).find(Boolean)||'';
     return {id:r.__id,ty,date:dt,ko:M[0],en:M[1],img:photo||M[2],ph,ok,w,n,op:String(r.opinion||'').replace(/\s+/g,' ').slice(0,260),ope:String(r.opinion_en||'').replace(/\s+/g,' ').slice(0,260),
       url:BASE+'/'+M[3]+'?id='+encodeURIComponent(r.__id),sko:(n?('정상 '+ok+(w?' · 주의 '+w:'')):'작업 완료')+(ph?' · 사진 '+ph+'장':''),
-      sen:(n?(ok+' OK'+(w?' · '+w+' to watch':'')):'Work completed')+(ph?' · '+ph+' photos':''),isNew:fresh&&first};});
+      sen:(n?(ok+' OK'+(w?' · '+w+' to watch':'')):'Work completed')+(ph?' · '+ph+' photos':''),isNew:fresh&&first,inv:String(r.invoice_id||'')};});
   // 케어 (마지막 서비스일 → 다음 권장일)
   //  · 권장주기는 「세척」 품목만 셈 — 수리·점검·설치·구매·부품·냉매 품목은 제외 (2026-11-21)
   const last={};invs.forEach(x=>{const d=String(x.date||'').slice(0,10);if(!d)return;(x.items||[]).forEach(li=>{const n=String(li.name||'')+' '+String(li.cat||'')+' '+String(li.subcat||'');if(!CARE_CLEAN.test(n)||CARE_NOT.test(n))return;CARE_RE.forEach(c=>{if(c.re.test(n)&&(!last[c.k]||d>last[c.k]))last[c.k]=d;});});});
