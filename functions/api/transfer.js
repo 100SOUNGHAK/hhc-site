@@ -221,7 +221,20 @@ async function doneSummary(env, u, k){
     const items = rc.map((x, j) => { const m = made[String(j)], c = m && m.id ? byId[m.id] : null;
       return { name: String(x.name || ''), done: !!c, no: c ? String(c.contract_no || m.no || '') : '', amt: c ? (Number(c.transfer_amount) || 0) : (Number(x.amt) || 0) }; });
     if (!items.some(x => x.done)) return fail('not-ready', 409);
-    return json(Object.assign(base, { orig: { no: String(orig.contract_no || r.contract_no || ''), remain: ctRemain(orig), ended: orig.status === 'ended' },
+    // 📱 양도인 MY PAGE — 잔액이 남아 계속 이용하는 경우 안내장에서 바로 열 수 있게 (2026-12-10, 받는 분과 같은 찾기)
+    let mypage = '';
+    const oRemain = ctRemain(orig), oEnded = orig.status === 'ended';
+    if (!oEnded && oRemain > 0) {
+      try {
+        const cs = await listAll(env, 'customers', 300, ['name', 'phone', 'aliases']);
+        const p0 = pn(orig.phone || r.phone), n0 = nn(orig.name), n1 = nn(r.name);
+        const hit = cs.find(x => p0.length >= 7 && pn(x.phone) === p0)
+                 || cs.find(x => { const ns = [x.name].concat(Array.isArray(x.aliases) ? x.aliases : []).map(nn); return (n0 && ns.includes(n0)) || (n1 && ns.includes(n1)); });
+        if (hit) mypage = '/my.html?c=' + encodeURIComponent(hit.__id) + '&f=ct';
+      } catch (e) {}
+    }
+    return json(Object.assign(base, { mypage, orig: { no: String(orig.contract_no || r.contract_no || ''), remain: oRemain, ended: oEnded,
+      pkg: String(orig.package_id || ''), residence: String(orig.residence || '') },
       items, total: Math.round(items.filter(x => x.done).reduce((a, x) => a + x.amt, 0) * 100) / 100,
       view: '/admin.html?view=' + encodeURIComponent(r.ct_id) + '&mode=all' }));
   } catch (e) { return fail(e.message === 'env-missing' ? 'server-not-configured' : 'server-error', 500); }
