@@ -39,7 +39,8 @@ function invDue(x){
   return Math.round(Math.max(0, grand - paid) * 100) / 100;
 }
 // 결제 안 된 인보이스 = 청구중·연체이면서 남은 금액이 있음 (결제완료·적립금 0원은 잠그지 않음)
-function invUnpaid(x){ return !!x && (x.status === 'billing' || x.status === 'overdue') && invDue(x) > 0.005; }
+//   share_ok=true: 관리자가 「결제 전에도 공유·인쇄 허용」을 고른 인보이스 → 잠그지 않음
+function invUnpaid(x){ return !!x && x.share_ok !== true && (x.status === 'billing' || x.status === 'overdue') && invDue(x) > 0.005; }
 
 export async function loadDoc(env, t, id){
   const T = TYPES[t]; if (!T) return { error: 'bad-type', status: 400 };
