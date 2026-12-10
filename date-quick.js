@@ -18,7 +18,7 @@
   '.dq-nav{flex:0 0 38px;border:1.5px solid #E4E9F2;background:#fff;border-radius:10px;font-size:15px;color:#5A6478;cursor:pointer;padding:0}'+
   '.dq-nav:active{background:#F6F8FC}'+
   '.dq-face{flex:1;position:relative;min-width:0;border:1.5px solid #E4E9F2;border-radius:10px;background:#fff;padding:7px 10px;display:flex;align-items:baseline;gap:6px;overflow:hidden}'+
-  '.dq-face input{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer;border:0;padding:0;margin:0}'+
+  '.dq-face input{position:absolute!important;inset:0!important;width:100%!important;height:100%!important;opacity:0!important;cursor:pointer;border:0!important;padding:0!important;margin:0!important;min-height:0!important}'+
   '.dq-d{font-size:15px;font-weight:700;color:#14192A;letter-spacing:-.02em;white-space:nowrap;font-variant-numeric:tabular-nums}'+
   '.dq-t{flex:1;display:flex;align-items:baseline;gap:6px;min-width:0}'+
   '.dq-y{font-size:11px;color:#98A1B4;font-weight:600}'+
@@ -54,6 +54,19 @@
     inp.dispatchEvent(new Event('change',{bubbles:true}));
   }
 
+  function spanRow(wrap){
+    var cell=wrap,par=wrap.parentNode;
+    for(var i=0;i<3&&par&&par!==document.body;i++){
+      var cs=getComputedStyle(par),k=0;
+      [].forEach.call(par.children,function(c){if(c!==cell&&c.tagName!=='INPUT'&&getComputedStyle(c).display!=='none')k++;});
+      if(cs.display==='grid'&&par.children.length>1){
+        if(k&&cs.gridTemplateColumns.split(' ').length>1){cell.style.gridColumn='1/-1';par.style.gridTemplateColumns='repeat('+Math.min(k,3)+',minmax(0,1fr))';}
+        return;}
+      if(cs.display==='flex'&&cs.flexDirection.indexOf('row')===0&&k){par.style.flexWrap='wrap';cell.style.flex='1 1 100%';return;}
+      if(cell!==wrap&&cell.children.length>1)break;   // 라벨+칸 묶음까지만 올라갑니다
+      cell=par;par=par.parentNode;
+    }
+  }
   function attach(inp){
     if(!inp||inp._dq)return;inp._dq=1;
     var mode=inp.getAttribute('data-dq')||'past',base=null;
@@ -66,9 +79,7 @@
     var txt=document.createElement('span');txt.className='dq-t';face.appendChild(txt);
     inp.parentNode.insertBefore(wrap,inp);
     // 두세 칸 나란히 놓인 줄 안에 있으면 날짜 칸은 한 줄 전체를 씁니다 (휴대폰에서 좁아지지 않게)
-    var cell=wrap.closest('.f');if(cell&&cell.parentNode&&getComputedStyle(cell.parentNode).display==='grid'){
-      var k=0;[].forEach.call(cell.parentNode.children,function(c){if(c!==cell)k++;});
-      cell.style.gridColumn='1/-1';if(k)cell.parentNode.style.gridTemplateColumns='repeat('+k+',minmax(0,1fr))';}
+    spanRow(wrap);
     face.appendChild(inp);
     row.appendChild(prev);row.appendChild(face);row.appendChild(next);wrap.appendChild(row);
     var chips=document.createElement('div');chips.className='dq-chips';wrap.appendChild(chips);
@@ -95,7 +106,9 @@
     function opts(){
       if(mode==='due'){var b=baseDate(),e=new Date(b.getFullYear(),b.getMonth()+1,0);
         return[['+3일',add(b,3)],['+7일',add(b,7)],['+14일',add(b,14)],['월말',e]];}
-      var t=today();return[['오늘',t],['어제',add(t,-1)],['그제',add(t,-2)]];
+      var t=today();
+      if(mode==='next')return[['오늘',t],['내일',add(t,1)],['모레',add(t,2)],['+7일',add(t,7)]];
+      return[['오늘',t],['어제',add(t,-1)],['그제',add(t,-2)]];
     }
     function draw(){
       var d=parse(inp.value);
@@ -133,5 +146,14 @@
   var st=document.createElement('style');st.textContent=css;
   (document.head||document.documentElement).appendChild(st);
   window.DQ={attach:attach,scan:scan};
-  if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',function(){scan();});else scan();
+  var pend=0;
+  function start(){
+    scan();
+    // 나중에 그려지는 창(고객 상세·수정 창 등)의 날짜 칸도 자동으로 바꿉니다
+    if(window.MutationObserver)new MutationObserver(function(ms){
+      for(var i=0;i<ms.length;i++)if(ms[i].addedNodes.length){
+        if(!pend){pend=1;setTimeout(function(){pend=0;scan();},0);}return;}
+    }).observe(document.body,{childList:true,subtree:true});
+  }
+  if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',start);else start();
 })();
