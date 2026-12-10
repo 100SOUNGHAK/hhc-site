@@ -7547,13 +7547,23 @@ window.__collectByType=collectByType; // m29 고객 화면 미리보기용
 window.collectData=collectData; // 2026-12-04 자동 의견 재료(factsFor) · 빠진 문제 확인(m52) · 에어컨 카드 상태가 문제 사진 · 설비 · 누설을 읽도록 — 모듈 밖에서 안 보여 빈 자료로 쓰이던 문제 수정
 /* 2026-12-04 세척 작업 자동 채우기(m54) — 연결된 인보이스 품목 · 같은 날 같은 고객 일정 품목 */
 window.__invItemsNow=async function(){var l=window.curInvLink||{};if(!l.invoice_id)return null;try{if(!invFindI(l.invoice_id))await loadInvoicesForLink(true);}catch(e){}var x=invFindI(l.invoice_id);return x?{id:x.id||l.invoice_id,items:x.items||[]}:null;};
-window.__schedTxt=async function(date,name){if(!DB||!date)return '';try{var sn=await getDocs(query(collection(DB,'schedules'),where('date','==',date)));var nm=String(name||'').replace(/\s+/g,'').toLowerCase(),out=[];
+window.__schedTxt=async function(date,name,jobs,addr){if(!DB||!date)return '';try{var sn=await getDocs(query(collection(DB,'schedules'),where('date','==',date)));var nm=String(name||'').replace(/\s+/g,'').toLowerCase(),out=[];
+  /* 2026-12-10 같은 고객 · 여러 장소: 보고서에 정해진 일정(직원 사진을 가져온 일정)이 있으면 그 일정 품목만,
+     없으면 이름이 맞는 일정이 여러 장소일 때 주소 칸의 호수 · 콘도명과 맞는 일정만 */
+  var ids=(jobs||[]).filter(function(x){return x&&x.date===date;}).map(function(x){return String(x.job);});
+  if(ids.length){var byId=sn.docs.filter(function(d){var x=d.data()||{};return ids.indexOf(d.id)>=0||(x.booking_id&&ids.indexOf('bk_'+x.booking_id)>=0);});if(byId.length){sn={docs:byId};var byJob=true;}}
+  else if(addr){var an=String(addr).replace(/[^0-9a-z가-힣]/gi,'').toLowerCase();
+    if(an.length>=2){var same=sn.docs.filter(function(d){var t=String((d.data()||{}).title||'').split(' — ')[0].replace(/\s+/g,'').toLowerCase();return nm&&(t===nm||(nm.length>=3&&t.length>=3&&(t.indexOf(nm)>=0||nm.indexOf(t)>=0)));});
+      if(same.length>1){var ad=same.filter(function(d){var x=d.data()||{};var w=String((x.title||'')+' '+(x.address||'')+' '+(x.memo||'')+' '+(x.customer_address||'')).replace(/[^0-9a-z가-힣]/gi,'').toLowerCase();
+          var um=String(addr).match(/[A-Za-z]?\d{1,3}[-\s.]\d{1,3}(?:[-\s.]\d{1,3}[A-Za-z]?)?/);var u=um?um[0].replace(/[^0-9a-z]/gi,'').toLowerCase():'';
+          return u?w.indexOf(u)>=0:w.indexOf(an.slice(0,6))>=0;});
+        if(ad.length)sn={docs:ad};}}}
   /* 2026-12-09 고객명이 비어 있으면 그날 모든 고객 일정의 품목이 합쳐지던 문제(기본세척 3대 → 11대) — 고객명이 있어야만 찾고, 일정 제목의 고객명과 맞는 것만, 같은 품목 글은 한 번만 */
   if(!nm)return '';
   sn.docs.forEach(function(d){var x=d.data()||{},t=String(x.title||''),m=String(x.memo||'');
     /* 메모장 수리요청 · 커튼 재설치 일정(🔧 증상 글)은 세척 품목이 아님 — 수리 증상의 「8대」가 세척 수량에 더해지던 문제 */
     if(x.type==='repair'||/^\s*(🛠|🧺)/.test(t)||/메모장\(/.test(m))return;var tn=t.split(' — ')[0].replace(/\s+/g,'').toLowerCase();
-    var hit=tn===nm||(nm.length>=3&&tn.length>=3&&(tn.indexOf(nm)>=0||nm.indexOf(tn)>=0));if(!hit)return;
+    var hit=byJob||tn===nm||(nm.length>=3&&tn.length>=3&&(tn.indexOf(nm)>=0||nm.indexOf(tn)>=0));if(!hit)return;
     var it=t.split(' — ').slice(1).join(' — ');if(!it){var mm=m.match(/🔧\s*([^·]+(?:·[^📝📍📞]+)?)/);it=mm?mm[1]:'';}if(it&&out.indexOf(it)<0)out.push(it);});
   return out.join(', ');}catch(e){return '';}};
 function saveDraft(){
@@ -11753,6 +11763,15 @@ body.m38q .m38-drain{display:block}
 .m38-site-w{flex:none;border:0;border-radius:9px;padding:8px 11px;font:inherit;font-size:12.5px;font-weight:800;cursor:pointer;color:#0E2350;background:#EAF0FB;box-shadow:inset 0 0 0 1px #D3DEF3}
 .m38-site.done{background:#EAF6F0;color:#0B6B47;box-shadow:inset 0 0 0 1px #BFE3D0}
 .m38-site.done small{color:#2F7A5A}
+/* 2026-12-10 같은 고객 · 여러 장소 — 장소마다 보고서 따로 */
+.m38-site-ms{display:flex;flex-direction:column;gap:6px;margin-top:10px}
+.m38-site-ms button{display:flex;align-items:center;gap:10px;width:100%;text-align:left;border:0;border-radius:11px;padding:8px 10px;font:inherit;cursor:pointer;background:#fff;color:#14192A;box-shadow:0 2px 0 #07102a}
+.m38-site-ms button img{width:40px;height:40px;border-radius:8px;object-fit:cover;flex:none;background:#E4E9F2}
+.m38-site-ms button div{flex:1;min-width:0}
+.m38-site-ms button b{display:block;font-size:13.5px;font-weight:800;color:#0E2350}
+.m38-site-ms button small{display:block;font-size:11.5px;color:#5A6478;margin-top:1px}
+.m38-site-ms button em{font-style:normal;font-size:12px;font-weight:800;color:#0E2350;background:#F3E7C6;border-radius:999px;padding:3px 9px;flex:none}
+.m38-site-pl{display:inline-block;margin-top:4px;font-size:11.5px;font-weight:800;color:#2A1E00;background:#C9A44C;border-radius:999px;padding:2px 8px}
 /* 공용 시트 */
 .m38-ov{position:fixed;inset:0;z-index:99991;background:rgba(10,18,40,.55);display:none;align-items:flex-end;justify-content:center}
 .m38-ov.on{display:flex}
@@ -12288,8 +12307,14 @@ const pn=p=>{p=String(p||'').replace(/[^0-9]/g,'');if(p.indexOf('60')===0)p=p.sl
 const nn=n=>String(n||'').toLowerCase().replace(/[^0-9a-z가-힣]/g,'');
 const CN={temp:'🌡️ 온도',before:'🧽 전',after:'✨ 후',etc:'🧾 기타'};
 /* 보고서 종류별 고객 칸 · 가져오는 사진 (2026-11-25) */
-const FLD={inspect:['f-client','f-phone','f-date'],dispatch:['f-client','f-phone','f-date'],install:['if-client','if-phone','if-date'],
-  washer:['w-client','w-phone','w-date'],hood:['w-client','w-phone','w-date']};
+const FLD={inspect:['f-client','f-phone','f-date','f-addr'],dispatch:['f-client','f-phone','f-date','f-addr'],install:['if-client','if-phone','if-date','if-addr'],
+  washer:['w-client','w-phone','w-date','w-addr'],hood:['w-client','w-phone','w-date','w-addr']};
+/* 2026-12-10 같은 고객이 여러 장소에서 서비스 — 장소(콘도명 · 호수)마다 보고서 따로.
+   sk = 장소 열쇠, siteHit = 보고서 주소가 그 장소인가(true/false, 모르면 null) */
+const sk=j=>nn(j.place)+'|'+nn(j.unit);
+const siteLbl=j=>((j.place&&j.place!=='—'?j.place:'')+(j.unit?' '+j.unit:'')).trim()||j.cname||'장소 미상';
+function siteHit(addr,j){const a=nn(addr);if(!a)return null;const u=nn(j.unit),p=nn(j.place);
+  if(u.length>=2)return a.indexOf(u)>=0;if(p.length>=3)return a.indexOf(p)>=0||p.indexOf(a)>=0;return null;}
 const isAC=()=>RT()==='inspect'||RT()==='dispatch';
 const okCat=p=>isAC()||p.cat==='etc';     /* 설치 · 세탁기 · 주방후드 = 기타 사진만 */
 const fv=i=>{const F=FLD[RT()]||FLD.inspect,el=$(F[i]);return el?el.value:'';};
@@ -12322,7 +12347,7 @@ function match(j,name,phone){
 /* 배너 */
 const ban=document.createElement('div');ban.className='m38-site';ban.setAttribute('data-m36','0');
 (()=>{const c=$('f-client')&&$('f-client').closest('.card');if(c&&c.parentNode)c.parentNode.insertBefore(ban,c.nextSibling);})();
-let SHOWN=[],PICK=null,DONE={};   /* PICK = 「일정 고르기」로 고른 일정(자료 그대로) */
+let SHOWN=[],PICK=null,DONE={},SITE=null,MULTI=false;   /* SITE = 여러 장소 중 고른 장소 열쇠(sk) */   /* PICK = 「일정 고르기」로 고른 일정(자료 그대로) */
 /* 2026-11-26 중복 방지: 한 번 가져온 사진(imported_at 또는 이 화면에서 가져온 것)은 다시 넣지 않음 — 새로 올린 사진만 */
 const IMP=new Set();
 /* 2026-11-28 저장해야 「가져온 사진」 — 가져온 뒤 저장 안 함(imported_pending) · 보고서 삭제 = 다시 새 사진으로.
@@ -12344,13 +12369,34 @@ async function check(){
     none('직원 현장 사진',bad?'이 기기 데이터 보관함이 꼬여 불러오지 못했습니다 — 위 「🔄 새로고침」을 눌러 주세요':'불러오지 못했습니다 ('+esc(String((e&&(e.code||e.message))||e).slice(0,60))+') — 잠시 후 다시 열어 주세요');return;}
   const name=fv(0),phone=fv(1);
   if(!list.length&&!PICK){none(isAC()?'직원 현장 사진 없음':'직원 기타 사진 없음',esc(date)+(date!==myToday()?' · 오늘':'')+' 전후로 직원이 올린 '+(isAC()?'':'기타 ')+'사진이 없습니다');return;}
-  const hit=PICK?[PICK]:list.filter(j=>match(j,name,phone));
+  let hit=PICK?[PICK]:list.filter(j=>match(j,name,phone));
+  /* 2026-12-10 같은 고객 · 새 사진이 있는 장소가 2곳 이상이면 한꺼번에 넣지 않음 — 주소 칸으로 정하거나 장소를 고르게 */
+  MULTI=false;
+  if(!PICK){
+    if(SITE&&hit.some(j=>sk(j)===SITE))hit=hit.filter(j=>sk(j)===SITE);
+    else{SITE=null;
+      const G={};hit.filter(j=>j.ph.some(isNew)).forEach(j=>{(G[sk(j)]=G[sk(j)]||[]).push(j);});
+      const gs=Object.values(G);
+      if(gs.length>1){
+        const ad=fv(3),m=gs.filter(g=>siteHit(ad,g[0])===true);
+        if(m.length===1)hit=hit.filter(j=>sk(j)===sk(m[0][0]));
+        else{MULTI=true;SHOWN=[];
+          ban.className='m38-site on';
+          ban.innerHTML=`<div class="m38-site-h"><i>📍</i><div><b>이 고객 직원 사진이 ${gs.length}곳에 있습니다</b><small>보고서는 장소마다 따로 씁니다 · 이 보고서에 넣을 장소 한 곳을 고르세요</small></div></div>`+
+            `<div class="m38-site-ms">`+gs.map((g,i)=>{const ph=g.flatMap(j=>j.ph).filter(isNew);
+              return `<button type="button" data-site="${esc(sk(g[0]))}"><img src="${esc(ph[0].t||ph[0].url)}" alt="" loading="lazy"><div><b>📍 ${esc(siteLbl(g[0]))}</b><small>${esc([...new Set(g.map(j=>j.date))].join(', '))} · ${cntTxt(cnt(ph))}</small></div><em>${ph.length}장 ›</em></button>`;}).join('')+`</div>`;
+          return;}
+      }
+    }
+  }
   SHOWN=hit;
+  const one=hit.length&&new Set(hit.map(sk)).size===1;
   if(hit.length){
     const all=hit.flatMap(j=>j.ph),ph=all.filter(isNew),old=all.length-ph.length,c=cnt(ph.length?ph:all),done=!ph.length;
     ban.className='m38-site on'+(done?' done':'');
     ban.innerHTML=`<div class="m38-site-h"><i>📷</i><div><b>${done?'✓ 직원 사진을 모두 가져왔습니다':(old?'새로 올린 현장 사진 '+ph.length+'장':'직원이 올린 현장 사진 '+ph.length+'장')}</b><small>${esc(hit.map(j=>(j.place||j.cname)+(j.unit?' '+j.unit:'')).join(', '))} · ${cntTxt(c)}${old?' · 이미 가져온 '+old+'장 제외':''}</small></div>`+
       (old?`<button type="button" class="m38-site-w" data-reimp="1">가져온 사진 다시 고르기</button>`:'')+`</div>`+
+      (SITE&&one?`<div><span class="m38-site-pl">📍 ${esc(siteLbl(hit[0]))} 장소만</span></div>`:'')+
       (done?'':`<div class="m38-site-th">${ph.slice(0,7).map(p=>`<img src="${esc(p.t||p.url)}" alt="" loading="lazy">`).join('')}</div><div class="m38-site-b"><button type="button" data-imp="1">📥 ${old?'새 사진만 ':'이 보고서에 '}가져오기</button><button type="button" class="s" data-pick="1">다른 일정</button></div>`);
   }else{
     ban.className='m38-site on';
@@ -12358,15 +12404,21 @@ async function check(){
   }
 }
 let _t=null;function later(ms){clearTimeout(_t);_t=setTimeout(check,ms||700);}
-['f-client','f-phone','f-date','if-client','if-phone','if-date','w-client','w-phone','w-date'].forEach(id=>{const el=$(id);if(el){el.addEventListener('input',()=>{PICK=null;later(900);});el.addEventListener('change',()=>{PICK=null;later(300);});}});
+['f-client','f-phone','f-date','f-addr','if-client','if-phone','if-date','if-addr','w-client','w-phone','w-date','w-addr'].forEach(id=>{const el=$(id);if(el){el.addEventListener('input',()=>{PICK=null;if(!/addr/.test(id))SITE=null;later(900);});el.addEventListener('change',()=>{PICK=null;if(!/addr/.test(id))SITE=null;later(300);});}});
 document.addEventListener('visibilitychange',()=>{if(!document.hidden){for(const k in CACHE)delete CACHE[k];later(400);}});
-const _nr=window.newReport;if(typeof _nr==='function')window.newReport=function(){dropPend();const r=_nr.apply(this,arguments);PICK=null;DONE={};later(500);return r;};
+const _nr=window.newReport;if(typeof _nr==='function')window.newReport=function(){dropPend();const r=_nr.apply(this,arguments);PICK=null;SITE=null;DONE={};later(500);return r;};
 const _sw=window.switchReportType;if(typeof _sw==='function')window.switchReportType=function(){const r=_sw.apply(this,arguments);later(300);return r;};
-const _lf=window.loadIntoForm;if(typeof _lf==='function')window.loadIntoForm=function(){dropPend();const r=_lf.apply(this,arguments);PICK=null;later(600);return r;};
+const _lf=window.loadIntoForm;if(typeof _lf==='function')window.loadIntoForm=function(){dropPend();const r=_lf.apply(this,arguments);PICK=null;SITE=null;later(600);return r;};
 setTimeout(check,2500);
 
 ban.addEventListener('click',async e=>{
   const pk=e.target.closest('[data-pick]');if(pk){pickSheet(pk.getAttribute('data-pick')==='w');return;}
+  /* 2026-12-10 장소 고르기 → 그 장소 사진만 · 주소 칸이 비어 있으면 장소를 적어 둠(다음 보고서 · 지난 점검 구분용) */
+  const st=e.target.closest('[data-site]');if(st){SITE=st.getAttribute('data-site');
+    const j=SHOWN.concat(await siteOf(fv(2)||myToday()).catch(()=>[])).find(x=>sk(x)===SITE);
+    const F=FLD[RT()]||FLD.inspect,ad=$(F[3]);
+    if(j&&ad&&!ad.value.trim()){ad.value=siteLbl(j);ad.dispatchEvent(new Event('input',{bubbles:true}));}
+    check();return;}
   if(e.target.closest('[data-imp]')){importNow(SHOWN);}
   if(e.target.closest('[data-reimp]'))reSheet();
 });
@@ -12403,7 +12455,9 @@ async function pickSheet(wide){
   const S=window.__m38sheet;if(!S)return;
   S.open('📷 직원 사진이 있는 일정','이 보고서 고객의 일정을 고르세요 · '+(wide?'최근 7일':esc(date)+' 전후'),list.map(j=>{const c=cnt(j.ph);
     return `<button type="button" class="m38-job" data-job="${esc(j.key)}"><img src="${esc(j.ph[0].t||j.ph[0].url)}" alt=""><div><b>${esc(j.place||j.cname)}${j.unit?' '+esc(j.unit):''}</b><small>${esc(j.date)} · ${cntTxt(c)}${j.ph[0].by?' · '+esc([...new Set(j.ph.map(p=>p.by))].join(', ')):''}</small></div><em>${j.ph.length}장 ›</em></button>`;}).join('')||'<p class="m38-p">'+(wide?'최근 7일 동안':'이 날짜 전후로')+' 직원이 올린 사진이 없습니다.<br>직원 일정표의 일정에서 「📷 현장 사진」'+(isAC()?'':'의 「🧾 기타 사진」')+'으로 올리면 여기에 나옵니다.</p>');
-  S.body().onclick=ev=>{const b=ev.target.closest('[data-job]');if(!b)return;PICK=list.find(j=>j.key===b.getAttribute('data-job'))||null;S.close();S.body().onclick=null;check();};
+  S.body().onclick=ev=>{const b=ev.target.closest('[data-job]');if(!b)return;PICK=list.find(j=>j.key===b.getAttribute('data-job'))||null;S.close();S.body().onclick=null;
+    {const F=FLD[RT()]||FLD.inspect,ad=$(F[3]);if(PICK&&ad&&!ad.value.trim()){ad.value=siteLbl(PICK);ad.dispatchEvent(new Event('input',{bubbles:true}));}}
+    check();};
 }
 async function blobUrl(p,k){
   const r=await fetch('/api/work?k='+encodeURIComponent(k)+'&img='+encodeURIComponent(p.id),{cache:'no-store'});
@@ -12675,6 +12729,8 @@ async function importNow(jobs,again){
   }catch(err){w.remove();alert('가져오지 못했습니다: '+(err.message||err));}
 }
 window.__m38site={check,importNow,
+  /* 2026-12-10 지금 이 보고서에 정해진 일정(장소 한 곳일 때만) — 세척 작업 자동 채우기가 그 일정 품목만 쓰게 */
+  jobsNow:()=>{if(MULTI||!SHOWN.length||new Set(SHOWN.map(sk)).size!==1)return null;return SHOWN.map(j=>({job:j.job,date:j.date}));},
   /* m44 초안 만들기용 (2026-11-29): 직원 사진 있는 일정 목록 · 일정 지정 */
   jobs:async wide=>useJobs(await siteOf(fv(2)||myToday(),!!wide)),pick:j=>{PICK=j;check();},
   /* 2026-11-30 m46 목록 「보고서 쓸 고객」: 오늘 기준 최근 7일 · 모든 사진(걸러내지 않음) */
@@ -13561,9 +13617,13 @@ body .phm-bg{z-index:9700}
     return reps().filter(function(r){
       if(r.type&&r.type!=='inspect'&&r.type!=='dispatch')return false;
       var ok=(c.length>=2&&NN(r.client)===c)||(p&&PH(r.phone)===p);
-      return ok&&((r.equipments||[]).length||(r.results||[]).length);
+      return ok&&((r.equipments||[]).length||(r.results||[]).length)&&sameSite(r);
     }).sort(function(a,b){return String(b.date||'').localeCompare(String(a.date||''))||String(b.createdAt||'').localeCompare(String(a.createdAt||''));});
   }
+  /* 2026-12-10 같은 고객 · 여러 장소: 주소 칸의 호수(A-12-3 같은 번호)가 지난 보고서와 다르면 다른 장소 → 이어 쓰기 후보에서 뺌.
+     호수가 한쪽이라도 없으면 예전처럼 같은 고객으로 봄 */
+  function unitTok(s){var m=String(s||'').match(/[A-Za-z]{0,2}\d{1,3}[-\s.\/]\d{1,3}(?:[-\s.\/]\d{1,3}[A-Za-z]?)?/);return m?m[0].replace(/[^0-9a-z]/gi,'').toLowerCase():'';}
+  function sameSite(r){var a=unitTok(($('f-addr')||{}).value),b=unitTok(r.addr);return !a||!b||a===b;}
   function acCount(r){var n=0;(r.equipments||[]).forEach(function(e){n+=(e.acs||[]).length||0;});return n||(r.coolUnits||[]).length;}
   function issues(r){return (r.results||[]).filter(function(x){return x.status==='warn'||x.status==='bad';});}
   function sumTxt(r){
@@ -14636,20 +14696,32 @@ body.m45f #m45-back{display:flex}
     if(n.length>=3&&(c===n||(n.length>3&&(c.indexOf(n)>=0||n.indexOf(c)>=0))))return true;
     var u=NN(j.unit);return u.length>=3&&c.indexOf(u)>=0&&c.indexOf(NN(j.place).slice(0,4))>=0;}
   function acRep(r){return !r.type||r.type==='inspect'||r.type==='dispatch';}
+  /* 2026-12-10 같은 고객 · 여러 장소: 다른 장소 보고서에 「사진 추가」로 섞이지 않게 · 지난 점검도 같은 장소만
+     그 보고서에 사진을 넣은 일정의 장소(콘도명 · 호수)로 판단, 없으면 보고서 주소 칸의 호수로 판단 (모르면 예전처럼 같은 고객) */
+  function skJ(j){return NN(j.place)+'|'+NN(j.unit);}
+  function siteHit(addr,j){var a=NN(addr);if(!a)return null;var u=NN(j.unit),p=NN(j.place);
+    if(u.length>=2)return a.indexOf(u)>=0;if(p.length>=3)return a.indexOf(p)>=0||p.indexOf(a)>=0;return null;}
+  function otherSite(r,j){
+    var used=RAW.filter(function(x){return x.ph.some(function(p){return p.imported_to===r._id&&!p.imported_pending;});});
+    if(used.length)return !used.some(function(x){return skJ(x)===skJ(j);});
+    return siteHit(r.addr,j)===false;}
+  function siteLbl(j){return ((j.place&&j.place!=='—'?j.place:'')+(j.unit?' '+j.unit:'')).trim();}
   function build(){
     var R=reps().filter(acRep);
     LIST=RAW.filter(isAC).map(function(j){
       var nw=newPh(j);if(!nw.length)return null;
       var done=j.ph.find(function(p){return p.imported_to&&!p.imported_pending;});
       var rep=done&&R.find(function(r){return r._id===done.imported_to;});
-      if(!rep)rep=R.filter(function(r){return sameCust(r,j)&&String(r.date||'')>=j.date;}).sort(function(a,b){return String(a.date).localeCompare(String(b.date));})[0]||null;
-      var prev=rep?null:R.filter(function(r){return sameCust(r,j)&&String(r.date||'')<j.date&&((r.equipments||[]).length||(r.results||[]).length);})
+      if(!rep)rep=R.filter(function(r){return sameCust(r,j)&&String(r.date||'')>=j.date&&!otherSite(r,j);}).sort(function(a,b){return String(a.date).localeCompare(String(b.date));})[0]||null;
+      var prev=rep?null:R.filter(function(r){return sameCust(r,j)&&String(r.date||'')<j.date&&!otherSite(r,j)&&((r.equipments||[]).length||(r.results||[]).length);})
         .sort(function(a,b){return String(b.date||'').localeCompare(String(a.date||''));})[0]||null;
       if(rep){nw=freshPh(j);if(!nw.length)return null;}   /* 저장 보고서가 있으면 정말 새로 올린 사진만 · 없으면 목록에서 뺌 */
       var c={temp:0,before:0,after:0,etc:0};nw.forEach(function(p){if(c[p.cat]!=null)c[p.cat]++;});
       var by=[];j.ph.forEach(function(p){if(p.by&&by.indexOf(p.by)<0)by.push(p.by);});
       return {j:j,key:j.key,nw:nw,c:c,by:by,rep:rep,prev:prev,pend:!rep&&nw.some(function(p){return p.imported_pending;})};
     }).filter(Boolean).sort(function(a,b){return b.j.date.localeCompare(a.j.date);});
+    /* 같은 고객이 다른 장소에도 있으면 장소 표시 */
+    LIST.forEach(function(x){x.multi=R.some(function(r){return sameCust(r,x.j)&&otherSite(r,x.j);})||LIST.some(function(y){return y!==x&&skJ(y.j)!==skJ(x.j)&&((PH(y.j.cphone)&&PH(y.j.cphone)===PH(x.j.cphone))||(NN(y.j.cname)&&NN(y.j.cname)===NN(x.j.cname)));});});
   }
   function vis(){var H=hid();return LIST.filter(function(x){return showHid?H[x.key]:!H[x.key];});}
   function nHid(){var H=hid();return LIST.filter(function(x){return H[x.key];}).length;}
@@ -14683,7 +14755,7 @@ body.m45f #m45-back{display:flex}
       else if(g>=4)tag='<span class="tag old">⏰ '+w+' 작업 · 아직 안 씀</span>';
       var tg=(!x.rep&&x.prev)?'<button type="button" class="tg'+(noPrev[x.key]?' off':'')+'" data-tp="'+esc(x.key)+'">📋 '+esc(md(x.prev.date))+' 점검 이어 쓰기<i></i></button>':'';
       h+='<div class="job"><div class="d'+(g===0?' today':'')+'"><b>'+esc(md(j.date))+'</b><small>'+w+'</small></div>'+
-        '<div class="i"><b>'+esc(nameOf(j))+'</b><small>'+esc(phTxt(x.c))+(x.by.length?' · '+esc(x.by.join(', ')):'')+'</small>'+tag+(tg?'<div>'+tg+'</div>':'')+'</div>'+
+        '<div class="i"><b>'+esc(nameOf(j))+'</b>'+(x.multi&&siteLbl(j)?'<small style="color:#E3C98A;font-weight:800">📍 '+esc(siteLbl(j))+' — 장소별 보고서</small>':'')+'<small>'+esc(phTxt(x.c))+(x.by.length?' · '+esc(x.by.join(', ')):'')+'</small>'+tag+(tg?'<div>'+tg+'</div>':'')+'</div>'+
         (x.rep?'<button type="button" class="go s" data-go="'+esc(x.key)+'">사진 추가</button>':'<button type="button" class="go" data-go="'+esc(x.key)+'"'+(busyKey===x.key?' disabled':'')+'>⚡ 초안</button>')+
         '<button type="button" class="mo" data-mo="'+esc(x.key)+'" aria-label="더보기">⋯</button></div>';
     });
@@ -15592,7 +15664,8 @@ body:has(.m51-ov.on) #hhcAuthChip{display:none!important}
     if(S.loading)return;if(!force&&S.touched)return;if(!force&&!rekey&&S.rows.length)return;if(!force&&rekey&&S.rows.length&&(!S.auto||S.ok))return;S.loading=true;draw();
     var src='',rows=[];
     try{var inv=window.__invItemsNow?await window.__invItemsNow():null;if(inv&&inv.items.length){rows=parse(inv.items.map(function(i){return {t:i.name,q:i.qty};}));if(rows.length)src='인보이스 '+inv.id;}}catch(e){}
-    if(!rows.length){try{var d=($('f-date')||{}).value,c=($('f-client')||{}).value;var tx=window.__schedTxt&&String(c||'').trim()?await window.__schedTxt(d,c):'';if(tx){rows=parse(splitSched(tx));if(rows.length)src=(d||'')+' 일정';}}catch(e){}}
+    if(!rows.length){try{var d=($('f-date')||{}).value,c=($('f-client')||{}).value;var jn=window.__m38site&&window.__m38site.jobsNow?window.__m38site.jobsNow():null,ad=($('f-addr')||{}).value||'';
+      var tx=window.__schedTxt&&String(c||'').trim()?await window.__schedTxt(d,c,jn,ad):'';if(tx){rows=parse(splitSched(tx));if(rows.length)src=(d||'')+' 일정';}}catch(e){}}
     S.loading=false;
     if(rows.length&&(force||!S.touched)){S.rows=rows;S.ok=false;S.auto=src;}
     else if(!rows.length&&rekey&&S.auto&&!S.ok&&!S.touched){S.rows=[];S.auto='';} /* 고객 · 날짜가 바뀌어 맞는 품목이 없으면 이전 자동 내용 비움 */
@@ -15635,7 +15708,8 @@ body:has(.m51-ov.on) #hhcAuthChip{display:none!important}
     if(!S.rows.length)setTimeout(function(){autoFill(false);},2500);};
   var nr=window.newReport;if(typeof nr==='function')window.newReport=function(){var r=nr.apply(this,arguments);S={rows:[],ok:false,auto:'',touched:false,loading:false};draw();setTimeout(function(){autoFill(false);},2500);return r;};
   /* 인보이스를 연결하거나 고객 · 날짜를 고르면(초안) 비어 있을 때만 다시 시도 */
-  var lastKey='';setInterval(function(){draw0();var k=((window.curInvLink||{}).invoice_id||'')+'|'+(($('f-date')||{}).value||'')+'|'+(($('f-client')||{}).value||'');if(k!==lastKey){lastKey=k;if(!S.touched)autoFill(false,true);}},2500);
+  var lastKey='';setInterval(function(){draw0();var jn0=window.__m38site&&window.__m38site.jobsNow?window.__m38site.jobsNow():null;
+    var k=((window.curInvLink||{}).invoice_id||'')+'|'+(($('f-date')||{}).value||'')+'|'+(($('f-client')||{}).value||'')+'|'+(($('f-addr')||{}).value||'')+'|'+(jn0?jn0.map(function(x){return x.job;}).join(','):'');if(k!==lastKey){lastKey=k;if(!S.touched)autoFill(false,true);}},2500);
   function draw0(){if(!box.isConnected)draw();var on=/^(inspect|dispatch)$/.test(RT());if((box.style.display==='none')===on)draw();}
   draw();
 })();
