@@ -154,7 +154,8 @@ async function advance(env, token, tr, pos, s, wait){
   if ((dest || daddr) && (!eta || now - eta.calc > every || moved > ETA_MOVE_M)) {
     const r = await route(env, pos, dest || { addr: daddr });
     if (r) {
-      eta = { calc: now, sec: r.sec, km: r.km, poly: r.poly, from: { lat: pos.lat, lng: pos.lng }, at: now + r.sec * 1000 };
+      // 🚦 교통 (2026-12-10): sdur = 막히지 않을 때 소요시간, prevAt = 지난 계산의 도착 예정 → 늦어짐 안내
+      eta = { calc: now, sec: r.sec, sdur: r.sdur || 0, km: r.km, poly: r.poly, from: { lat: pos.lat, lng: pos.lng }, at: now + r.sec * 1000, prevAt: eta && eta.at ? eta.at : 0 };
       up.eta = eta;
       if (!dest && r.end) { dest = r.end; up.dest = r.end; up.destSrc = 'addr'; }
     } else etaFail = true;
@@ -203,7 +204,7 @@ async function route(env, from, to){   // to = {lat,lng} 또는 {addr:'주소·�
     const r = await fetch(ROUTES_URL, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'X-Goog-Api-Key': env.GMAPS_SERVER_KEY,
-        'X-Goog-FieldMask': 'routes.distanceMeters,routes.duration,routes.polyline.encodedPolyline,routes.legs.endLocation' },
+        'X-Goog-FieldMask': 'routes.distanceMeters,routes.duration,routes.staticDuration,routes.polyline.encodedPolyline,routes.legs.endLocation' },
       body: JSON.stringify({
         origin: { location: { latLng: { latitude: from.lat, longitude: from.lng } } },
         destination: dst,
@@ -215,7 +216,7 @@ async function route(env, from, to){   // to = {lat,lng} 또는 {addr:'주소·�
     const b = (d.routes || [])[0];
     if (!b || !b.duration) return null;
     const el = b.legs && b.legs[0] && b.legs[0].endLocation && b.legs[0].endLocation.latLng;
-    return { sec: parseInt(String(b.duration), 10) || 0, km: Math.round((b.distanceMeters || 0) / 100) / 10,
+    return { sec: parseInt(String(b.duration), 10) || 0, sdur: parseInt(String(b.staticDuration || ''), 10) || 0, km: Math.round((b.distanceMeters || 0) / 100) / 10,
       poly: (b.polyline && b.polyline.encodedPolyline) || '', end: el && okLL(+el.latitude, +el.longitude) ? { lat: +el.latitude, lng: +el.longitude } : null };
   } catch (e) { return null; }
 }
@@ -245,6 +246,14 @@ async function tripView(env, token, wait){
   if (r.eta) {   // 지난 계산 뒤 흐른 시간만큼 줄임
     const left = Math.max(0, r.eta.sec - (now - r.eta.calc) / 1000);
     out = { min: Math.max(1, Math.round(left / 60)), km: r.eta.km, at: now + left * 1000, poly: r.eta.poly };
+    // 🚦 교통 상태: 지금 교통 소요시간 ÷ 막히지 않을 때 — 1.15 이하 원활 · 1.4 이하 일부 정체 · 그 위 정체 (2026-12-10)
+    if (r.eta.sdur > 0 && r.eta.sec > 0) {
+      const k = r.eta.sec / r.eta.sdur, dly = Math.max(0, Math.round((r.eta.sec - r.eta.sdur) / 60));
+      out.trf = { lv: k <= 1.15 ? 'ok' : k <= 1.4 ? 'slow' : 'jam', dly };
+    }
+    // ⏱ 늦어짐: 다시 계산한 도착 예정이 지난 예정보다 3분 넘게 늦으면 5분 동안 알림
+    const late = r.eta.prevAt ? Math.round((r.eta.at - r.eta.prevAt) / 60000) : 0;
+    if (late >= 3 && now - r.eta.calc < 5 * 60e3) out.late = late;
   }
   const status = out && out.min <= NEAR_MIN ? 'near' : 'moving';
   delete pos.spd;
