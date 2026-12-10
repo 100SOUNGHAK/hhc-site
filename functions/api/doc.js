@@ -30,6 +30,17 @@ function fbIt(x){
   return a.length ? { items: a } : {};
 }
 
+// 🔒 결제 전 보기 전용 (2026-12-10) — 인보이스의 남은 금액 (감사 안내장 「남은 청구」와 같은 계산)
+function invDue(x){
+  const num = v => parseFloat(v) || 0;
+  const tt = x._t || {}, items = Array.isArray(x.items) ? x.items : [];
+  const grand = tt.grand != null ? num(tt.grand) : (x.total != null ? num(x.total) : items.reduce((a, li) => a + num(li && li.price) * (num(li && li.qty) || 1), 0));
+  const paid = x.paidAmount != null ? num(x.paidAmount) : (x.payments || []).reduce((a, p) => a + num(p && p.amt), 0);
+  return Math.round(Math.max(0, grand - paid) * 100) / 100;
+}
+// 결제 안 된 인보이스 = 청구중·연체이면서 남은 금액이 있음 (결제완료·적립금 0원은 잠그지 않음)
+function invUnpaid(x){ return !!x && (x.status === 'billing' || x.status === 'overdue') && invDue(x) > 0.005; }
+
 export async function loadDoc(env, t, id){
   const T = TYPES[t]; if (!T) return { error: 'bad-type', status: 400 };
   if (!id || id.length > 200) return { error: 'no-id', status: 400 };
@@ -100,6 +111,32 @@ export async function loadDoc(env, t, id){
           .sort((a, z) => String(a.date).localeCompare(String(z.date)))
           .slice(0, 6);
       }
+    } catch (e) {}
+  }
+  if (t === 'inspection') {
+    // 🔒 결제 전 보기 전용 (2026-12-10) — 이 보고서의 인보이스가 아직 결제 전이면 pay.locked=true
+    //   보고서 화면(inspect·install·washer·hood·fabric)은 잠겨 있으면 공유·인쇄(PDF 저장)를 막고 「결제 완료 후」 안내만 보여 줌.
+    //   인보이스 찾기: ① 보고서에 연결된 인보이스(invoice_id) ② 없으면 같은 고객(전화 또는 이름)·같은 작업일 인보이스
+    //   (커튼·쇼파·매트리스는 감사 안내장과 같이 앞뒤 14일). 인보이스가 없으면 잠그지 않음.
+    out.pay = { locked: false };
+    try {
+      let invs = [];
+      const iid = String(d.invoice_id || '');
+      if (iid) {
+        let v = (await queryEq(env, 'invoices', 'id', iid, 1).catch(() => []))[0] || null;
+        if (!v) v = await getDoc(env, 'invoices', iid).catch(() => null);
+        if (v) invs = [v];
+      } else {
+        const wd = String(d.date || '').slice(0, 10), cp = pn(d.phone), cn = nn(d.client);
+        if (/^\d{4}-\d{2}-\d{2}$/.test(wd) && (cp || cn)) {
+          const R = d.type === 'fabric' ? 14 : 0, base = Date.parse(wd + 'T00:00:00Z'), days = [];
+          for (let k = -R; k <= R; k++) days.push(new Date(base + k * 864e5).toISOString().slice(0, 10));
+          const rows = await queryIn(env, 'invoices', 'date', days, 300).catch(() => []);
+          invs = rows.filter(x => { const xc = x.customer || {}; return (cp && pn(xc.phone) === cp) || (cn && nn(xc.name) === cn); });
+        }
+      }
+      const un = invs.filter(invUnpaid);
+      out.pay = { locked: un.length > 0 };
     } catch (e) {}
   }
   if (t === 'contract') {
