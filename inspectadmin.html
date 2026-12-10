@@ -12753,7 +12753,9 @@ function dropPend(){
   window.saveReport=async function(){
     const sm=$('send-modal');if(sm)sm.style.display='none';
     const r=await sv.apply(this,arguments);
-    const ok=sm&&sm.style.display==='flex',rid=window.currentEditId;
+    /* 2026-12-10 보내기 창은 m48 이 곧바로 새 창으로 바꿔 숨기므로(점검 · 출장) 창만 보면 저장 성공을 놓침 → 저장 단추가 「수정 저장」으로 바뀐 것도 성공으로 봄.
+       (놓치면 새 보고서를 열 때 첫 보고서에 넣은 직원 사진이 다시 「새 사진」으로 풀려 다음 장소 보고서에 섞여 보였음) */
+    const sb=$('btn-save'),ok=(sm&&sm.style.display==='flex')||!!(sb&&/수정 저장/.test(sb.textContent)&&!sb.disabled),rid=window.currentEditId;
     if(ok&&rid&&PEND.size){const ids=new Set(PEND);PEND.clear();
       ids.forEach(id=>updateDoc(doc(db(),'site_photos',id),{imported_pending:false,imported_to:rid}).catch(()=>{}));
       setLocal(ids,{imported_pending:false,imported_to:rid});}
@@ -13865,6 +13867,7 @@ body .phm-bg{z-index:9700}
     return (cn.length>2&&(cn===n||n.indexOf(cn)>=0||cn.indexOf(n)>=0))||(u.length>=3&&n.indexOf(u)>=0);
   }
   function newPh(j){return j.ph.filter(function(p){return !(p.imported_at&&!p.imported_pending);});}
+  function siteNames(L){var o={};L.forEach(function(j){var k=nnm(j.place)+'|'+nnm(j.unit);if(!o[k])o[k]=((j.place&&j.place!=='—'?j.place:'')+(j.unit?' '+j.unit:'')).trim()||j.cname||'';});return Object.keys(o).map(function(k){return o[k];});}
 
   function render(){
     var on=(RT()==='inspect'||RT()==='dispatch')&&allow();
@@ -13873,7 +13876,7 @@ body .phm-bg{z-index:9700}
     box.className='on';
     if(!D){
       var nj=JOBS.filter(function(j){return newPh(j).length;}),my=nj.filter(mine);
-      var h='<button type="button" class="m44-go" data-a="start"><i>⚡</i><div><b>직원 사진으로 초안 만들기</b><small>'+(my.length?'이 고객 직원 사진 '+newPh(my[0]).length+'장 · 누르면 바로 채워집니다':'일정 고르기 → 고객정보 · 지난 점검 · 사진 · 온도가 한 번에 채워집니다')+'</small></div>'+(my.length?'<em>이 고객</em>':(nj.length?'<em>'+nj.length+'건</em>':''))+'</button>';
+      var h='<button type="button" class="m44-go" data-a="start"><i>⚡</i><div><b>직원 사진으로 초안 만들기</b><small>'+(siteNames(my).length>1?'📍 이 고객 장소 '+siteNames(my).length+'곳 — 장소를 골라 하나씩 따로 작성':my.length?'이 고객 직원 사진 '+newPh(my[0]).length+'장 · 누르면 바로 채워집니다':'일정 고르기 → 고객정보 · 지난 점검 · 사진 · 온도가 한 번에 채워집니다')+'</small></div>'+(my.length?'<em>이 고객</em>':(nj.length?'<em>'+nj.length+'건</em>':''))+'</button>';
       if(box.innerHTML!==h)box.innerHTML=h;
       return;
     }
@@ -14054,7 +14057,9 @@ body .phm-bg{z-index:9700}
     /* 2026-11-30 m45 시작 화면용 — 이 고객 일정이 하나면 바로, 아니면 일정 고르기 */
     start:function(){var my=JOBS.filter(function(j){return newPh(j).length&&mine(j);});if(my.length===1)run(my[0]);else openPick(false);},
     mineCount:function(){var my=JOBS.filter(function(j){return newPh(j).length&&mine(j);});return {jobs:my.length,photos:my.reduce(function(t,j){return t+newPh(j).length;},0),
-      cat:my.reduce(function(o,j){newPh(j).forEach(function(p){o[p.cat]=(o[p.cat]||0)+1;});return o;},{}),all:JOBS.filter(function(j){return newPh(j).length;}).length};},
+      cat:my.reduce(function(o,j){newPh(j).forEach(function(p){o[p.cat]=(o[p.cat]||0)+1;});return o;},{}),all:JOBS.filter(function(j){return newPh(j).length;}).length,
+      /* 2026-12-10 같은 고객 · 여러 장소: 장소(콘도명 · 호수) 이름 목록 */
+      sites:siteNames(my)};},
     state:function(){return {on:!!D,busy:!!(D&&D.busy),done:!!(D&&D.s&&D.s[D.s.length-1].st==='ok')};}};
 })();
 </script>
@@ -14273,7 +14278,7 @@ body.m45f #m45-back{display:flex}
     if(PH==='start'){
       var cat=mc.cat||{},catTxt=['temp','before','after','etc'].filter(function(k){return cat[k];}).map(function(k){return {temp:'🌡️',before:'🧽',after:'✨',etc:'🧾'}[k]+' '+cat[k];}).join(' · ');
       h+='<div class="card5 start"><h3>어떻게 시작할까요?</h3><p>고르면 바로 다음 화면으로 넘어갑니다 · 초안 전에 본 문제는 아래 <b>📸 문제</b>(사진 · 설명)나 <b>📝 메모</b>로 먼저 넣고 위 <b>💾 중간 저장</b> → 나중에 이어서</p>'+
-        '<button type="button" class="opt pri" data-a="draft"><i>⚡</i><div><b>직원 사진으로 초안</b><small>'+(mc.photos?'이 고객 직원 사진 '+mc.photos+'장 — '+esc(catTxt):(mc.all?'직원 사진이 있는 일정 '+mc.all+'건 — 골라서 시작':'오늘 전후 직원 사진 없음 — 최근 7일에서 고르기'))+'<br>고객 정보 · 온도 · 세척 사진까지 한 번에</small></div>'+(mc.photos?'<em>이 고객</em>':'')+'</button>'+
+        '<button type="button" class="opt pri" data-a="draft"><i>⚡</i><div><b>직원 사진으로 초안</b><small>'+(mc.photos&&mc.sites&&mc.sites.length>1?'<b style="display:inline;color:inherit">📍 이 고객 장소 '+mc.sites.length+'곳 · 사진 '+mc.photos+'장 — 장소를 골라 하나씩 따로</b><br>'+esc(mc.sites.join(' · ')):mc.photos?'이 고객 직원 사진 '+mc.photos+'장 — '+esc(catTxt):(mc.all?'직원 사진이 있는 일정 '+mc.all+'건 — 골라서 시작':'오늘 전후 직원 사진 없음 — 최근 7일에서 고르기'))+'<br>고객 정보 · 온도 · 세척 사진까지 한 번에</small></div>'+(mc.photos?'<em>'+(mc.sites&&mc.sites.length>1?mc.sites.length+'곳':'이 고객')+'</em>':'')+'</button>'+
         (prev?'<button type="button" class="tg '+(usePrev?'on':'')+'" data-a="tgprev"><div><b>지난 점검도 이어 쓰기</b><small>'+(usePrev?'켜짐 — '+esc(prev):'꺼짐 — 지난 보고서 없이 온도 사진 수대로 새로 만듦')+'</small></div><span class="sw" aria-hidden="true"></span></button>':'')+
         (prev?'<button type="button" class="opt" data-a="cont"><i>📋</i><div><b>지난 점검 이어 쓰기만</b><small>'+esc(prev)+' (사진 없이)</small></div></button>':'')+
         '<button type="button" class="opt" data-a="blank"><i>✏️</i><div><b>빈 보고서로 직접 작성</b><small>예전 화면 그대로 모든 칸을 직접 입력</small></div></button></div>';
