@@ -137,7 +137,8 @@ export async function loadDoc(env, t, id){
         }
       }
       const un = invs.filter(invUnpaid);
-      out.pay = { locked: un.length > 0 };
+      // unpaid: 결제 전 워터마크(증빙자료 사용 불가) — 관리자 예외(share_ok)여도 결제 전이면 true
+      out.pay = { locked: un.length > 0, unpaid: invs.some(x => invUnpaid({ ...x, share_ok: false })) };
     } catch (e) {}
   }
   if (t === 'contract') {

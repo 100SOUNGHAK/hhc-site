@@ -9,18 +9,20 @@
    ※ 이 파일을 빼고 각 화면의 HHCPayLock 한 줄을 지우면 예전처럼 돌아갑니다. */
 (function(){
   if(window.HHCPayLock)return;
-  var S={on:false,en:false,sel:'',bar:null};
+  var S={on:false,en:false,sel:'',bar:null,wm:false};
   var TX={
     ko:{strip:'🔒 결제 완료 후 공유 · 인쇄(PDF 저장)할 수 있어요',
         h:'결제 완료 후 공유 · 인쇄할 수 있어요',
         p:'지금은 화면으로 보기만 가능합니다.<br>결제가 확인되면 이 화면에서 바로 <b>PDF 저장 · 인쇄 · 공유</b>를 하실 수 있어요.',
         ok:'확인',
-        print:'🔒 결제 완료 후 인쇄할 수 있습니다 · Printing is available after payment'},
+        print:'🔒 결제 완료 후 인쇄할 수 있습니다 · Printing is available after payment',
+        wm1:'결제 전 · 증빙자료 사용 불가',wm2:'UNPAID · NOT VALID AS PROOF'},
     en:{strip:'🔒 Share & print (PDF) open after payment',
         h:'Share & print open after payment',
         p:'For now this page is view-only.<br>Once your payment is confirmed, you can <b>save as PDF, print and share</b> right here.',
         ok:'OK',
-        print:'🔒 Printing is available after payment · 결제 완료 후 인쇄할 수 있습니다'}
+        print:'🔒 Printing is available after payment · 결제 완료 후 인쇄할 수 있습니다',
+        wm1:'UNPAID · NOT VALID AS PROOF',wm2:'결제 전 · 증빙자료 사용 불가'}
   };
   function T(){return S.en?TX.en:TX.ko;}
   var CSS=''+
@@ -39,6 +41,17 @@
     '#pl-sh b.h{display:block;font-size:18px;font-weight:800;letter-spacing:-.03em;margin-bottom:8px}'+
     '#pl-sh p{font-size:14.5px;line-height:1.6;color:#4A5468;margin:0 0 18px}'+
     '#pl-sh button{width:100%;border:none;border-radius:14px;padding:15px;font-size:15.5px;font-weight:800;line-height:1;font-family:inherit;color:#fff;background:linear-gradient(150deg,#16346E,#0E2350);cursor:pointer}'+
+    /* 💧 워터마크 (2026-12-10) — 결제 전 문서는 「증빙자료로 사용 불가」. 결제완료되면 사라짐 */
+    '#pl-wm{position:fixed;inset:0;z-index:50;pointer-events:none;overflow:hidden;display:none}'+
+    'html.paywm #pl-wm{display:block}'+
+    '.pl-wmg{position:absolute;left:-50%;top:-50%;width:200%;height:200%;display:flex;flex-wrap:wrap;align-content:flex-start;gap:96px 70px;padding:20px;transform:rotate(-28deg);transform-origin:50% 50%;pointer-events:none}'+
+    '.pl-wmg span{display:block;text-align:center;white-space:nowrap;font-family:"Pretendard Variable",Pretendard,"Apple SD Gothic Neo","Noto Sans KR",-apple-system,sans-serif;color:rgba(185,40,40,.13);-webkit-print-color-adjust:exact;print-color-adjust:exact}'+
+    '.pl-wmg span b{display:block;font-size:22px;font-weight:900;letter-spacing:.02em}'+
+    '.pl-wmg span i{display:block;font-style:normal;font-size:12px;font-weight:800;letter-spacing:.06em;margin-top:2px}'+
+    '.pl-wmd{position:absolute;inset:0;overflow:hidden;pointer-events:none;z-index:5}'+
+    /* 인쇄: 보고서는 화면 워터마크가 페이지마다 찍힘 · 인보이스(A4 문서)는 문서 안 워터마크를 씀 · 잠금 상태 인쇄는 안내 문구만 */
+    '@media print{html.paywm #pl-wm{display:block!important;visibility:visible!important}html.paylock.paywm #pl-wm{display:none!important}'+
+      'html.paywm .pl-wmg span{color:rgba(185,40,40,.16)!important}}'+
     '@media print{'+
       'html.paylock body *{visibility:hidden!important}'+
       'html.paylock body>*{display:none!important}'+
@@ -64,9 +77,18 @@
     if(!S.on||!S.sel)return;
     Array.prototype.forEach.call(document.querySelectorAll(S.sel),function(b){b.classList.add('pl-lk');});
   }
+  function wmGrid(n){var t=T(),one='<span><b>'+t.wm1+'</b><i>'+t.wm2+'</i></span>',h='';for(var k=0;k<n;k++)h+=one;return '<div class="pl-wmg">'+h+'</div>';}
+  function wm(){
+    var el=document.getElementById('pl-wm');
+    if(!S.wm){if(el)el.innerHTML='';return;}
+    if(!el){el=document.createElement('div');el.id='pl-wm';el.setAttribute('aria-hidden','true');document.body.appendChild(el);}
+    el.innerHTML=wmGrid(90);
+  }
   function paint(){
     css();
     document.documentElement.classList.toggle('paylock',S.on);
+    document.documentElement.classList.toggle('paywm',S.wm);
+    wm();
     if(document.body)document.body.setAttribute('data-plmsg',T().print);
     if(S.on)strip();
     mark();
@@ -97,11 +119,15 @@
   window.print=function(){if(S.on){notice();return;}return _print.apply(window,arguments);};
   window.addEventListener('resize',function(){if(S.on)strip();});
   window.HHCPayLock={
-    set:function(on,lang,sel,bar){S.on=!!on;S.en=(lang==='en');if(sel!=null)S.sel=sel;if(bar!==undefined)S.bar=bar;
+    /* wm: 결제 전(남은 금액 있음)이면 워터마크 — 관리자 예외(공유·인쇄 허용)여도 결제 전이면 남김. 생략하면 on 과 같음 */
+    set:function(on,lang,sel,bar,wmOn){S.on=!!on;S.wm=(wmOn===undefined?!!on:!!wmOn);S.en=(lang==='en');if(sel!=null)S.sel=sel;if(bar!==undefined)S.bar=bar;
       if(document.body)paint();else document.addEventListener('DOMContentLoaded',paint);},
     lang:function(l){S.en=(l==='en');if(document.body)paint();},
     refresh:function(){if(document.body)paint();},
     on:function(){return S.on;},
+    wmOn:function(){return S.wm;},
+    /* 문서(A4 인쇄·PDF 공유) 안에 넣는 워터마크 — 감싸는 상자가 position:relative 여야 함 */
+    wmHTML:function(){return S.wm?'<div class="pl-wmd" aria-hidden="true">'+wmGrid(160)+'</div>':'';},
     notice:notice
   };
 })();
