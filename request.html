@@ -282,6 +282,17 @@ body.pk-lock{overflow:hidden}
 .p2-st{margin-left:auto;display:flex;align-items:center;height:38px;border-radius:11px;background:#0F766E;overflow:hidden;box-shadow:0 6px 14px -6px rgba(15,118,110,.6)}
 .p2-st button{width:40px;height:100%;border:none;background:none;color:#fff;font-size:19px;font-weight:800;cursor:pointer;padding:0}
 .p2-st button:disabled,.qty-st button:disabled{opacity:.3;cursor:not-allowed}
+.sq-box{width:100%;margin-top:10px;padding:10px 12px;border-radius:11px;background:#F2FBF9;border:1.5px solid #BFE6DF;cursor:default}
+.sq-box label{display:flex;align-items:center;gap:10px;justify-content:space-between}
+.sq-box label>span{font-size:13px;font-weight:800;color:#0E2350;white-space:nowrap}
+.sq-in{display:flex;align-items:center;gap:6px}
+.sq-in input{width:84px;padding:9px 10px;border:1.5px solid #9FD6CC;border-radius:9px;background:#fff;font-size:16px;font-weight:800;text-align:right;font-family:inherit;color:#0E2350;outline:none}
+.sq-in input:focus{border-color:#0F766E;box-shadow:0 0 0 3px rgba(15,118,110,.15)}
+.sq-in em{white-space:nowrap;font-style:normal;font-size:12.5px;font-weight:700;color:#5B6478}
+.sq-est{display:block;margin-top:6px;font-size:11.5px;color:#7A8396;text-align:right}
+.sq-est.on{color:#0F766E;font-weight:800;font-size:12.5px}
+.pick-it .sq-box{margin-left:46px;width:calc(100% - 46px);margin-top:8px;padding:9px 10px}
+.pick-it .sq-box label{gap:6px}
 .p2-st b{min-width:30px;text-align:center;color:#fff;font-size:15.5px;font-weight:900;font-variant-numeric:tabular-nums}
 .p2-unit{font-size:11.5px;color:#5A6478;font-weight:700}
 
@@ -1510,6 +1521,22 @@ function itemTitle(p){
 function itemKey(catId,grp,svc){return catId+'|'+(grp?grp[0]:'')+'|'+(svc?svc[0]:'');}
 // 🪟 커튼은 수량 1로 고정 · ＋ 비활성 (2026-12-11) — 크기 · 무게는 현장에서 확인
 function qtyLock(p){return !!(p&&p.catId==='curtain'&&!p.free);}
+// 🪟 커튼 약식 스팀 살균 — 담으면 콘도 전체 면적(sq ft) 입력 칸 (2026-12-11)
+function isSteam(p){return !!(p&&p.catId==='curtain'&&p.svc&&p.svc[0]==='약식 스팀 살균');}
+function steamPrice(sq){return sq>0?350+100*Math.max(0,Math.ceil((sq-1000)/500)):0;}
+function steamEst(p){const sq=p.sqft||0;if(!sq)return isEn()?'Enter the area to see the estimate · or we confirm on site':'면적을 넣으면 예상 금액이 나와요 · 모르시면 비워 두세요';
+  return (isEn()?'Estimate ':'예상 금액 ')+'RM '+steamPrice(sq).toLocaleString();}
+function steamBox(p,attr){
+  return '<div class="sq-box"'+(attr||'')+'><label><span>'+(isEn()?'Condo total floor area':'콘도 전체 면적')+'</span>'+
+    '<span class="sq-in"><input type="text" inputmode="numeric" maxlength="6" placeholder="0,000" value="'+(p.sqft?p.sqft.toLocaleString():'')+'"><em>sq ft</em></span></label>'+
+    '<small class="sq-est'+(p.sqft?' on':'')+'">'+esc(steamEst(p))+'</small></div>';
+}
+function bindSteam(box,p){
+  if(!box)return;const inp=box.querySelector('input'),est=box.querySelector('.sq-est');
+  box.onclick=e=>e.stopPropagation();
+  inp.oninput=()=>{const v=parseInt(inp.value.replace(/[^0-9]/g,''),10);p.sqft=v>0?Math.min(v,99999):0;est.textContent=steamEst(p);est.classList.toggle('on',!!p.sqft);};
+  inp.onblur=()=>{inp.value=p.sqft?p.sqft.toLocaleString():'';};
+}
 function pickedCnt(){return picked.reduce((a,p)=>a+p.qty,0);}
 function catCnt(catId){return picked.filter(p=>p.catId===catId).reduce((a,p)=>a+p.qty,0);}
 
@@ -2065,7 +2092,7 @@ function renderPicked(){
         '<div class="nm"><b>'+esc(itemTitle(p))+'</b><span>'+esc(p.qt?(isEn()?'Quotation':'견적서'):catName(c))+'</span></div>'+
         (p.qt?'':'<div class="qty-st"><button type="button" data-qm="'+i+'">−</button><b>'+p.qty+'</b><button type="button" data-qp="'+i+'"'+(qtyLock(p)?' disabled title="'+esc(isEn()?'Fixed at 1':'수량 1 고정')+'"':'')+'>＋</button></div>')+
         '<button type="button" class="pick-x" data-x="'+i+'">✕</button>'+
-        freeIn+pickChgHtml(p,i)+
+        freeIn+(isSteam(p)?steamBox(p,' data-sq="'+i+'"'):'')+pickChgHtml(p,i)+
       '</div>';
     }).join('');
   }
@@ -2080,6 +2107,7 @@ function renderPicked(){
   // 이벤트 바인딩
   el.querySelectorAll('[data-qm]').forEach(b=>b.onclick=()=>{const i=+b.dataset.qm;if(picked[i].qty>1){picked[i].qty--;renderPicked();}else{picked.splice(i,1);renderPicked();}});
   el.querySelectorAll('[data-qp]').forEach(b=>b.onclick=()=>{const i=+b.dataset.qp;if(qtyLock(picked[i]))return;if(picked[i].qty<99)picked[i].qty++;renderPicked();});
+  el.querySelectorAll('[data-sq]').forEach(b=>bindSteam(b,picked[+b.dataset.sq]));
   el.querySelectorAll('[data-x]').forEach(b=>b.onclick=()=>{picked.splice(+b.dataset.x,1);renderPicked();});
   el.querySelectorAll('.free-in').forEach(inp=>{
     inp.oninput=()=>{picked[+inp.dataset.i].text=inp.value;};
@@ -2150,7 +2178,7 @@ $('pk-bg').addEventListener('click',closePicker);
     (c.groups||[]).forEach(function(g){if((g.ko||null)!==(s.grpKo||null))return;(g.svcs||[]).forEach(function(v){if(v[0]===s.svcKo){grp=g.ko?[g.ko,g.en]:null;svc=v;}});});
     if(!svc)return;
     const key=itemKey(c.id,grp,svc),ex=picked.find(function(p){return p.key===key;});
-    if(ex)ex.qty=c.id==='curtain'?1:Math.min(99,ex.qty+n);else picked.push({key:key,catId:c.id,grp:grp,svc:svc,qty:c.id==='curtain'?1:n});
+    if(ex)ex.qty=c.id==='curtain'?1:Math.min(99,ex.qty+n);else picked.push({key:key,catId:c.id,grp:grp,svc:svc,qty:c.id==='curtain'?1:n,sqft:(parseInt(s.sqft,10)||0)});
   });
   if(picked.length)renderPicked();
 })();
@@ -2313,7 +2341,7 @@ function p2SvcCard(c,grp,svc,ctx){
   return '<div class="p2-svc'+(p?' on':'')+'" data-key="'+esc(key)+'">'+
     '<div class="p2-svc-top"><div class="p2-svc-nm">'+(ctx?'<span class="ctx">'+esc(ctx)+'</span>':'')+'<b>'+esc(tr(svc))+'</b>'+tag+
       (info.d?'<p>'+esc(tr(info.d))+'</p>':'')+'</div>'+pr+'</div>'+
-    '<div class="p2-svc-bt">'+lv+ctl+'</div></div>';
+    '<div class="p2-svc-bt">'+lv+ctl+'</div>'+(isSteam(p)?steamBox(p):'')+'</div>';
 }
 
 function p2Note(txt,cls){return '<div class="p2-note'+(cls?' '+cls:'')+'"><span class="ic">'+(cls==='tip'?'💡':'⚠️')+'</span><span>'+esc(txt)+'</span></div>';}
@@ -2380,7 +2408,9 @@ function pkBindList(){
     setTimeout(()=>{const ins=document.querySelectorAll('#picked-list .free-in');if(ins.length)ins[ins.length-1].focus();},60);};
   el.querySelectorAll('.p2-svc').forEach(card=>{
     const key=card.dataset.key;const p=pkFindPicked(key);
-    if(!p){card.onclick=()=>{p2AddKey(key);p2Refresh();};return;}
+    if(!p){card.onclick=()=>{p2AddKey(key);p2Refresh();
+      const np=pkFindPicked(key);if(isSteam(np)){const c2=document.querySelector('#pk-list .p2-svc[data-key="'+CSS.escape(key)+'"] .sq-box input');if(c2)setTimeout(()=>c2.focus(),80);}};return;}
+    bindSteam(card.querySelector('.sq-box'),p);
     const qm=card.querySelector('.qm'),qp=card.querySelector('.qp');
     qm.onclick=e=>{e.stopPropagation();if(p.qty>1)p.qty--;else picked=picked.filter(x=>x!==p);p2Refresh();};
     qp.onclick=e=>{e.stopPropagation();if(qtyLock(p))return;if(p.qty<99)p.qty++;p2Refresh();};
@@ -2748,7 +2778,7 @@ function validate(){
 // ══ BUILD MESSAGE ══
 function itemLine(p){
   const c=catOf(p.catId);
-  return catName(c)+' '+itemTitle(p)+' × '+p.qty;
+  return catName(c)+' '+itemTitle(p)+(isSteam(p)&&p.sqft?' ('+p.sqft.toLocaleString()+' sq ft)':'')+' × '+p.qty;
 }
 function buildMsg(condoName,condoUnit,phone,remarks){
   const l=L[currentLang];
@@ -2826,9 +2856,9 @@ $('btn-submit').addEventListener('click',async()=>{
   $('submit-text').innerHTML='<span class="spinner"></span>';
 
   // requestadmin 표시용: {cat,svc,qty} 배열 (사람이 읽는 문자열)
-  const itemsForSave=picked.map(p=>({cat:catName(catOf(p.catId)),svc:itemTitle(p),qty:String(p.qty)}));
+  const itemsForSave=picked.map(p=>({cat:catName(catOf(p.catId)),svc:itemTitle(p)+(isSteam(p)&&p.sqft?' ('+p.sqft.toLocaleString()+' sq ft)':''),qty:String(p.qty)}));
   // 예약신청 피커에 그대로 반영하기 위한 언어 중립 구조 (catId + 한글 키로 매칭)
-  const itemsStruct=picked.map(p=>({catId:p.catId,grpKo:p.grp?p.grp[0]:null,svcKo:p.svc?p.svc[0]:null,free:!!p.free,text:p.free?(p.text||''):'',qty:p.qty}));
+  const itemsStruct=picked.map(p=>({catId:p.catId,grpKo:p.grp?p.grp[0]:null,svcKo:p.svc?p.svc[0]:null,free:!!p.free,text:p.free?(p.text||''):'',qty:p.qty,sqft:isSteam(p)&&p.sqft?p.sqft:undefined}));
   let itemLines=picked.map(itemLine).join('\n');
   // 🛠️ 점검방문 & 수리의뢰 — 기존 품목 목록에 한 줄로 함께 보냅니다 (관리자 의뢰목록 · 예약 품목에 그대로 표시)
   if(rpqQty>0){
