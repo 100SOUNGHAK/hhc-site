@@ -1292,7 +1292,7 @@ const SVC = [
 // when: front = 에바 앞면이 보일 때 · back = 에바를 돌려 뒷면이 보일 때 · any = 계속
 const RES = {
   0:{pct:30, ko:'외부케이스·필터만 세척 — 내부 오염은 대부분 남습니다.', en:'Only the case & filter are washed — most inner dirt stays.',
-     patch:{evapBack:0, chassisTop:0},
+     patch:{evapBack:1, chassisTop:0},
      spots:[['evapFront','many','front','에바 겉면 · 오염 대부분 잔류','Coil front · mostly remains'],
             ['evapLow','many','front','드레인판과 겹치는 에바 아랫부분 · 잔류','Coil bottom over drain pan · remains'],
             ['drainSurf','many','any','드레인판 표면 · 오염 거의 잔류','Drain pan surface · almost all remains'],
@@ -1773,7 +1773,26 @@ if(REAL5){
       dummy.scale.set(d.lx*0.45, th*(0.8+Math.random()*0.6), th*1.4); dummy.updateMatrix(); mesh5.setMatrixAt(i, dummy.matrix);
       const c = new THREE.Color(0xa98b69).offsetHSL((Math.random()-.5)*0.02, (Math.random()-.5)*0.1, (Math.random()-.5)*0.12); mesh5.setColorAt(i, c); });
     mesh5.castShadow = true; mesh5.receiveShadow = true; evap.inner.add(mesh5);
-    DIRT.evap.push({m:mat, dirty:0xffffff, clean:new THREE.Color(0xffffff), dirtyC:new THREE.Color(0xffffff), r0:1, m0:0, e0:1, cc0:0, ccr0:0}); }
+    DIRT.evap.push({m:mat, dirty:0xffffff, clean:new THREE.Color(0xffffff), dirtyC:new THREE.Color(0xffffff), r0:1, m0:0, e0:1, cc0:0, ccr0:0});
+    // ①-2 에바 뒷면(공기가 빠져나가는 안쪽 면) — 앞면보다 덜 씻기므로 덩어리가 더 촘촘히 남음. 앞면 세척과 따로 움직임
+    const back5 = [];
+    for(let s=0;s<3;s++){ const a = path[s], b = path[s+1], tg = b.clone().sub(a).normalize(), nn = V2(-tg.y, tg.x), len = a.distanceTo(b), rows = Math.max(3, Math.round(len/0.011));
+      for(let r=0;r<rows;r++){ const p = a.clone().add(tg.clone().multiplyScalar(len*(r+0.5)/rows)).add(nn.clone().multiplyScalar(0.0252));
+        let x = X0 + Math.random()*0.015;
+        while(x < X1){ const seg = 0.006 + Math.random()*0.03;
+          if(Math.random() < 0.62) back5.push({x:x+seg/2, y:p.y, z:p.x, nz:nn.x, ny:nn.y, lx:seg, ang:Math.atan2(tg.y, tg.x)});
+          x += seg + Math.random()*0.01; } } }
+    const matB = dustMat(0x9c7f60, 0xe2d2b8), meshB = new THREE.InstancedMesh(lumpGeo(1, 0.45), matB, back5.length);
+    back5.forEach((d,i)=>{ const th = 0.0008 + Math.random()*0.0015;
+      dummy.position.set(d.x, d.y + d.ny*th*0.6, d.z + d.nz*th*0.6); dummy.rotation.set(-d.ang + Math.PI/2 + (Math.random()-.5)*0.4, 0, (Math.random()-.5)*0.15);
+      dummy.scale.set(d.lx*0.45, th*(0.8+Math.random()*0.6), th*1.4); dummy.updateMatrix(); meshB.setMatrixAt(i, dummy.matrix);
+      meshB.setColorAt(i, new THREE.Color(0x9c7f60).offsetHSL((Math.random()-.5)*0.02, (Math.random()-.5)*0.1, (Math.random()-.5)*0.12)); });
+    meshB.castShadow = true; evap.inner.add(meshB);
+    // 뒷면 먼지 = 에바 전체 오염과 결과 점검의 「에바 뒷면 잔류」 중 큰 쪽 (약품·스팀세척은 앞면만 씻겨도 뒷면엔 남음)
+    const syncBack = ()=>{ const pv = PATCH.evapBack.visible ? PATCH.evapBack.material.opacity : 0; matB.userData.dirt.value = Math.max(mat.userData.dirt.value, pv); };
+    const setDirt0 = setDirt; setDirt = function(id, v){ setDirt0(id, v); if(id === 'evap') syncBack(); };
+    const setPatch0 = setPatch; setPatch = function(id, a){ setPatch0(id, a); if(id === 'evapBack') syncBack(); };
+  }
 
   // ② 블로워 — 날개 끝마다 매달린 회갈색 먼지 뭉치 (실사진 ba-blower-before)
   { const segs = 10, nb = 32, L = BLOW.x1-BLOW.x0, sl = L/segs, per = 3, spots = [];
