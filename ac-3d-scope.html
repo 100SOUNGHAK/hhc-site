@@ -956,7 +956,7 @@ const evap = makePart(-0.06, 0.03, 0.13);
   const finShape = bandShape(path, 0.024, 1);
   const finGeo = new THREE.ExtrudeGeometry(finShape,{depth:0.00035,bevelEnabled:false});
   finGeo.rotateY(-Math.PI/2);
-  const X0 = -0.400, X1 = 0.282, pitch = 0.0034;
+  const X0 = -0.400, X1 = 0.282, pitch = REAL3 && QS0.get('r4') !== '0' ? 0.0024 : 0.0034;   // 실사 4차: 실제처럼 촘촘한 핀 간격
   const n = Math.floor((X1-X0)/pitch);
   const fins = new THREE.InstancedMesh(finGeo, M.fin, n);
   const mtx = new THREE.Matrix4();
@@ -1446,6 +1446,47 @@ Object.values(DIRT).flat().forEach(d=>{
 /* 🎬 실사 3차 ⑤ 젖은 표면 — 약품·물·스팀이 닿은 부품은 물기로 번들거리고 살짝 어두워졌다가 서서히 마름 (0 = 마름 ~ 1 = 흠뻑) */
 const WET = {front:0, drain:0, blower:0, evap:0, back:0};
 if(REAL3){ DIRT.drain[0].dirtyC.set(0x82735a); DIRT.drain[2].dirtyC.set(0x8e8468); }   // 드레인판 오염 — 밝기는 그대로, 주황빛만 줄여 물때·슬라임 색으로 (나무처럼 보이지 않게)
+/* 🎬 실사 4차 (2026-12-11 미리보기) — 부품별 실물 사진에 맞춘 재질·오염. ?r4=0 이면 끔 */
+const REAL4 = REAL3 && QS0.get('r4') !== '0';
+if(REAL4){
+  const mk = (fn)=>{ const S=1024, c=document.createElement('canvas'); c.width=c.height=S; const x=c.getContext('2d'); x.fillStyle='#fff'; x.fillRect(0,0,S,S); fn(x,S,Math.random); return c; };
+  const soft = (x,cx,cy,rx,ry,col,a)=>{ x.save(); x.translate(cx,cy); x.scale(1,ry/rx); const g=x.createRadialGradient(0,0,0,0,0,rx); g.addColorStop(0,`rgba(${col},${a})`); g.addColorStop(.55,`rgba(${col},${a*.75})`); g.addColorStop(1,`rgba(${col},0)`); x.fillStyle=g; x.beginPath(); x.arc(0,0,rx,0,7); x.fill(); x.restore(); };
+  const tex = (c,rep)=>{ const t=new THREE.CanvasTexture(c); t.colorSpace=THREE.SRGBColorSpace; t.wrapS=t.wrapT=THREE.RepeatWrapping; t.repeat.set(rep,rep); t.anisotropy=8; return t; };
+  // 핀마다 얼룩 위치를 조금씩 어긋나게 — 같은 무늬가 자로 잰 듯 줄지어 보이지 않게
+  const jitter = (mat, amt)=>{ const prev = mat.onBeforeCompile; mat.onBeforeCompile = (sh,r)=>{ prev && prev(sh,r);
+    sh.vertexShader = sh.vertexShader.replace('#include <uv_vertex>', `#include <uv_vertex>
+#if defined(USE_INSTANCING) && defined(USE_MAP)
+ float hI = float(gl_InstanceID); vMapUv += vec2(fract(sin(hI*12.9898)*43758.5453)-.5, fract(sin(hI*78.233)*12345.678)-.5)*${amt.toFixed(3)};
+#endif`); }; mat.needsUpdate = true; };
+
+  // ① 에바포레이터 — 은색 알루미늄 핀 + 줄지어 붙은 황갈색 솜먼지 뭉치 (실사진 ba-coil-before)
+  M.fin.color.set(0xe6eaed); M.fin.metalness = 0.82; M.fin.roughness = 0.3;
+  const ev = DIRT.evap[0]; ev.clean.set(0xe6eaed); ev.r0 = 0.3; ev.m0 = 0.82; ev.dirtyC.set(0xcfc8ba); ev.rough = 0.8; ev.metal = 0.45;
+  M.fin.map = tex(mk((x,S,R)=>{
+    for(let i=0;i<60;i++) soft(x,R()*S,R()*S,60+R()*120,30+R()*60,'196,188,172',.35);
+    for(let i=0;i<520;i++){ const cx=R()*S, cy=R()*S, r=8+R()*R()*40; soft(x,cx,cy,r,r*(.6+R()*.8), R()<.6?'170,130,92':'138,112,84', .55+R()*.4); }   // 솜먼지 뭉치
+    for(let i=0;i<26000;i++){ const v=120+R()*80|0; x.fillStyle=`rgba(${v+20},${v},${v-24},${.12+R()*.3})`; x.fillRect(R()*S,R()*S,1,1+R()*3); }        // 섬유 보풀
+  }), 4.1);
+  jitter(M.fin, 0.012);
+
+  // ② 블로워 — 날개 끝마다 엉겨 붙은 회갈색 먼지 + 검은 곰팡이 (실사진 ba-blower-before)
+  DIRT.blower[0].dirtyC.set(0x6b6a62);
+  M.blower.map = tex(mk((x,S,R)=>{
+    x.fillStyle='rgba(150,146,134,.35)'; x.fillRect(0,0,S,S);
+    for(let i=0;i<700;i++){ const cx=R()*S, cy=R()*S; soft(x,cx,cy,5+R()*16,(5+R()*16)*(2+R()*4),R()<.5?'120,108,88':'92,86,72',.5+R()*.45); }   // 날개 따라 길게 엉긴 먼지
+    for(let i=0;i<260;i++){ const cx=R()*S, cy=R()*S, sp=3+R()*24; for(let k=0;k<14;k++){ x.fillStyle=`rgba(20,22,20,${.5+R()*.4})`; x.beginPath(); x.arc(cx+(R()-.5)*sp*2, cy+(R()-.5)*sp*2, .6+R()*2.4, 0, 7); x.fill(); } }
+  }), 3.3);
+  jitter(M.blower, 0.08);
+
+  // ③ 드레인판 — 흰 플라스틱 + 물길 따라 길게 흐른 검은 슬라임 (실사진 ba-ac-drain-before) · 나무처럼 보이던 누런 막 제거
+  DIRT.drain[0].dirtyC.set(0xd9d5ca); DIRT.drain[0].rough = 0.7; DIRT.drain[2].dirtyC.set(0x9a958a);
+  M.drain.map = tex(mk((x,S,R)=>{
+    for(let i=0;i<40;i++) soft(x,R()*S,R()*S,40+R()*90,(40+R()*90)*3,'200,190,170',.25);
+    for(let i=0;i<70;i++){ const cx=R()*S, cy=R()*S, w=2+R()*R()*16; soft(x,cx,cy,w,w*(6+R()*14), R()<.55?'34,28,22':'86,64,40', .35+R()*.45); }   // 길게 흐른 슬라임 (판 길이 방향)
+    for(let i=0;i<160;i++){ const cx=R()*S, cy=R()*S, sp=2+R()*20; for(let k=0;k<12;k++){ x.fillStyle=`rgba(16,18,14,${.5+R()*.45})`; x.beginPath(); x.arc(cx+(R()-.5)*sp*2, cy+(R()-.5)*sp*5, .6+R()*2.2, 0, 7); x.fill(); } }
+  }), 2.7);
+  M.drain.needsUpdate = true;
+}
 // ✨ 세척이 끝난 부품은 은은하게 빛남 (끝나는 순간 한 번 더 밝게)
 function setGlow(id, g){
   (DIRT[id]||[]).forEach(d=>{ if(d.m.emissive){ d.m.emissive.setRGB(1, 0.98, 0.93); d.m.emissiveIntensity = g; } });
@@ -1696,6 +1737,106 @@ function stepFX(f, dt){
 }
 function rinseFoam(tag, xMax){ const f = FX.foam; for(let i=0;i<f.n;i++) if(f.tag[i]===tag && f.pos[i*3] <= xMax && f.age[i] < f.life[i]-0.4) f.life[i] = f.age[i]+0.4; }
 function clearFX(){ for(const f of Object.values(FX)){ f.n=0; f.pts.geometry.setDrawRange(0,0); } }
+/* 🎬 실사 5차 (2026-12-11 미리보기) — 입체 먼지 덩어리 · 거품 방울 · 물줄기/튀는 물 · 스팀 응결. ?r5=0 이면 끔 */
+const REAL5 = REAL3 && QS0.get('r5') !== '0';
+if(REAL5){
+  const hashI = 'fract(sin(float(gl_InstanceID)*12.9898)*43758.5453)';
+  // 덩어리 모양 — 찌그러진 공 (꼭짓점을 무작위로 밀고 당김)
+  function lumpGeo(det, amt){ const g = new THREE.IcosahedronGeometry(1, det); const p = g.attributes.position;
+    for(let i=0;i<p.count;i++){ const v = new THREE.Vector3().fromBufferAttribute(p,i); const k = 1 + (Math.sin(v.x*7.1+v.y*3.3)*0.5 + Math.sin(v.y*9.7-v.z*5.2)*0.3 + Math.random()*0.4 - 0.2)*amt; p.setXYZ(i, v.x*k, v.y*k, v.z*k); }
+    g.computeVertexNormals(); return g; }
+  const fuzzTex = (()=>{ const c=document.createElement('canvas'); c.width=c.height=256; const x=c.getContext('2d'); x.fillStyle='#888'; x.fillRect(0,0,256,256);
+    for(let i=0;i<9000;i++){ const v=90+Math.random()*120|0; x.strokeStyle=`rgba(${v},${v},${v},.5)`; x.lineWidth=.6; const a=Math.random()*7, px=Math.random()*256, py=Math.random()*256, l=2+Math.random()*6; x.beginPath(); x.moveTo(px,py); x.lineTo(px+Math.cos(a)*l, py+Math.sin(a)*l); x.stroke(); }
+    const t=new THREE.CanvasTexture(c); t.wrapS=t.wrapT=THREE.RepeatWrapping; return t; })();
+  // 먼지 재질 — 솜처럼 보송한 표면(sheen) · 세척되면 덩어리마다 다른 때에 줄어들어 사라짐
+  function dustMat(col, sheenCol){
+    const m = new THREE.MeshPhysicalMaterial({color:col, roughness:1, metalness:0, sheen:1, sheenColor:sheenCol, sheenRoughness:0.85, bumpMap:fuzzTex, bumpScale:2.2});
+    m.userData.dirt = {value:1};
+    m.onBeforeCompile = sh=>{ sh.uniforms.uDirt = m.userData.dirt;
+      sh.vertexShader = 'uniform float uDirt;\n' + sh.vertexShader.replace('#include <begin_vertex>',
+        `#include <begin_vertex>\n float hS = ${hashI}; transformed *= clamp(uDirt*1.6 - hS*0.6, 0.0, 1.0);`); };
+    return m; }
+  const dummy = new THREE.Object3D();
+
+  // ① 열교환기 앞면 — 냉매관 줄을 따라 길게 쌓인 황갈색 솜먼지 덩어리 (실사진 ba-coil-before)
+  { const path = [V2(0.186,-0.074), V2(0.206,0.054), V2(0.126,0.128), V2(0.036,0.086)], X0 = -0.400, X1 = 0.282;
+    const spots = [];
+    for(let s=0;s<3;s++){ const a = path[s], b = path[s+1], tg = b.clone().sub(a).normalize(), nn = V2(-tg.y, tg.x), len = a.distanceTo(b), rows = Math.max(3, Math.round(len/0.013));
+      for(let r=0;r<rows;r++){ const p = a.clone().add(tg.clone().multiplyScalar(len*(r+0.5)/rows));
+        let x = X0 + Math.random()*0.02;
+        while(x < X1){ const seg = 0.006 + Math.random()*0.03;                      // 덩어리 하나 길이
+          if(Math.random() < 0.5) spots.push({x:x+seg/2, y:p.y, z:p.x, nz:-nn.x, ny:-nn.y, lx:seg, ang:Math.atan2(tg.y, tg.x)});
+          x += seg + Math.random()*0.012; } } }
+    const mat = dustMat(0xa98b69, 0xe8d8bf), mesh5 = new THREE.InstancedMesh(lumpGeo(1, 0.45), mat, spots.length);
+    spots.forEach((d,i)=>{ const th = 0.0007 + Math.random()*0.0013;
+      dummy.position.set(d.x, d.y + d.ny*th*0.6, d.z + d.nz*th*0.6); dummy.rotation.set(-d.ang + Math.PI/2 + (Math.random()-.5)*0.4, 0, (Math.random()-.5)*0.15);
+      dummy.scale.set(d.lx*0.45, th*(0.8+Math.random()*0.6), th*1.4); dummy.updateMatrix(); mesh5.setMatrixAt(i, dummy.matrix);
+      const c = new THREE.Color(0xa98b69).offsetHSL((Math.random()-.5)*0.02, (Math.random()-.5)*0.1, (Math.random()-.5)*0.12); mesh5.setColorAt(i, c); });
+    mesh5.castShadow = true; mesh5.receiveShadow = true; evap.inner.add(mesh5);
+    DIRT.evap.push({m:mat, dirty:0xffffff, clean:new THREE.Color(0xffffff), dirtyC:new THREE.Color(0xffffff), r0:1, m0:0, e0:1, cc0:0, ccr0:0}); }
+
+  // ② 블로워 — 날개 끝마다 매달린 회갈색 먼지 뭉치 (실사진 ba-blower-before)
+  { const segs = 10, nb = 32, L = BLOW.x1-BLOW.x0, sl = L/segs, per = 3, spots = [];
+    const q = new THREE.Quaternion(), e = new THREE.Euler();
+    for(let s=0;s<segs;s++){ const cx = BLOW.x0 + sl*(s+0.5);
+      for(let b=0;b<nb;b++){ const a = b/nb*Math.PI*2 + s*0.07; e.set(a - Math.PI/2, 0, 0); q.setFromEuler(e);
+        for(let k=0;k<per;k++){ if(Math.random() < 0.35) continue;
+          const lx = sl/per*(0.5+Math.random()*0.6), loc = new THREE.Vector3(-sl/2 + sl*(k+0.5)/per + (Math.random()-.5)*0.004, -0.0072, 0.0478 + Math.random()*0.001);
+          spots.push({p:loc.applyQuaternion(q).add(new THREE.Vector3(cx, BLOW.y, BLOW.z)), q:q.clone(), lx}); } } }
+    const mat = dustMat(0x75695a, 0xcbbfa9), mesh5 = new THREE.InstancedMesh(lumpGeo(1, 0.5), mat, spots.length);
+    spots.forEach((d,i)=>{ const th = 0.0007 + Math.random()*0.0010; dummy.position.copy(d.p); dummy.quaternion.copy(d.q);
+      dummy.scale.set(d.lx*0.5, th*1.4, th); dummy.updateMatrix(); mesh5.setMatrixAt(i, dummy.matrix);
+      mesh5.setColorAt(i, new THREE.Color(0x75695a).offsetHSL(0, (Math.random()-.5)*0.1, (Math.random()-.5)*0.14)); });
+    mesh5.castShadow = true; blower.inner.add(mesh5);
+    DIRT.blower.push({m:mat, dirty:0xffffff, clean:new THREE.Color(0xffffff), dirtyC:new THREE.Color(0xffffff), r0:1, m0:0, e0:1, cc0:0, ccr0:0}); }
+
+  // ③ 거품(약품) — 평평한 점 대신 크고 작은 입체 거품 방울이 부품에 소복이 붙음
+  const bubbleMat = new THREE.MeshPhysicalMaterial({color:0xfbfcfb, roughness:0.32, clearcoat:1, clearcoatRoughness:0.06, sheen:0.6, sheenColor:0xffffff, envMapIntensity:1.1});
+  const bubbles = new THREE.InstancedMesh(lumpGeo(1, 0.08), bubbleMat, FX.foam.max*3); bubbles.count = 0; bubbles.frustumCulled = false; bubbles.receiveShadow = true; scene.add(bubbles);
+  FX.foam.pts.material.uniforms.uOp.value = 0.8;                          // 방울 사이 잔거품(평면)은 옅게 남겨 빈틈을 메움
+  // ④ 고압수 — 물방울을 속도 방향으로 늘린 물줄기 + 부딪혀 튀는 물
+  FX.splash = makeFX({color:0xe2f0f8, size:0.006, op:0.8, max:2400, map:dropTex, grav:-2.6, fout:0.7});
+  const waterMat = new THREE.MeshPhysicalMaterial({color:0xe6f3fb, roughness:0.04, transparent:true, opacity:0.55, clearcoat:1, clearcoatRoughness:0.02, depthWrite:false, envMapIntensity:1.6});
+  const streakGeo = new THREE.CylinderGeometry(1,1,1,6,1); streakGeo.translate(0,-0.5,0);
+  const streaks = new THREE.InstancedMesh(streakGeo, waterMat, FX.water.max + FX.splash.max); streaks.count = 0; streaks.frustumCulled = false; streaks.renderOrder = 10; scene.add(streaks); NO_AO.push(streaks);
+  FX.water.pts.material.uniforms.uOp.value = 0.35;
+  // ⑤ 고온스팀 — 노즐 바로 앞은 투명(뜨거운 증기는 안 보임), 몇 cm 지나 하얗게 응결 · 부품 표면에서 김이 천천히 피어오름
+  FX.jet.pts.material.uniforms.uIn.value = 0.35; FX.jet.pts.material.uniforms.uOp.value = 0.55;
+  FX.vapor = makeFX({color:0xf6f8fa, size:0.09, op:0.22, max:1400, grow:2.8, fin:0.2, fout:0.4, map:steamTex, drag:1.2, rise:0.10, order:12});
+  FX.steam.pts.material.uniforms.uSize.value = 0.075;
+
+  const up = new THREE.Vector3(0,1,0), vd = new THREE.Vector3(), qq = new THREE.Quaternion();
+  const stepFX0 = stepFX;
+  stepFX = function(f, dt){ stepFX0(f, dt);
+    if(f === FX.foam){ let k = 0;
+      for(let i=0;i<f.n;i++){ const a = f.age[i], life = f.life[i], grow = Math.min(1, a/0.28), pop = 1 - Math.max(0, (a - (life-0.4))/0.4);
+        const r = 0.0042*f.aS[i]*(0.6 + 0.4*grow)*Math.max(pop,0)*(1 + 0.08*Math.min(a,3));
+        if(r <= 0.0002) continue;
+        const px = f.pos[i*3], py = f.pos[i*3+1] - Math.min(a,6)*0.0006, pz = f.pos[i*3+2];
+        for(let m=0;m<3;m++){ const h1 = Math.abs(Math.sin(i*12.9898 + m*4.1)*43758.5453)%1, h2 = Math.abs(Math.sin(i*78.233 + m*7.7)*12345.678)%1;
+          const rr = r*(m===0 ? 0.55 + h1*0.9 : 0.25 + h1*0.45), ang = h2*6.283, d = m===0 ? 0 : r*(0.9 + h1*0.6);
+          dummy.position.set(px + Math.cos(ang)*d, py + Math.sin(ang)*d, pz); dummy.rotation.set(i, m*1.7, 0); dummy.scale.set(rr, rr, rr*0.65); dummy.updateMatrix(); bubbles.setMatrixAt(k++, dummy.matrix); }
+      }
+      bubbles.count = k; bubbles.instanceMatrix.needsUpdate = true; }
+    if(f === FX.splash){ let k = 0;
+      for(const g of [FX.water, FX.splash]) for(let i=0;i<g.n;i++){ vd.set(g.vel[i*3], g.vel[i*3+1], g.vel[i*3+2]); const sp = vd.length(); if(sp < 0.05) continue;
+        vd.divideScalar(sp); qq.setFromUnitVectors(up, vd.negate());
+        dummy.position.set(g.pos[i*3], g.pos[i*3+1], g.pos[i*3+2]); dummy.quaternion.copy(qq);
+        const w = g === FX.water ? 0.0011 : 0.0007; dummy.scale.set(w, Math.min(sp*0.028, 0.03), w); dummy.updateMatrix(); streaks.setMatrixAt(k++, dummy.matrix); }
+      streaks.count = k; streaks.instanceMatrix.needsUpdate = true; }
+  };
+  const clearFX0 = clearFX; clearFX = function(){ clearFX0(); bubbles.count = 0; streaks.count = 0; };
+  const emit0 = emit;
+  emit = function(dt){ emit0(dt); const s = sprayState; if(!s.on) return;
+    const b = s.box, R5 = ()=>Math.random()-0.5;
+    if(s.fx === 'water'){ const n = Math.round(700*dt*(0.6+Math.random()*0.8));     // 부딪힌 자리에서 사방으로 튀는 물
+      for(let i=0;i<n;i++){ const p = new THREE.Vector3(s.aim.x + R5()*0.06, s.aim.y + R5()*0.05, b.max.z + 0.004);
+        spawn(FX.splash, p, [R5()*1.1, 0.15 + Math.random()*0.7, 0.25 + Math.random()*0.7], 0.25 + Math.random()*0.35); } }
+    if(s.fx === 'steam'){ const n = Math.round(60*dt*(0.6+Math.random()*0.8));      // 뜨거워진 부품 표면에서 피어오르는 김
+      for(let i=0;i<n;i++){ const p = new THREE.Vector3(lerp(b.min.x, b.max.x, Math.random()), lerp(b.min.y, b.max.y, Math.random()), b.max.z + 0.005);
+        spawn(FX.vapor, p, [R5()*0.04, 0.03 + Math.random()*0.05, 0.02 + Math.random()*0.04], 1.6 + Math.random()*1.4); } }
+  };
+}
 
 const sprayState = {on:false, fx:'water', part:null, w:0, nozzle:new THREE.Vector3(), aim:new THREE.Vector3(), box:new THREE.Box3(), tip:new THREE.Vector3()};
 const tmpV = new THREE.Vector3(), tmpB = new THREE.Box3();
