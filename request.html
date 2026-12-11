@@ -281,6 +281,7 @@ body.pk-lock{overflow:hidden}
 .p2-svc:active .p2-add{transform:scale(.97)}
 .p2-st{margin-left:auto;display:flex;align-items:center;height:38px;border-radius:11px;background:#0F766E;overflow:hidden;box-shadow:0 6px 14px -6px rgba(15,118,110,.6)}
 .p2-st button{width:40px;height:100%;border:none;background:none;color:#fff;font-size:19px;font-weight:800;cursor:pointer;padding:0}
+.p2-st button:disabled,.qty-st button:disabled{opacity:.3;cursor:not-allowed}
 .p2-st b{min-width:30px;text-align:center;color:#fff;font-size:15.5px;font-weight:900;font-variant-numeric:tabular-nums}
 .p2-unit{font-size:11.5px;color:#5A6478;font-weight:700}
 
@@ -1507,6 +1508,8 @@ function itemTitle(p){
   return (g?g+' · ':'')+tr(p.svc);
 }
 function itemKey(catId,grp,svc){return catId+'|'+(grp?grp[0]:'')+'|'+(svc?svc[0]:'');}
+// 🪟 커튼은 수량 1로 고정 · ＋ 비활성 (2026-12-11) — 크기 · 무게는 현장에서 확인
+function qtyLock(p){return !!(p&&p.catId==='curtain'&&!p.free);}
 function pickedCnt(){return picked.reduce((a,p)=>a+p.qty,0);}
 function catCnt(catId){return picked.filter(p=>p.catId===catId).reduce((a,p)=>a+p.qty,0);}
 
@@ -1994,7 +1997,7 @@ function calcListToPicked(list){
     }
     if(c&&svc){
       const key=itemKey(c.id,grp,svc),ex=picked.find(function(p){return p.key===key;});
-      if(ex)ex.qty=Math.min(99,ex.qty+n);else picked.push({key:key,catId:c.id,grp:grp,svc:svc,qty:n});
+      if(ex)ex.qty=c.id==='curtain'?1:Math.min(99,ex.qty+n);else picked.push({key:key,catId:c.id,grp:grp,svc:svc,qty:c.id==='curtain'?1:n});
     }else{
       const txt=calcLabel(it.t)+' · '+calcLabel(it.c)+(it.q>1?' × '+it.q:'');
       picked.push({key:'free|'+Date.now()+Math.random(),catId:'etc',free:true,text:txt,qty:1});
@@ -2060,7 +2063,7 @@ function renderPicked(){
       return '<div class="pick-it'+(p.qt?' qt':'')+'">'+
         '<span class="ic">'+(p.qt?'📄':c.ic)+'</span>'+
         '<div class="nm"><b>'+esc(itemTitle(p))+'</b><span>'+esc(p.qt?(isEn()?'Quotation':'견적서'):catName(c))+'</span></div>'+
-        (p.qt?'':'<div class="qty-st"><button type="button" data-qm="'+i+'">−</button><b>'+p.qty+'</b><button type="button" data-qp="'+i+'">＋</button></div>')+
+        (p.qt?'':'<div class="qty-st"><button type="button" data-qm="'+i+'">−</button><b>'+p.qty+'</b><button type="button" data-qp="'+i+'"'+(qtyLock(p)?' disabled title="'+esc(isEn()?'Fixed at 1':'수량 1 고정')+'"':'')+'>＋</button></div>')+
         '<button type="button" class="pick-x" data-x="'+i+'">✕</button>'+
         freeIn+pickChgHtml(p,i)+
       '</div>';
@@ -2076,7 +2079,7 @@ function renderPicked(){
   if(typeof rqProgress==='function')try{rqProgress();}catch(_e){}
   // 이벤트 바인딩
   el.querySelectorAll('[data-qm]').forEach(b=>b.onclick=()=>{const i=+b.dataset.qm;if(picked[i].qty>1){picked[i].qty--;renderPicked();}else{picked.splice(i,1);renderPicked();}});
-  el.querySelectorAll('[data-qp]').forEach(b=>b.onclick=()=>{const i=+b.dataset.qp;if(picked[i].qty<99)picked[i].qty++;renderPicked();});
+  el.querySelectorAll('[data-qp]').forEach(b=>b.onclick=()=>{const i=+b.dataset.qp;if(qtyLock(picked[i]))return;if(picked[i].qty<99)picked[i].qty++;renderPicked();});
   el.querySelectorAll('[data-x]').forEach(b=>b.onclick=()=>{picked.splice(+b.dataset.x,1);renderPicked();});
   el.querySelectorAll('.free-in').forEach(inp=>{
     inp.oninput=()=>{picked[+inp.dataset.i].text=inp.value;};
@@ -2088,7 +2091,7 @@ function renderPicked(){
       const o=pickOpts(c)[+sel.value];if(!o)return;
       const key=itemKey(c.id,o.grp,o.svc);if(key===p.key)return;
       const ex=picked.findIndex((q,j)=>j!==i&&q.key===key);
-      if(ex>-1){picked[ex].qty=Math.min(99,picked[ex].qty+p.qty);picked.splice(i,1);}
+      if(ex>-1){picked[ex].qty=qtyLock(picked[ex])?1:Math.min(99,picked[ex].qty+p.qty);picked.splice(i,1);}
       else{p.grp=o.grp;p.svc=o.svc;p.key=key;}
       renderPicked();
     };
@@ -2147,7 +2150,7 @@ $('pk-bg').addEventListener('click',closePicker);
     (c.groups||[]).forEach(function(g){if((g.ko||null)!==(s.grpKo||null))return;(g.svcs||[]).forEach(function(v){if(v[0]===s.svcKo){grp=g.ko?[g.ko,g.en]:null;svc=v;}});});
     if(!svc)return;
     const key=itemKey(c.id,grp,svc),ex=picked.find(function(p){return p.key===key;});
-    if(ex)ex.qty=Math.min(99,ex.qty+n);else picked.push({key:key,catId:c.id,grp:grp,svc:svc,qty:n});
+    if(ex)ex.qty=c.id==='curtain'?1:Math.min(99,ex.qty+n);else picked.push({key:key,catId:c.id,grp:grp,svc:svc,qty:c.id==='curtain'?1:n});
   });
   if(picked.length)renderPicked();
 })();
@@ -2220,7 +2223,7 @@ const P2={
          '습식살균방식':{'I 형':{p:300,d:['일자형 · 3인용 기준','Straight · 3-seater base'],lv:2},'L 형':{p:400,d:['ㄱ자 코너형','Corner (L) shape'],lv:2}}}},
   curtain:{ds:['떼지 않고 그 자리에서 하는 현장세탁부터 수거세탁까지 고를 수 있습니다.','From on-site washing where they hang to pick-up washing.'],
     svc:{'':{'현장세탁':{p:2,u:'sq',d:['떼지 않고 걸린 그대로 세탁','Washed where they hang, no take-down']},'수거세탁':{p:30,u:'kg',d:['수거 후 전용 세탁 · 재설치','Collected, specially washed and re-hung']},'약식 스팀 살균':{p:350,u:'home',from:1,d:['콘도 면적 기준 · 집 전체 커튼','Whole home, by condo floor area']}}},
-    qtyNote:['수량은 1로 두셔도 됩니다. 크기 · 무게는 현장에서 확인 후 안내드립니다.','You can leave the quantity at 1 — we confirm size/weight on site.']},
+    qtyNote:['커튼은 수량 1로 접수됩니다. 크기 · 무게는 현장에서 확인 후 안내드립니다.','Curtains are booked as 1 — we confirm size/weight on site.']},
   dryer:{u:'unit',ds:['내부 덕트와 필터에 쌓인 먼지를 제거합니다.','Clears built-up lint from the internal duct and filter.'],svc:{'':{'완전분해세척':{p:500,d:['내부 덕트 · 필터 분해 세척','Internal duct & filter teardown clean']}}}},
   hood:{u:'unit',ds:['기름때가 쌓인 후드를 분해해 세척합니다.','The hood is taken apart and degreased.'],svc:{'':{'완전분해세척':{p:500,d:['기름때 분해 세척','Teardown clean for grease build-up']}}}},
   fridge:{u:'unit',ds:['도어 형태에 따라 요금이 다릅니다.','Pricing depends on the door type.'],svc:{'':{'단문형':{p:400,d:['문 1개 (싱글도어)','One door (single)']},'양문형':{p:500,d:['문 2개 (더블도어)','Two doors (double)']}}}},
@@ -2305,7 +2308,7 @@ function p2SvcCard(c,grp,svc,ctx){
   const tag=info.tag?'<span class="p2-tag'+(info.tag==='hot'?' hot':'')+'">'+esc(p2t(info.tag))+'</span>':'';
   const lv=info.lv&&Object.values((cd.svc||{})[grp?grp[0]:'']||{}).some(s=>s.lv>1)
     ?'<span class="p2-lv">'+esc(p2t('lv'))+'<i>'+[1,2,3,4].slice(0,Math.max(...Object.values(cd.svc[grp?grp[0]:'']).map(s=>s.lv||1))).map(n=>'<em'+(n<=info.lv?' class="f"':'')+'></em>').join('')+'</i></span>':'';
-  const ctl=p?'<div class="p2-st"><button type="button" class="qm" aria-label="−">−</button><b>'+p.qty+'</b><button type="button" class="qp" aria-label="+">＋</button></div>'
+  const ctl=p?'<div class="p2-st"><button type="button" class="qm" aria-label="−">−</button><b>'+p.qty+'</b><button type="button" class="qp" aria-label="+"'+(qtyLock(p)?' disabled':'')+'>＋</button></div>'
              :'<button type="button" class="p2-add">'+esc(p2t('add'))+'</button>';
   return '<div class="p2-svc'+(p?' on':'')+'" data-key="'+esc(key)+'">'+
     '<div class="p2-svc-top"><div class="p2-svc-nm">'+(ctx?'<span class="ctx">'+esc(ctx)+'</span>':'')+'<b>'+esc(tr(svc))+'</b>'+tag+
@@ -2380,7 +2383,7 @@ function pkBindList(){
     if(!p){card.onclick=()=>{p2AddKey(key);p2Refresh();};return;}
     const qm=card.querySelector('.qm'),qp=card.querySelector('.qp');
     qm.onclick=e=>{e.stopPropagation();if(p.qty>1)p.qty--;else picked=picked.filter(x=>x!==p);p2Refresh();};
-    qp.onclick=e=>{e.stopPropagation();if(p.qty<99)p.qty++;p2Refresh();};
+    qp.onclick=e=>{e.stopPropagation();if(qtyLock(p))return;if(p.qty<99)p.qty++;p2Refresh();};
   });
 }
 
