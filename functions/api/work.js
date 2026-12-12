@@ -45,6 +45,7 @@
 // ─────────────────────────────────────────────────────────────────────────────
 import { getDoc, queryEq, queryIn, listAll, createDoc, deleteDoc, patchDoc, json, fail, rateLimited, originAllowed, nn, pn } from './_lib/fs.js';
 import { stgPut, stgGet, stgDel } from './_lib/stg.js';
+import { sendAdminPush } from './_lib/push.js';   // 2026-12-12 📷 사진 다 올림 → 관리자 앱 알림
 
 const MY_OFFSET = 8 * 60;   // UTC+8
 
@@ -338,6 +339,24 @@ export async function onRequestPost(context){
       }
       await createDoc(env, 'work_track', rec);
       return json({ ok: true });
+    }
+    if (op === 'phdone'){                                // 📷 직원 「사진 다 올렸어요」 → 관리자 앱 알림 · 누르면 그 일정 보고서 작성 (2026-12-12)
+      const job = String(q.get('job') || '').slice(0, 80), date = String(q.get('date') || '');
+      if (!job || !/^[A-Za-z0-9_-]+$/.test(job) || !/^\d{4}-\d{2}-\d{2}$/.test(date)) return fail('bad-input');
+      const ph = ((await queryEq(env, 'site_photos', 'job', job, 300).catch(() => [])) || []).filter(p => p && p.date === date && PHOTO_OK.test(String(p.url || '')));
+      if (!ph.length) return fail('no-photos', 404);
+      const mid = 'phdone-' + date + '-' + job;                 // 같은 일정은 10분에 한 번만
+      const prev = await getDoc(env, 'work_move', mid).catch(() => null);
+      if (prev && Date.now() - (Date.parse(prev.at || '') || 0) < 10 * 60e3) return json({ ok: true, again: true });
+      await patchDoc(env, 'work_move', mid, { at: new Date().toISOString(), by: who.name }).catch(() => {});
+      const c = { temp: 0, before: 0, after: 0, etc: 0 }; ph.forEach(p => { if (c[p.cat] != null) c[p.cat]++; });
+      const p0 = ph[0], where = (String(p0.place || '') + (p0.unit ? ' ' + p0.unit : '')).trim() || String(p0.cname || '');
+      const title = '📷 ' + (who.name || '직원') + ' — 현장 사진 다 올림';
+      const body = (where ? where + ' · ' : '') + '온도 ' + c.temp + ' · 세척 전 ' + c.before + ' · 후 ' + c.after + ' · 작업과정 ' + c.etc + ' — 눌러서 보고서 쓰기';
+      const url = '/inspect-admin.html?rjob=' + encodeURIComponent(job) + '&rdate=' + date + '&rname=' + encodeURIComponent(String(p0.cname || '').slice(0, 80)) + '&rphone=' + encodeURIComponent(String(p0.cphone || '').slice(0, 30));
+      const r = await sendAdminPush(env, 'request', { title, body, url, tab: 'move' }).catch(() => ({ ok: false }));
+      if (!(r && r.ok)) await patchDoc(env, 'work_move', mid, { at: '' }).catch(() => {});   // 못 보냈으면 다시 누를 수 있게
+      return json({ ok: !!(r && r.ok), sent: r && r.sent, n: ph.length });
     }
     if (op !== 'up') return fail('bad-op');
     const job = String(q.get('job') || '').slice(0, 80), date = String(q.get('date') || ''), cat = String(q.get('cat') || '');
