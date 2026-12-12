@@ -18,6 +18,7 @@ export const MSG={
   tomorrow:{title:'📤 내일 일정 단체방 보내기',body:'눌러서 영문 일정을 직원 단체방에 보내세요',tab:'sched'},   // 매일 밤 11시 (캘린더 Worker)
   rplan:{title:'🛠 수리 의향서 회신',body:'고객이 수리 진행 여부를 회신했습니다 — 눌러서 확인하세요',tab:'rplan'},   // /api/rplan (2026-11-26)
   review:{title:'⭐ 새 리뷰 등록',body:'고객이 홈페이지에 리뷰를 남겼습니다 — 눌러서 확인하세요',tab:'reviews'},   // /api/rvnew (2026-12-01)
+  team:{title:'👤 관리자 앱 사용 신청',body:'새 직원이 관리자 앱 사용을 신청했습니다 — 눌러서 승인하세요',tab:'team'},   // /api/team 초대 QR 가입 (2026-12-13)
   transfer:{title:'🔁 새 양도·전환 신청',body:'회원권 잔액 양도 · 상품권 전환 신청이 접수되었습니다 — 눌러서 확인하세요',tab:'transfer'},   // /api/transfer (2026-11-23)
 };
 

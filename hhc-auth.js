@@ -18,7 +18,8 @@
 //  4) 허용 목록(ALLOWED)에 없는 계정은 로그인되어도 들어올 수 없다. (실제 차단은 Firestore 규칙이 하고,
 //     여기 목록은 안내용이다. 직원 계정을 추가하면 Firestore 규칙의 목록도 함께 고친다.)
 //
-// window.HHCAuth = { ready: Promise<user>, user, email, logout() }
+// window.HHCAuth = { ready: Promise<user>, user, email, logout(), staff?, tabs? }
+//   staff=true 면 초대 QR 로 승인된 직원. tabs = 'all' 또는 쓸 수 있는 메뉴 id 목록(staffapp MENU 의 id) — 2026-12-13
 // ─────────────────────────────────────────────────────────────────────────────
 import { initializeApp, getApps, getApp } from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-app.js';
 import { getAuth, onAuthStateChanged, signInWithEmailAndPassword, signInWithPopup, GoogleAuthProvider,
@@ -85,6 +86,76 @@ try {
 } catch (e) {}
 
 function allowed(u){ return !!(u && u.email && ALLOWED.indexOf(String(u.email).toLowerCase()) >= 0); }
+
+// ── 초대 QR 로 들어온 직원 (2026-12-13) ─────────────────────────────────────
+//  대표 목록에 없는 계정은 /api/team 에 「승인됐는지」 물어본다 → 'on'(사용 중) · 'pending'(승인 대기) · 'off'(중지) · 'none'
+//  관리자 앱 안의 화면 20여 개가 각각 이 파일을 쓰므로, 답은 같은 창에서 3분 동안 기억한다(sessionStorage).
+//  실제 데이터 막기는 Firestore 규칙이 staff_access 를 보고 한다 → 「사용 중지」는 기억과 상관없이 바로 막힌다.
+const TEAM_KEY = 'hhc_team_st';
+async function staffStatus(u, fresh){
+  const em = String(u.email || '').toLowerCase();
+  if (!fresh) {
+    try { const c = JSON.parse(sessionStorage.getItem(TEAM_KEY) || 'null');
+      if (c && c.em === em && Date.now() - c.at < 180e3 && c.st === 'on') return c; } catch (e) {}
+  }
+  const tok = await u.getIdToken();
+  const r = await fetch('/api/team', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ act: 'me', idToken: tok }) });
+  const j = await r.json().catch(() => ({}));
+  const o = { em, at: Date.now(), st: String(j.status || 'none'), tabs: j.tabs || 'all', name: String(j.name || '') };
+  try { sessionStorage.setItem(TEAM_KEY, JSON.stringify(o)); } catch (e) {}
+  return o;
+}
+function viewPending(u, s){
+  const v = el(`
+  <div class="hha-wrap"><div class="hha-card">
+    <div class="hha-head"><div class="hha-tag">관리자 앱</div><div class="hha-title">승인 기다리는 중</div><div class="hha-sub">대표님이 승인하면 바로 열립니다</div></div>
+    <div class="hha-den">
+      <p><span class="hha-mail"></span> 님의 사용 신청이 접수됐습니다.</p>
+      <p>승인되면 이 화면이 저절로 넘어갑니다. 앱을 닫았다가 나중에 다시 열어도 됩니다.</p>
+      <button class="hha-btn hha-p" id="hhaRe" type="button">지금 다시 확인</button>
+      <button class="hha-btn hha-s" id="hhaOut" type="button">다른 계정으로 로그인</button>
+    </div>
+  </div></div>`);
+  v.querySelector('.hha-mail').textContent = s.name || u.email || '';
+  mount(v);
+  const re = v.querySelector('#hhaRe');
+  const check = async () => {
+    re.disabled = true; re.textContent = '확인 중…';
+    try { const n = await staffStatus(u, true); if (n.st !== 'pending') { location.reload(); return; } } catch (e) {}
+    re.disabled = false; re.textContent = '지금 다시 확인';
+  };
+  re.addEventListener('click', check);
+  const t = setInterval(() => { if (!document.getElementById('hhaRe')) { clearInterval(t); return; } check(); }, 20000);
+  v.querySelector('#hhaOut').addEventListener('click', async () => { clearInterval(t); try { sessionStorage.removeItem(TEAM_KEY); } catch (e) {} await A.out().catch(()=>{}); viewLogin(''); });
+}
+function viewStopped(u){
+  const v = el(`
+  <div class="hha-wrap"><div class="hha-card">
+    <div class="hha-head"><div class="hha-tag">관리자 앱</div><div class="hha-title">사용이 중지된 계정</div><div class="hha-sub">대표님이 이 계정의 사용을 멈췄습니다</div></div>
+    <div class="hha-den">
+      <p>로그인한 계정: <span class="hha-mail"></span></p>
+      <p>다시 쓰려면 대표님께 요청해 주세요.</p>
+      <button class="hha-btn hha-s" id="hhaOut" type="button">다른 계정으로 로그인</button>
+    </div>
+  </div></div>`);
+  v.querySelector('.hha-mail').textContent = u.email || '';
+  mount(v);
+  v.querySelector('#hhaOut').addEventListener('click', async () => { try { sessionStorage.removeItem(TEAM_KEY); } catch (e) {} await A.out().catch(()=>{}); viewLogin(''); });
+}
+// 대표가 아닌 계정 → 승인 상태에 따라 화면을 정한다. 쓸 수 있으면 true
+async function staffGate(u){
+  let s;
+  try { s = await staffStatus(u, false); }
+  catch (e) { viewLogin('승인 상태를 확인하지 못했습니다. 인터넷 연결을 확인하고 다시 로그인해 주세요.'); return false; }
+  if (s.st === 'on') {
+    window.HHCAuth.user = u; window.HHCAuth.email = u.email || '';
+    window.HHCAuth.staff = true; window.HHCAuth.tabs = s.tabs; window.HHCAuth.name = s.name;
+    unlock(); chip(u); resolveReady(u); return true;
+  }
+  if (s.st === 'pending') { viewPending(u, s); return false; }
+  if (s.st === 'off') { viewStopped(u); return false; }
+  await A.out().catch(()=>{}); viewDenied(u); return false;
+}
 
 // ── 3. 로그인 화면 ───────────────────────────────────────────────────────────
 const CSS = `
@@ -177,7 +248,7 @@ function viewLogin(msg){
       <div class="hha-or">또는</div>
       <button class="hha-btn hha-g" id="hhaGoogle" type="button"><b>G</b>Google 계정으로 로그인</button>
       <div class="hha-err" id="hhaErr"></div>
-      <div class="hha-note">계정은 대표가 Firebase 콘솔에서 발급합니다.</div>
+      <div class="hha-note">처음 쓰시나요? 대표님께 받은 초대 QR·링크로 가입하세요.</div>
     </form>
   </div></div>`);
   mount(v);
@@ -187,7 +258,8 @@ function viewLogin(msg){
   const busy = on => { go.disabled = on; gg.disabled = on; go.textContent = on ? '확인 중…' : '로그인'; };
   async function after(cred){
     const u = (cred && cred.user) || A.user();
-    if (!allowed(u)) { await A.out().catch(()=>{}); viewDenied(u); return; }
+    // 대표가 아니면 새로고침 뒤 staffGate 가 승인 상태(사용 중·대기·중지)를 확인한다 (2026-12-13)
+    try { sessionStorage.removeItem(TEAM_KEY); } catch (e) {}
     location.reload();
   }
   v.querySelector('#hhaForm').addEventListener('submit', async e => {
@@ -252,7 +324,7 @@ function start(){
       try { localStorage.setItem('hhc_admin_dev', '1'); } catch (_) {}
       unlock(); chip(u); resolveReady(u);
     } else if (u) {
-      A.out().catch(()=>{}); viewDenied(u);
+      staffGate(u);                 // 초대 QR 로 들어온 직원인지 확인 (2026-12-13)
     } else {
       viewLogin('');
     }

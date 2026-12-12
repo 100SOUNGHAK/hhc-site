@@ -182,6 +182,7 @@ body{padding-left:env(safe-area-inset-left);padding-right:env(safe-area-inset-ri
   <div class="pane" data-pane="promos"><div class="pane-empty"><div class="spinner"></div></div></div>
   <div class="pane" data-pane="draw"><div class="pane-empty"><div class="spinner"></div></div></div>
   <div class="pane" data-pane="msgs"><div class="pane-empty"><div class="spinner"></div></div></div>
+  <div class="pane" data-pane="team"><div class="pane-empty"><div class="spinner"></div></div></div>
   <div class="pane" data-pane="backup"><div class="pane-empty"><div class="spinner"></div></div></div>
 </div>
 
@@ -222,12 +223,29 @@ var MENU=[
     {id:'promos',   name:'이벤트관리', icon:'🎁', src:'promo-admin'},
     {id:'draw',     name:'추첨 이벤트', icon:'🎯', src:'draw-admin'},   // 룰렛 추첨 이벤트 · 당첨 안내 발송 (2026-12-13) — 당첨 알림을 누르면 여기로(#draw)
     {id:'msgs',     name:'메시지 관리실', icon:'📨', src:'msg-center', wd:false},   // 모든 발송 메시지 미리보기 · 보기 전용 (2026-11-25)
+    {id:'team',     name:'앱 사용자',  icon:'🪪', src:'team-admin', wd:false},   // 초대 QR · 사용 신청 승인 · 쓸 메뉴 · 사용 중지 (2026-12-13, 대표 전용)
     {id:'backup',   name:'백업·복원',  icon:'💾', src:'backup-admin', wd:false}   // 데이터 전체 백업 · 선택 복원
   ]}
 ];
-var FLAT=[];
-MENU.forEach(function(g){g.items.forEach(function(c){c._g=g.gid;FLAT.push(c);});});
-var GRP_OF={};FLAT.forEach(function(c){GRP_OF[c.id]=c._g;});
+var FLAT=[],GRP_OF={};
+// 🪪 대표만 보는 메뉴 — 초대 QR 로 승인된 직원에게는 「전체」여도 보이지 않습니다 (2026-12-13)
+var OWNER_ONLY=['team','acct','backup'];
+function buildFlat(){FLAT=[];GRP_OF={};MENU.forEach(function(g){g.items.forEach(function(c){c._g=g.gid;FLAT.push(c);});});FLAT.forEach(function(c){GRP_OF[c.id]=c._g;});}
+buildFlat();
+/* 🪪 직원 권한 적용 — 로그인 확인(hhc-auth.js)이 끝나면, 승인 때 고른 메뉴만 남깁니다.
+   대표 계정은 그대로. 이미 열려 있던(허용 안 된) 화면은 내리고 허용된 첫 화면으로 옮깁니다. */
+function applyAccess(){
+  var A=window.HHCAuth;if(!A||!A.staff)return;
+  var ok=function(id){return OWNER_ONLY.indexOf(id)<0&&(A.tabs==='all'||(Array.isArray(A.tabs)&&A.tabs.indexOf(id)>=0));};
+  MENU=MENU.map(function(g){return {gid:g.gid,gname:g.gname,gicon:g.gicon,items:g.items.filter(function(c){return ok(c.id);})};}).filter(function(g){return g.items.length;});
+  buildFlat();
+  document.querySelectorAll('.pane').forEach(function(p){if(!ok(p.dataset.pane)){p.innerHTML='';loaded[p.dataset.pane]=false;}});
+  var host=document.getElementById('grow');host.innerHTML='';buildGroups();
+  if(!FLAT.length){document.getElementById('stage').innerHTML='<div class="pane active"><div class="pane-empty" style="padding:40px 20px;text-align:center;color:#5A6478;font-size:15px">쓸 수 있는 메뉴가 아직 없습니다.<br>대표님께 메뉴를 열어 달라고 요청해 주세요.</div></div>';return;}
+  var cur=window.__hhcActiveTab;activate(validTab(cur)?cur:FLAT[0].id,true);
+}
+function waitAccess(){if(window.HHCAuth&&window.HHCAuth.ready){window.HHCAuth.ready.then(applyAccess);}else setTimeout(waitAccess,50);}
+waitAccess();
 
 // 탭별 iframe은 한 번만 로드 후 유지 — 탭을 오가도 작성 중인 내용이 보존됨
 var loaded={};
@@ -237,7 +255,7 @@ var LS_GLAST='hhc_hub_glast';      // 갈래별 마지막 화면 {gid:tabId}
 function glast(){try{return JSON.parse(localStorage.getItem(LS_GLAST)||'{}')||{};}catch(e){return {};}}
 
 /* 1줄 — 갈래 버튼 */
-(function buildGroups(){
+function buildGroups(){
   var host=document.getElementById('grow');
   MENU.forEach(function(g){
     var b=document.createElement('button');
@@ -250,7 +268,8 @@ function glast(){try{return JSON.parse(localStorage.getItem(LS_GLAST)||'{}')||{}
     });
     host.appendChild(b);
   });
-})();
+}
+buildGroups();
 /* 2줄 — 선택한 갈래의 화면 알약 */
 function buildSubs(gidSel){
   var g=MENU.find(function(x){return x.gid===gidSel;})||MENU[0];

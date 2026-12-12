@@ -20,13 +20,32 @@ rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
 
-    // ── 관리자 판정: 로그인했고, 이메일이 목록에 있을 때 ──
-    function isAdmin() {
+    // ── 대표(소유자) 판정: 로그인했고, 이메일이 목록에 있을 때 ──
+    function isOwner() {
       return request.auth != null
         && request.auth.token.email is string
         && request.auth.token.email.lower() in [
           'kopeco100@gmail.com'
         ];
+    }
+    // ── 승인된 직원 (2026-12-13 초대 QR) — staff_access/{이메일}.status == 'on' 일 때만.
+    //    대표가 「사용 중지」하면 status 가 'off' 가 되어 다음 요청부터 바로 막힌다.
+    function myEmail() { return request.auth.token.email.lower(); }
+    function isStaff() {
+      return request.auth != null
+        && request.auth.token.email is string
+        && exists(/databases/$(database)/documents/staff_access/$(myEmail()))
+        && get(/databases/$(database)/documents/staff_access/$(myEmail())).data.status == 'on';
+    }
+    function isAdmin() { return isOwner() || isStaff(); }
+
+    // ── 관리자 앱 사용자·초대: 대표만 쓴다. 본인 문서는 본인이 읽을 수 있다(승인 대기 확인) ──
+    match /staff_access/{em} {
+      allow read: if isOwner() || (request.auth != null && request.auth.token.email is string && myEmail() == em);
+      allow write: if isOwner();
+    }
+    match /staff_invites/{doc} {
+      allow read, write: if isOwner();
     }
 
     // ── 공개 읽기: 이달의 이벤트 · 가격표 (쓰기는 관리자만) ──
@@ -65,8 +84,10 @@ service cloud.firestore {
     // ── 그 밖의 전부(customers · invoices · inspections · contracts · quotes · coupons · bookings ·
     //    requests · schedules · memos · memo_snippets · settings · shorts · push_subs · expense_* · banks …)
     //    → 관리자만. 고객 화면은 서버 창구(/api)를 통해 받는다. ──
-    match /{document=**} {
-      allow read, write: if isAdmin();
+    //    (직원은 staff_access · staff_invites 를 건드릴 수 없다 — 위 규칙만 적용되도록 여기서 뺀다)
+    match /{coll}/{document=**} {
+      allow read, write: if isOwner()
+        || (isStaff() && !(coll in ['staff_access', 'staff_invites']));
     }
   }
 }
