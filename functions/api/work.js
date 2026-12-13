@@ -450,6 +450,7 @@ export async function onRequestGet(context){
     if (!isAdmin && !staff) return fail('bad-key', 403);
     const who = staff ? String(staff.name || '') : '';
     const custOn = !!(staff && staff.cust === true);   // 📨 고객 안내 직접 보내기 켠 링크
+    const mpiOn = !!(staff && staff.mpi === true);     // 📲 고객 폰에 마이페이지 설치 QR — 관리자가 고른 직원만 (2026-12-13)
 
     const day = (isAdmin && pick) ? pick : auto;          // 날짜 지정(&d=)은 관리자 열쇠만
     if (day.mode === 'soon') return json(Object.assign({ ok: true, date: day.date, mode: 'soon', at: Date.now(), staff: who, jobs: [] }, ext));
@@ -516,7 +517,7 @@ export async function onRequestGet(context){
     jobs.forEach(j => { const l = locOf(j); if (l) j.loc = l; const ph = cleanPhotos(photos[j.id]); if (ph.length) j.photos = ph;
       if (site[j.id]) j.site = site[j.id].map(x => ({ id: x.id, cat: x.cat, url: x.url, t: x.t, mine: x.mine })); });
     jobs.sort(bySort);
-    if (custOn){   // 📨 고객 이름·연락처·언어·연락 경로 (이 링크에만)
+    if (custOn || mpiOn){   // 📨 고객 이름·연락처·언어·연락 경로 (고객 안내 켠 링크에만) · 📲 마이페이지 설치 QR (고른 직원만)
       const src = {};
       for (const b of bRows){ if (b && b.status === 'confirmed') src['bk_' + b.__id] = b; }
       for (const s2 of sRows){ if (s2 && !s2.booking_id) src[s2.__id] = s2; }
@@ -529,8 +530,10 @@ export async function onRequestGet(context){
         // 고객관리에서 찾기: 연락처 → 이름·별칭 (일정에 전화번호가 없으면 고객관리 번호를 씀)
         const c = (pn(ph).length >= 6 && chI.byP[pn(ph)]) || chI.byN[nn(nm)] || null;
         if (!ph && c) ph = c.phone;
-        j.cust = { n: nm.slice(0, 80), p: waNum(ph), l: String(o.customer_lang || '') === 'en' ? 'en' : 'ko', ch: c ? c.ch : '', kn: (c && c.name || nm).slice(0, 80) };   // kn = 고객관리 고객명(카톡 대화방 이름) — 카톡 공유창 검색칸 붙여넣기용 (2026-12-08)
-        if (c && c.id) { j.cust.id = c.id; j.cust.ma = c.ma; j.cust.mi = c.mi; }   // 📲 고객 폰에 마이페이지 설치 (QR) — 고객번호·확인/설치 여부 (2026-12-13)
+        const lg = String(o.customer_lang || '') === 'en' ? 'en' : 'ko';
+        if (custOn) j.cust = { n: nm.slice(0, 80), p: waNum(ph), l: lg, ch: c ? c.ch : '', kn: (c && c.name || nm).slice(0, 80) };   // kn = 고객관리 고객명(카톡 대화방 이름) — 카톡 공유창 검색칸 붙여넣기용 (2026-12-08)
+        // 📲 고객 폰에 마이페이지 설치 (QR) — 고객번호·확인/설치 여부. 관리자 앱에서 고른 직원 링크에만 (2026-12-13)
+        if (mpiOn && c && c.id) j.mp = { id: c.id, ma: c.ma, mi: c.mi, l: lg, kn: (c.name || nm).slice(0, 80) };
       });
       // ✏️ 메시지 관리실에서 고친 방문 안내 문구 (settings/msg_edits 중 'v:' 종류만) (2026-12-05)
       const me = await getDoc(env, 'settings', 'msg_edits').catch(() => null);
