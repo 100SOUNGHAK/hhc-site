@@ -1014,7 +1014,7 @@ body{padding-left:env(safe-area-inset-left);padding-right:env(safe-area-inset-ri
 })();
 </script>
 <script>if(!/[?&]view=/.test(location.search))document.write('<script type="module" src="/hhc-auth.js"><\/script>');</script>
-<script>if(/[?&]view=/.test(location.search))document.write('<script src="/hhc-paylock.js"><\/script>');</script>
+<script>if(/[?&]view=/.test(location.search))document.write('<script src="/hhc-paylock.js"><\/script><script src="/hhc-docshare.js"><\/script>');</script>
 </head>
 <body>
 
@@ -5414,19 +5414,22 @@ window.ivaPrint=function(){
   var inv=window._ivaInvRef;
   if(window.HHCPayLock&&HHCPayLock.on()){HHCPayLock.notice();return;}
   var en=(window._ivaLangRef!=='ko');
+  function pdf(){
+    if(!inv)return;
+    ivaToast(en?'Preparing the PDF…':'PDF 파일로 저장하고 있어요…',6000);
+    ivaMakePdf(inv).then(function(f){ivaDownload(f);ivaToast(en?'Saved as PDF — open it to print':'PDF 파일로 저장했어요 — 파일을 열어 인쇄할 수 있어요',4500);},
+      function(){ivaToast(en?'Could not create the PDF. Please try again.':'PDF를 만들지 못했어요. 잠시 후 다시 눌러 주세요.',4000);});
+  }
+  if(window.HHCDoc){HHCDoc.print(en?'en':'ko',pdf);return;}   // 카카오톡 안 → 크롬으로 열어 인쇄 · 인쇄가 무시되는 창 → PDF 저장
   var fired=false;function on(){fired=true;}
   window.addEventListener('beforeprint',on);
   var t0=Date.now();
   try{window.print();}catch(e){}
-  if(Date.now()-t0>600)fired=true;   // 컴퓨터: 인쇄 창이 닫힐 때까지 기다렸다 돌아옴
-  setTimeout(function(){
-    window.removeEventListener('beforeprint',on);
-    if(fired||!inv||document.hidden)return;
-    ivaToast(en?'Preparing the PDF…':'PDF 파일로 저장하고 있어요…',6000);
-    ivaMakePdf(inv).then(function(f){ivaDownload(f);ivaToast(en?'Saved as PDF — open it to print':'PDF 파일로 저장했어요 — 파일을 열어 인쇄할 수 있어요',4500);},
-      function(){ivaToast(en?'Could not create the PDF. Please try again.':'PDF를 만들지 못했어요. 잠시 후 다시 눌러 주세요.',4000);});
-  },900);
+  if(Date.now()-t0>600)fired=true;
+  setTimeout(function(){window.removeEventListener('beforeprint',on);if(fired||document.hidden)return;pdf();},900);
 };
+window.__hhcPrint=function(){window.ivaPrint();};
+window.__hhcReady=function(){return !!window._ivaInvRef;};
 /* 📤 공유 (2026-12-13) — 「이 화면」(인보이스 보기 주소)을 휴대폰 공유 창으로 바로 보냄.
    공유 창이 없는 기기(컴퓨터 등)만 아래 고르기 창 · PDF 파일은 고르기 창에서 따로 */
 function ivaShareInfo(inv){
@@ -5441,6 +5444,17 @@ window.ivaShareOpen=function(){
   var inv=window._ivaInvRef;if(!inv)return;
   if(window.HHCPayLock&&HHCPayLock.on()){HHCPayLock.notice();return;}   // 🔒 결제 전 보기 전용
   var I=ivaShareInfo(inv);
+  if(window.HHCDoc){
+    var en=(window._ivaLangRef!=='ko');
+    // 카카오톡 안에서는 PDF 내려받기가 안 되므로 「크롬으로 열기」만 둠
+    HHCDoc.share({title:I.subj,text:I.head,url:I.link},en?'en':'ko',HHCDoc.kakao?null:{
+      html:'<button class="sub" data-a="dl">⬇️ '+(en?'Save as PDF':'PDF 파일로 저장')+'</button>',
+      on:function(a,close){if(a!=='dl')return;close();
+        ivaToast(en?'Preparing the PDF…':'PDF 파일을 만들고 있어요…',6000);
+        ivaMakePdf(inv).then(function(f){ivaDownload(f);ivaToast(en?'PDF saved':'PDF 파일을 저장했어요');},
+          function(){ivaToast(en?'Could not create the PDF. Please try again.':'PDF를 만들지 못했어요. 잠시 후 다시 눌러 주세요.',4000);});}});
+    return;
+  }
   if(navigator.share){
     navigator.share({title:I.subj,text:I.head,url:I.link}).then(function(){},function(e){if(!(e&&e.name==='AbortError'))ivaShareSheet(inv);});
     return;
