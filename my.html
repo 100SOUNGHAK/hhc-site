@@ -1717,7 +1717,19 @@ async function vPin(){if(VS.busy||VS.pin.length<4)return;VS.busy=true;VS.err='';
 function vSaveOk(j){
   try{localStorage.setItem(MYTK,j.tok);}catch(e){}
   if(j.hk)hkUrl(j.hk);
-  clearInterval(_vTimer);VS.step='start';VS.pin='';VS.lock=false;JUST_OK=true;boot();}
+  clearInterval(_vTimer);VS.step='start';VS.pin='';VS.lock=false;
+  // ① 안드로이드 Chrome: 4번째 숫자를 누른 그 손길로 휴대폰 「설치」 창을 바로 띄움 → 고객은 「설치」만 한 번 (2026-12-13)
+  //    (설치창을 못 띄우는 폰·아이폰·카톡 안 등은 예전처럼 설치 안내 창)
+  let direct=false;
+  try{direct=!IS_APP&&IS_AND&&!IS_IOS&&!IS_SAMSUNG&&!IS_INAPP&&!!_a2hsEv&&localStorage.getItem('hhc_a2hs_done')!=='1';}catch(e){}
+  JUST_OK=!direct;boot();
+  if(direct)setTimeout(()=>{try{a2Install(null);}catch(e){}},0);}
+// 📲 홈 화면 앱으로 처음 열렸거나 방금 설치됨 → 서버에 「설치됨」 기록 (관리자·직원 앱 표시용, 고객마다 한 번)
+function myInstMark(){
+  if(IS_PV||!CID)return;const t=myTok();if(!t)return;const k='hhc_my_inst_'+CID;
+  try{if(localStorage.getItem(k)===t.slice(-12))return;}catch(e){}
+  vApi('inst',{tok:t}).then(j=>{if(j&&j.ok)try{localStorage.setItem(k,t.slice(-12));}catch(e){}}).catch(()=>{});
+}
 // 🍎 아이폰: 홈 화면에 추가할 때 지금 주소가 그대로 앱 주소가 됨 → 주소에 설치 연결표(hk, 1시간)를 실어 둠
 //    (아이폰 앱은 Safari 와 저장 공간이 따로라, 이게 없으면 앱에서 다시 본인 확인을 해야 함)
 function hkUrl(hk){
@@ -1806,6 +1818,7 @@ async function boot(){
   const s=await svcP;try{localStorage.setItem(ck,JSON.stringify({j,s,a:AUTH_MODE,t:Date.now()}));}catch(e){}
   buildFromApi(j,s);render();
   if(j.hk)hkUrl(j.hk);
+  if(AUTH_MODE==='tok'&&typeof IS_APP!=='undefined'&&IS_APP)myInstMark();
   setTimeout(focusGo,450);
   if(P0.get('install')==='1'||FOCUS==='ap')setTimeout(()=>{try{a2mShow(true);}catch(e){}},700);
   else if(JUST_OK)setTimeout(()=>{try{a2mShow(false);}catch(e){}},700);   // 🔐 방금 본인 확인 → 설치 창 바로 (2026-12-13)
@@ -1888,7 +1901,7 @@ function a2hsDone(){
   const c=document.getElementById('a2hs-card');
   if(c){const Lx=A2T[LANG];c.classList.add('done');c.innerHTML='<div class="a2ok">\u2713</div><div class="t">'+Lx.a2dT+'</div><div class="s">'+Lx.a2dS+'</div>';}
 }
-window.addEventListener('appinstalled',function(){a2hsDone();a2mClose();});
+window.addEventListener('appinstalled',function(){a2hsDone();a2mClose();try{if(AUTH_MODE==='tok')myInstMark();}catch(e){}});
 
 // ══ 📱 설치 오버레이 : 「설치 안내 링크·외부 브라우저로 전환된 직후」 스크롤 없이 바로 설치 ══
 //  · 카카오톡·삼성 인터넷에서 기본 브라우저로 넘어올 때 주소에 install=1 을 실어 보내고,

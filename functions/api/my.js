@@ -63,7 +63,7 @@ export async function onRequestGet(context){
   // 🍎 아이폰 홈 화면 설치용 연결표 (본인 확인으로 연 경우만, 1시간 유효 — _lib/myauth.js makeHk)
   let hk = '';
   if (gate.mode === 'tok') { try { hk = await makeHk(env, CID, m); } catch (e) {} }
-  for (const k of ['my_auth_at', 'my_auth_n', 'my_dev_v', 'my_pin_fail', 'my_pin_lock', 'my_pin_locks', 'my_reset_at']) delete m[k];
+  for (const k of ['my_auth_at', 'my_auth_n', 'my_dev_v', 'my_pin_fail', 'my_pin_lock', 'my_pin_locks', 'my_reset_at', 'my_inst_at']) delete m[k];
 
   const keys = [nn(m.name)].concat((m.aliases || []).map(nn)).filter(Boolean);
   const mp = pn(m.phone);

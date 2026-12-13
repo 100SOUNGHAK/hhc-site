@@ -4,12 +4,13 @@
 //   {op:'check', c, code}   → 코드 확인 → {ok, tok}  (tok = 이 휴대폰의 「마이페이지 열쇠」)
 //   {op:'pin',   c, d}      → (2026-12-13) 고객상세 전화번호 뒷자리 4개 확인 → {ok, tok, hk}
 //                              틀리면 {error:'wrong', left}, 5번 틀리면 15분 잠금(3번째 잠금부터 24시간) {error:'locked', min}
+//   {op:'inst',  c, tok}    → (2026-12-13) 홈 화면 앱 설치됨 기록(customers.my_inst_at)
 //   {op:'hk',    c, hk}     → (2026-12-13) 아이폰 홈 화면 앱이 처음 열릴 때 설치 연결표를 열쇠로 바꿈 → {ok, tok}
 // 전화번호는 화면에서 받지 않는다 — 항상 고객상세(customers/{c}.phone)의 번호로만 보낸다.
 // 자세한 구조는 _lib/myauth.js 머리말.
 // ─────────────────────────────────────────────────────────────────────────────
 import { getDoc, patchDoc, json, fail, rateLimited, originAllowed, pn } from './_lib/fs.js';
-import { authOn, smsOn, e164, maskPhone, makeTok, makeHk, checkHk, last4, twilio } from './_lib/myauth.js';
+import { authOn, smsOn, e164, maskPhone, makeTok, makeHk, checkHk, checkTok, last4, twilio } from './_lib/myauth.js';
 
 const PIN_TRIES = 5, LOCK_MIN = 15, LOCK_LONG_MIN = 24 * 60;
 const same4 = (a, b) => { a = String(a); b = String(b); if (a.length !== 4 || b.length !== 4) return false; let r = 0; for (let i = 0; i < 4; i++) r |= a.charCodeAt(i) ^ b.charCodeAt(i); return r === 0; };
@@ -55,6 +56,11 @@ export async function onRequestPost(context){
     if (b.op === 'hk') {
       if (!(await checkHk(env, b.hk, CID, m))) return fail('hk-bad', 400);
       return json({ ok: true, tok: await makeTok(env, CID, m) });
+    }
+    if (b.op === 'inst') {   // 📲 홈 화면 앱 설치·첫 실행 기록 (열쇠가 맞을 때만) → 관리자·직원 앱에 「설치됨」 (2026-12-13)
+      if (!(await checkTok(env, b.tok, CID, m))) return fail('auth', 401);
+      if (!m.my_inst_at) await rec({ my_inst_at: new Date().toISOString() });
+      return json({ ok: true });
     }
     if ((b.op === 'send' || b.op === 'check') && !smsOn(env)) return fail('auth-off', 400);
     if (b.op === 'send') {

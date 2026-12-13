@@ -186,10 +186,11 @@ let _cidx = null, _cidxAt = 0, _cidxP = null;
 let _chIdx = null, _chIdxAt = 0;
 async function custChIndex(env){   // 고객관리 연락 경로 = customers.ca_ch (W 왓츠앱 · K 카카오톡 · O 기타) — 2026-12-04 고침(예전에 ch 를 읽어 반영 안 됨)
   if (_chIdx && Date.now() - _chIdxAt < 2 * 60e3) return _chIdx;   // 고객관리에서 바꾸면 최대 2분 뒤 반영
-  const cs = await listAll(env, 'customers', 300, ['phone', 'name', 'aliases', 'ca_ch']).catch(() => []);
+  const cs = await listAll(env, 'customers', 300, ['phone', 'name', 'aliases', 'ca_ch', 'my_auth_at', 'my_inst_at']).catch(() => []);
   const byP = {}, byN = {};
   for (const c of cs){
-    const v = String(c && c.ca_ch || '').toUpperCase(), o = { ch: (v === 'K' || v === 'W') ? v : '', phone: String(c && c.phone || ''), name: String(c && c.name || '').trim() };
+    const v = String(c && c.ca_ch || '').toUpperCase(), o = { ch: (v === 'K' || v === 'W') ? v : '', phone: String(c && c.phone || ''), name: String(c && c.name || '').trim(),
+      id: String(c && c.__id || ''), ma: !!(c && c.my_auth_at), mi: !!(c && c.my_inst_at) };   // 📲 마이페이지 설치 도와주기용 (2026-12-13)
     const p = pn(o.phone); if (p.length >= 6 && !byP[p]) byP[p] = o;
     [c && c.name].concat(Array.isArray(c && c.aliases) ? c.aliases : []).forEach(a => { const k = nn(a); if (k && !byN[k]) byN[k] = o; });
   }
@@ -529,6 +530,7 @@ export async function onRequestGet(context){
         const c = (pn(ph).length >= 6 && chI.byP[pn(ph)]) || chI.byN[nn(nm)] || null;
         if (!ph && c) ph = c.phone;
         j.cust = { n: nm.slice(0, 80), p: waNum(ph), l: String(o.customer_lang || '') === 'en' ? 'en' : 'ko', ch: c ? c.ch : '', kn: (c && c.name || nm).slice(0, 80) };   // kn = 고객관리 고객명(카톡 대화방 이름) — 카톡 공유창 검색칸 붙여넣기용 (2026-12-08)
+        if (c && c.id) { j.cust.id = c.id; j.cust.ma = c.ma; j.cust.mi = c.mi; }   // 📲 고객 폰에 마이페이지 설치 (QR) — 고객번호·확인/설치 여부 (2026-12-13)
       });
       // ✏️ 메시지 관리실에서 고친 방문 안내 문구 (settings/msg_edits 중 'v:' 종류만) (2026-12-05)
       const me = await getDoc(env, 'settings', 'msg_edits').catch(() => null);
