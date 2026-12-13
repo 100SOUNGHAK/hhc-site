@@ -53,7 +53,7 @@ function pubEvent(ev){
     prizes: (ev.prizes || []).map(p => ({
       id: p.id, e: p.e || '🎁', ko: p.ko || '', en: p.en || p.ko || '', sk: p.sk || '', se: p.se || p.sk || '', sn: p.sn || '', sne: p.sne || p.sn || '',
       bk: p.bk || '', be: p.be || p.bk || '', ck: arr(p.ck), ce: arr(p.ce).length ? arr(p.ce) : arr(p.ck), nk: arr(p.nk), ne: arr(p.ne).length ? arr(p.ne) : arr(p.nk),
-      out: leftOf(ev, p) <= 0,
+      out: leftOf(ev, p) <= 0, top: p.top === true,
     })),
   };
 }

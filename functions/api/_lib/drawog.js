@@ -16,7 +16,7 @@ export async function drawMeta(env, t){
   const used = ev.used || {};
   const left = p => (p.q === null || p.q === undefined || p.q === '') ? 1 : (parseInt(p.q, 10) || 0) - (parseInt(used[p.id], 10) || 0);
   const ps = (ev.prizes || []).filter(p => p && p.id);
-  const tp = ps.find(p => left(p) > 0) || ps[0];
+  const tp = ps.find(p => p.top === true && left(p) > 0) || ps.find(p => left(p) > 0) || ps[0];
   const top = tp ? (en ? (tp.en || tp.ko) : tp.ko) || '' : '';
   const name = en ? (ev.title_en || ev.title_ko || 'Lucky Spin') : (ev.title_ko || '럭키 룰렛');
   let till = '';
