@@ -1,0 +1,431 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="robots" content="noindex">
+<title>HHC 추첨 이벤트</title>
+<!-- ══════════════════════════════════════════════════════════════
+     🎯 추첨(룰렛) 이벤트 관리 (2026-12-13) — 직원앱 「추첨 이벤트」 탭
+       · 이벤트 설정: 이름(한/영)·기간·참여 방식(마이페이지 고객 / 링크+전화번호 / 둘 다)·1인 횟수·쿠폰 유효기간·공통 유의사항
+       · 상품: 이름·룰렛 글자·비중(확률)·총수량·혜택 내용·사용 조건·유의사항 (한/영)
+       · 당첨 내역: 왓츠앱 · 카카오톡 당첨 안내 발송 · 사용 처리 · 당첨 취소
+     컬렉션 draw_events · draw_wins 를 직접 읽고 쓴다 (관리자 로그인 · 보안 규칙 기본값 「관리자만」).
+     ⚠️ 당첨 수(used)는 서버(/api/draw)만 고친다 — 이 화면은 저장할 때 used 를 건드리지 않는다.
+     ══════════════════════════════════════════════════════════════ -->
+<style>
+:root{
+  --navy:#0B1833;--navy2:#1b2f58;--pri:#2563EB;--pri-bg:#EFF6FF;
+  --ink:#14192A;--ink2:#5A6478;--ink3:#98A1B4;--bdr:#E4E9F2;--bg:#F6F8FC;
+  --ok:#0E9B63;--ok-bg:#ECFDF5;--warn:#B45309;--warn-bg:#FFF7ED;--bad:#DC2626;--bad-bg:#FEF2F2;
+  --gold:#B98A16;--gold-bg:#FEF9EC;--gold5:#C9A44C;--kk:#FEE500;--wa:#1FAF54;
+  --e1:0 1px 2px rgba(11,24,51,.07),0 5px 12px -4px rgba(11,24,51,.10);
+  --safe-b:env(safe-area-inset-bottom,0px);
+}
+*{box-sizing:border-box;margin:0;padding:0}
+html{-webkit-text-size-adjust:100%}
+body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI','Noto Sans KR',sans-serif;background:var(--bg);color:var(--ink);padding:14px 14px calc(96px + var(--safe-b));max-width:880px;margin:0 auto}
+button,input,select,textarea{font-family:inherit}
+[hidden]{display:none!important}
+
+.hdr{background:linear-gradient(120deg,#0B1833,#1b2f58);border-radius:14px;padding:14px 16px;box-shadow:0 3px 8px rgba(6,18,45,.25),0 14px 30px -14px rgba(6,18,45,.6);
+  display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:12px;color:#fff}
+.hdr h1{font-size:17px;font-weight:900;letter-spacing:-.01em}
+.hdr .hs{font-size:11px;font-weight:700;color:#B9C7E2}
+.hdr .sp{flex:1}
+.fb-dot{width:8px;height:8px;border-radius:50%;background:#64748b;flex:none}
+.fb-dot.on{background:#22c55e;box-shadow:0 0 8px rgba(34,197,94,.8)}
+.hbtn{font-size:12.5px;font-weight:800;border-radius:10px;padding:9px 13px;cursor:pointer;border:1.5px solid rgba(255,255,255,.3);background:rgba(255,255,255,.1);color:#fff}
+
+/* 이벤트 목록 */
+.evs{display:flex;gap:8px;overflow-x:auto;padding:2px 2px 10px;margin-bottom:4px;scroll-snap-type:x proximity}
+.evc{flex:none;width:230px;scroll-snap-align:start;background:#fff;border:2px solid transparent;border-radius:13px;padding:11px 12px;text-align:left;cursor:pointer;box-shadow:var(--e1);color:var(--ink)}
+.evc.on{border-color:var(--pri)}
+.evc .t{font-size:14px;font-weight:900;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:6px}
+.evc .d{font-size:11.5px;color:var(--ink2);font-weight:700;margin-top:3px;font-variant-numeric:tabular-nums}
+.evc .n{font-size:11.5px;color:var(--ink3);font-weight:700;margin-top:6px}
+.st{display:inline-block;font-size:10.5px;font-weight:900;border-radius:999px;padding:3px 9px;background:#E4E9F2;color:#5A6478}
+.st.live{background:var(--ok);color:#fff}.st.soon{background:var(--pri);color:#fff}.st.end{background:#E4E9F2;color:#5A6478}.st.draft{background:var(--warn-bg);color:var(--warn)}
+
+.tabs{display:flex;gap:6px;margin-bottom:12px}
+.tabs button{flex:1;font-size:14px;font-weight:900;border:1.5px solid var(--bdr);background:#fff;color:var(--ink2);border-radius:11px;padding:11px 6px;cursor:pointer}
+.tabs button.on{background:var(--navy);border-color:var(--navy);color:#fff}
+
+.card{background:#fff;border-radius:14px;margin-bottom:12px;box-shadow:0 1px 2px rgba(14,35,80,.06),0 8px 18px -8px rgba(14,35,80,.16);overflow:hidden}
+.chd{display:flex;align-items:center;gap:7px;padding:12px 14px;border-bottom:1px solid var(--bdr);font-size:14px;font-weight:900}
+.chd .ct{margin-left:auto;font-size:11.5px;font-weight:800;color:var(--ink3)}
+.cb{padding:12px 14px}
+
+/* 통계 */
+.stat{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin-bottom:12px}
+.stat>div{background:#fff;border-radius:12px;padding:10px 11px;box-shadow:var(--e1)}
+.stat .k{font-size:10.5px;font-weight:800;color:var(--ink3)}
+.stat .v{font-size:21px;font-weight:900;margin-top:2px;font-variant-numeric:tabular-nums;letter-spacing:-.03em}
+.stat .v.warn{color:var(--bad)}
+
+/* 상품별 현황 바 */
+.pb{padding:4px 14px 12px}
+.pb .r{display:grid;grid-template-columns:minmax(0,1fr) 92px;gap:10px;align-items:center;padding:7px 0;border-bottom:1px solid var(--bdr);font-size:12.5px}
+.pb .r:last-child{border-bottom:none}
+.pb .nm{font-weight:800;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pb .tr{height:6px;border-radius:9px;background:#EEF2F8;margin-top:5px;overflow:hidden}
+.pb .tr i{display:block;height:100%;background:linear-gradient(90deg,#C9A44C,#B98A16);border-radius:9px}
+.pb .q{text-align:right;font-weight:800;color:var(--ink2);font-variant-numeric:tabular-nums}
+
+/* 초대 */
+.inv{display:flex;gap:8px;flex-wrap:wrap;padding:12px 14px}
+.inv .u{flex:1 1 100%;font-size:12.5px;font-weight:700;color:var(--ink2);background:var(--bg);border-radius:9px;padding:9px 10px;word-break:break-all}
+.btn{font-size:13px;font-weight:800;border-radius:10px;padding:10px 12px;cursor:pointer;border:1.5px solid var(--bdr);background:#fff;color:var(--ink);white-space:nowrap}
+.btn.pri{background:var(--pri);border-color:var(--pri);color:#fff}
+.btn.wa{background:var(--wa);border-color:var(--wa);color:#fff}
+.btn.kk{background:var(--kk);border-color:#E6CF00;color:#3A2A00}
+.btn.bad{color:var(--bad);border-color:#F5C2C2}
+.btn:disabled{opacity:.45;cursor:default}
+
+/* 당첨 목록 */
+.flt{display:flex;gap:6px;overflow-x:auto;padding:10px 14px;border-bottom:1px solid var(--bdr)}
+.flt button{flex:none;font-size:12px;font-weight:800;border:1.5px solid var(--bdr);background:#fff;color:var(--ink2);border-radius:999px;padding:6px 11px;cursor:pointer}
+.flt button.on{background:var(--navy);border-color:var(--navy);color:#fff}
+.srch{display:block;width:calc(100% - 28px);margin:10px 14px 0;font-size:15px;border:1.5px solid var(--bdr);border-radius:10px;padding:9px 11px}
+.wl{list-style:none}
+.wl li{padding:12px 14px;border-bottom:1px solid var(--bdr)}
+.wl li:last-child{border-bottom:none}
+.wl li.void{opacity:.5}
+.wl .r1{display:flex;gap:10px;align-items:flex-start}
+.wl .e{width:38px;height:38px;flex:none;border-radius:11px;background:linear-gradient(150deg,#FBF5E6,#F4E3B5);display:grid;place-items:center;font-size:19px}
+.wl .b{flex:1;min-width:0}
+.wl .t{font-size:14px;font-weight:900}
+.wl .d{font-size:12px;color:var(--ink2);font-weight:700;margin-top:3px;line-height:1.5}
+.wl .d b{color:var(--ink)}
+.wl .cd{font-size:12.5px;font-weight:900;color:#0E2350;letter-spacing:.04em;font-variant-numeric:tabular-nums}
+.tg{display:flex;gap:5px;flex-wrap:wrap;margin-top:6px}
+.tg span{font-size:10.5px;font-weight:800;border-radius:999px;padding:3px 8px;background:#EEF2F8;color:var(--ink2)}
+.tg .new{background:var(--bad-bg);color:var(--bad)}
+.tg .s{background:var(--ok-bg);color:var(--ok)}
+.tg .u{background:#E4E9F2;color:#5A6478}
+.tg .x{background:var(--bad-bg);color:var(--bad)}
+.wl .acts{display:flex;gap:6px;flex-wrap:wrap;margin-top:9px;padding-left:48px}
+.wl .acts .btn{padding:8px 10px;font-size:12.5px}
+.empty{padding:26px 16px;text-align:center;font-size:13.5px;color:var(--ink2);line-height:1.6}
+.empty b{display:block;font-size:22px;margin-bottom:4px}
+
+/* 설정 폼 */
+.frm{display:grid;gap:12px}
+.frm label,.lb{font-size:12px;font-weight:800;color:var(--ink2);display:grid;gap:5px;min-width:0}
+.lb small,.frm label small{font-weight:600;color:var(--ink3)}
+.frm input,.frm select,.frm textarea,.pz input,.pz textarea{width:100%;min-width:0;font-size:14px;border:1.5px solid var(--bdr);border-radius:10px;padding:9px 10px;color:var(--ink);background:#fff}
+.frm textarea,.pz textarea{line-height:1.45;resize:vertical}
+.two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px}
+.seg{display:flex;gap:6px;flex-wrap:wrap}
+.seg button{flex:1 1 0;min-width:0;font-size:12.5px;font-weight:800;border:1.5px solid var(--bdr);background:#fff;color:var(--ink2);border-radius:10px;padding:10px 6px;cursor:pointer;line-height:1.3}
+.seg button.on{background:var(--navy);border-color:var(--navy);color:#fff}
+.seg button small{display:block;font-size:10.5px;font-weight:600;opacity:.8;margin-top:2px}
+.help{font-size:11.5px;color:var(--ink3);line-height:1.5}
+
+.pz{border:1.5px solid var(--bdr);border-radius:12px;margin-bottom:10px;overflow:hidden}
+.pz .ph{display:flex;align-items:center;gap:8px;padding:10px 12px;background:var(--bg);cursor:pointer}
+.pz .ph .em{font-size:20px}
+.pz .ph .nm{flex:1;min-width:0;font-size:13.5px;font-weight:900;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pz .ph .pc{font-size:12px;font-weight:900;color:var(--pri);font-variant-numeric:tabular-nums}
+.pz .ph .ar{color:var(--ink3);font-size:12px}
+.pz .pb2{padding:12px;display:grid;gap:10px}
+.pz .g3{display:grid;grid-template-columns:70px minmax(0,1fr) minmax(0,1fr);gap:8px}
+.pz .g4{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.pz .mv{display:flex;gap:6px;flex-wrap:wrap}
+.pz .mv .btn{padding:7px 10px;font-size:12px}
+
+.save{position:fixed;left:0;right:0;bottom:0;z-index:50;max-width:880px;margin:0 auto;display:flex;gap:8px;padding:10px 14px calc(10px + var(--safe-b));
+  background:rgba(255,255,255,.95);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);border-top:1px solid var(--bdr);box-shadow:0 -12px 26px -14px rgba(14,35,80,.4)}
+.save .btn{flex:1;padding:13px 8px;font-size:14.5px}
+.save .msg{align-self:center;font-size:12px;font-weight:800;color:var(--warn)}
+
+#toast{position:fixed;left:50%;bottom:calc(84px + var(--safe-b));transform:translateX(-50%);z-index:90;background:#14192A;color:#fff;font-size:13px;font-weight:700;border-radius:11px;padding:10px 14px;display:none;max-width:90vw;text-align:center}
+
+@media(max-width:560px){.stat{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:420px){.two{grid-template-columns:minmax(0,1fr)}.pz .g3{grid-template-columns:60px minmax(0,1fr)}.pz .g3 .en{grid-column:1/-1}}
+@media (max-width:820px){input:not([type=checkbox]):not([type=radio]),select,textarea{font-size:16px!important}}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+<script type="module" src="/hhc-auth.js"></script>
+</head>
+<body>
+<div class="hdr">
+  <span class="fb-dot" id="fb-dot"></span>
+  <div><h1>🎯 추첨 이벤트</h1><div class="hs">룰렛 이벤트 · 당첨 안내 발송</div></div>
+  <span class="sp"></span>
+  <button class="hbtn" id="newEv" type="button">＋ 새 이벤트</button>
+</div>
+
+<div class="evs" id="evs"></div>
+<div id="main"></div>
+<div class="save" id="saveBar" hidden><span class="msg" id="saveMsg"></span><button class="btn" id="cancelEd" type="button">되돌리기</button><button class="btn pri" id="saveEv" type="button">저장</button></div>
+<div id="toast"></div>
+
+<script src="/hhc-kkcard.js"></script>
+<script type="module">
+import { initializeApp } from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-app.js';
+import { getFirestore, collection, doc, setDoc, updateDoc, deleteDoc, onSnapshot, query, where } from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js';
+
+// hhc-auth.js 의 CFG 와 글자 하나까지 같아야 함 (AI-GUIDE 2장)
+const FIREBASE_CFG={
+  apiKey:"AIzaSyAxAaB-CtySH2_ZHJKidwjbhn8ava6rM00",
+  authDomain:"happywork-packageplan.firebaseapp.com",
+  projectId:"happywork-packageplan",
+  storageBucket:"happywork-packageplan.firebasestorage.app",
+  messagingSenderId:"101289103022",
+  appId:"1:101289103022:web:d81aca7f3747dd26df673f"
+};
+const SITE='https://happyhomecare.com.my';
+const TEL='+60 17-247 2774';
+const $=id=>document.getElementById(id);
+const esc=v=>String(v==null?'':v).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const myToday=()=>new Date(Date.now()+8*3600e3).toISOString().slice(0,10);
+const addD=(d,n)=>{const t=new Date(d+'T00:00:00Z');t.setUTCDate(t.getUTCDate()+n);return t.toISOString().slice(0,10);};
+const rid=n=>{const a='abcdefghijkmnpqrstuvwxyz23456789';let s='';const r=crypto.getRandomValues(new Uint8Array(n));for(const x of r)s+=a[x%a.length];return s;};
+const lines=s=>String(s||'').split('\n').map(x=>x.trim()).filter(Boolean);
+const fmtAt=s=>{if(!s)return '';const d=new Date(s);if(isNaN(d))return s;const m=new Date(d.getTime()+8*3600e3).toISOString();return m.slice(5,10).replace('-','.')+' '+m.slice(11,16);};
+function toast(m){const t=$('toast');t.textContent=m;t.style.display='block';clearTimeout(t._t);t._t=setTimeout(()=>t.style.display='none',2600);}
+// 왓츠앱 번호 — customer-admin.html hhcWaNum 과 같은 규칙
+function waNum(raw){let s=String(raw==null?'':raw).trim(),d=s.replace(/[^0-9]/g,'');if(!d)return '';if(/^\+/.test(s))return d.length>=8?d:'';if(/^00/.test(d)){d=d.replace(/^00/,'');return d.length>=8?d:'';}if(/^010\d{8}$/.test(d))return '82'+d.slice(1);if(/^8210\d{8}$/.test(d))return d;if(d.indexOf('60')===0)return d.length>=8?d:'';d=d.replace(/^0+/,'');return d.length>=6?'60'+d:'';}
+const waUrl=(num,txt)=>'https://api.whatsapp.com/send?'+(num?'phone='+num+'&':'')+'text='+encodeURIComponent(String(txt||''));
+
+/* ── 기본 이벤트 (새로 만들 때) ── */
+const NOTES_KO=['쿠폰은 1회만 사용할 수 있습니다.','다른 사람에게 양도하거나 판매할 수 없습니다.','사용 기한이 지나면 자동으로 사라지며 연장되지 않습니다.','서비스 지역(KL · Selangor · Putrajaya · Cyberjaya) 안에서만 사용할 수 있습니다.','다른 쿠폰 · 프로모션과 함께 쓸 수 있는지는 상품별 조건을 따릅니다.','부정한 방법으로 참여한 것이 확인되면 당첨이 취소될 수 있습니다.'];
+const NOTES_EN=['Each coupon can be used once only.','Coupons cannot be transferred or sold.','Expired coupons are removed automatically and cannot be extended.','Valid only within our service area (KL · Selangor · Putrajaya · Cyberjaya).','Combining with other coupons or promotions follows each prize\'s conditions.','Prizes may be cancelled if improper participation is found.'];
+const newPrize=()=>({id:'p'+rid(6),e:'🎁',ko:'',en:'',sk:'',se:'',sn:'',sne:'',w:10,q:10,bk:'',be:'',ck:[],ce:[],nk:[],ne:[]});
+function blankEvent(){
+  const t=myToday();
+  return {title_ko:'',title_en:'',from:t,to:addD(t,30),status:'draft',mode:'both',per:1,valid_days:60,notes_ko:NOTES_KO.slice(),notes_en:NOTES_EN.slice(),
+    prizes:[
+      {...newPrize(),e:'❄️',ko:'에어컨 세척 1대 무료',en:'1 Free Aircon Cleaning',sk:'무료',se:'FREE',sn:'에어컨',sne:'Aircon',w:5,q:5,bk:'벽걸이 에어컨 1대의 일반 분해세척을 무료로 해드립니다.',be:'One standard dismantle cleaning for a wall-mounted aircon, free of charge.',ck:['적용 대상: 벽걸이형 1대 (카세트형 · 천장형 제외)','함께 이용: 같은 방문에 유료 세척 1대 이상'],ce:['Applies to: 1 wall-mounted unit (cassette & ceiling excluded)','Requires: at least 1 paid cleaning on the same visit'],nk:['가스 충전 · 부품 교체 등 추가 작업은 별도 요금입니다.'],ne:['Extra work such as gas top-up or part replacement is charged separately.']},
+      {...newPrize(),e:'🪟',ko:'커튼 세탁 50% 할인',en:'50% Off Curtain Laundry',sk:'50%',se:'50%',sn:'커튼',sne:'Curtain',w:10,q:20,bk:'커튼 수거 세탁 요금을 50% 할인해 드립니다.',be:'50% off our curtain pick-up laundry service.',ck:['적용 대상: 커튼 수거 세탁','할인 한도: 최대 RM200'],ce:['Applies to: curtain pick-up laundry','Discount cap: up to RM200'],nk:['커튼 설치 · 철거 요금은 할인에서 빠집니다.'],ne:['Curtain installation and removal fees are not discounted.']},
+      {...newPrize(),e:'💰',ko:'해피포인트 RM50',en:'RM50 Happy Points',sk:'RM50',se:'RM50',sn:'포인트',sne:'Points',w:15,q:30,bk:'해피포인트 RM50을 적립해 드립니다.',be:'RM50 will be added to your Happy Points.',ck:['사용처: 모든 서비스 결제'],ce:['Use on: payment for any service'],nk:['현금으로 바꿀 수 없습니다.'],ne:['Cannot be exchanged for cash.']},
+      {...newPrize(),e:'🎟️',ko:'전 서비스 10% 할인',en:'10% Off Any Service',sk:'10%',se:'10%',sn:'전 서비스',sne:'All',w:30,q:null,bk:'해피홈케어 모든 서비스 요금을 10% 할인해 드립니다.',be:'10% off any Happy Home Care service.',ck:['할인 한도: 최대 RM100'],ce:['Discount cap: up to RM100'],nk:['멤버십 패키지 구매에는 쓸 수 없습니다.'],ne:['Cannot be used to buy membership packages.']}
+    ]};
+}
+
+/* ── 상태 ── */
+let db=null,EVS=[],WINS=[],SEL='',TAB='w',FLT='all',QS='',ED=null,DIRTY=false,OPEN=-1,unW=null;
+const evState=e=>{if(e.status!=='live')return ['draft','임시저장'];const t=myToday();if(e.from&&e.from>t)return ['soon','시작 전'];if(e.to&&e.to<t)return ['end','종료'];return ['live','진행 중'];};
+const cur=()=>EVS.find(e=>e.id===SEL)||null;
+const leftOf=(e,p)=>p.q===null||p.q===undefined||p.q===''?Infinity:Math.max(0,(parseInt(p.q,10)||0)-(parseInt((e.used||{})[p.id],10)||0));
+const winSt=w=>w.void?'void':w.used?'used':(w.exp&&w.exp<myToday()?'exp':'ok');
+const sentAny=w=>!!(w.sent&&(w.sent.wa||w.sent.kk));
+
+/* ── 그리기 ── */
+function renderEvs(){
+  const h=EVS.map(e=>{const [k,l]=evState(e);const n=(e._wins!=null?e._wins:Object.values(e.used||{}).reduce((s,v)=>s+(parseInt(v,10)||0),0));
+    return `<button class="evc ${e.id===SEL?'on':''}" data-e="${esc(e.id)}" type="button"><span class="st ${k}">${l}</span><div class="t">${esc(e.title_ko||'(이름 없음)')}</div><div class="d">${esc(e.from||'')} – ${esc(e.to||'')}</div><div class="n">당첨 ${n}명 · ${({my:'마이페이지 고객',link:'링크 참여',both:'마이페이지 + 링크'})[e.mode||'both']}</div></button>`;}).join('');
+  $('evs').innerHTML=h||'';
+}
+function render(){
+  renderEvs();
+  const m=$('main'),e=cur();
+  if(ED){renderEdit();return;}
+  $('saveBar').hidden=true;
+  if(!e){m.innerHTML=`<div class="card"><div class="empty"><b>🎯</b>아직 만든 추첨 이벤트가 없습니다.<br>위의 「＋ 새 이벤트」를 눌러 시작하세요.</div></div>`;return;}
+  m.innerHTML=`<div class="tabs"><button type="button" data-tab="w" class="${TAB==='w'?'on':''}">📋 당첨 내역</button><button type="button" data-tab="s" class="${TAB==='s'?'on':''}">⚙️ 이벤트 설정</button></div>`+(TAB==='w'?winsHTML(e):'');
+  if(TAB==='s'){startEdit(e);}
+}
+function winsHTML(e){
+  const ws=WINS.filter(w=>!w.void),notSent=ws.filter(w=>!sentAny(w)).length,used=ws.filter(w=>w.used).length;
+  const totLeft=e.prizes.reduce((s,p)=>{const l=leftOf(e,p);return l===Infinity?s:s+l;},0);
+  const hasInf=e.prizes.some(p=>leftOf(e,p)===Infinity);
+  const link=SITE+'/draw?e='+encodeURIComponent(e.id);
+  let h=`<div class="stat"><div><div class="k">총 당첨</div><div class="v">${ws.length}</div></div><div><div class="k">안내 미발송</div><div class="v ${notSent?'warn':''}">${notSent}</div></div><div><div class="k">사용 완료</div><div class="v">${used}</div></div><div><div class="k">남은 상품</div><div class="v">${totLeft}${hasInf?'+':''}</div></div></div>`;
+  h+=`<div class="card"><div class="chd">🎁 상품별 현황</div><div class="pb">${e.prizes.map(p=>{const u=parseInt((e.used||{})[p.id],10)||0,q=p.q===null||p.q===undefined||p.q===''?null:parseInt(p.q,10)||0;
+    return `<div class="r"><div style="min-width:0"><div class="nm">${esc(p.e)} ${esc(p.ko)}</div><div class="tr"><i style="width:${q?Math.min(100,u/q*100):0}%"></i></div></div><div class="q">${u} / ${q===null?'∞':q}</div></div>`;}).join('')}</div></div>`;
+  h+=`<div class="card"><div class="chd">📣 고객 초대 링크</div><div class="inv"><div class="u">${esc(link)}</div>
+    <button class="btn" type="button" data-inv="copy">🔗 링크 복사</button><button class="btn wa" type="button" data-inv="wa">💬 왓츠앱</button><button class="btn kk" type="button" data-inv="kk">💛 카톡 카드</button><button class="btn" type="button" data-inv="open">↗ 열어 보기</button>
+    <p class="help" style="flex-basis:100%">${e.mode==='my'?'「마이페이지 고객만」 이벤트입니다. 고객 마이페이지에 참여 카드가 자동으로 보입니다. 이 링크는 마이페이지를 쓰는 고객에게만 보내세요.':e.mode==='link'?'링크를 받은 누구나 이름과 전화번호로 참여합니다 (전화번호 1개당 '+e.per+'회).':'마이페이지 고객은 마이페이지에서, 그 밖의 분은 이 링크에서 이름·전화번호로 참여합니다.'}</p></div></div>`;
+  const F=[['all','전체'],['ns','미발송'],['ok','사용 전'],['used','사용 완료'],['void','취소']];
+  const q=QS.trim().toLowerCase();
+  let list=WINS.slice().sort((a,b)=>String(b.at||'').localeCompare(String(a.at||'')));
+  list=list.filter(w=>FLT==='all'?!w.void:FLT==='ns'?!w.void&&!sentAny(w):FLT==='ok'?winSt(w)==='ok':FLT==='used'?w.used&&!w.void:w.void);
+  if(q)list=list.filter(w=>[w.name,w.phone,w.code,(w.prize||{}).ko].join(' ').toLowerCase().includes(q));
+  h+=`<div class="card"><div class="chd">📋 당첨 내역<span class="ct">${list.length}건</span></div>
+    <div class="flt">${F.map(([k,l])=>`<button type="button" data-f="${k}" class="${FLT===k?'on':''}">${l}</button>`).join('')}</div>
+    <input class="srch" id="qs" type="search" placeholder="이름 · 전화 · 쿠폰 코드 검색" value="${esc(QS)}">
+    <ul class="wl" id="wl">${list.length?list.map(winRow).join(''):`<li class="empty"><b>🎉</b>${WINS.length?'조건에 맞는 당첨 내역이 없습니다.':'아직 당첨자가 없습니다. 초대 링크를 보내 보세요.'}</li>`}</ul></div>`;
+  return h;
+}
+function winRow(w){
+  const p=w.prize||{},st=winSt(w),s=w.sent||{};
+  const tags=[];
+  if(!w.void&&!sentAny(w))tags.push('<span class="new">안내 미발송</span>');
+  if(s.wa)tags.push('<span class="s">💬 왓츠앱 '+esc(fmtAt(s.wa))+'</span>');
+  if(s.kk)tags.push('<span class="s">💛 카톡 '+esc(fmtAt(s.kk))+'</span>');
+  tags.push('<span>'+(w.via==='my'?'📱 마이페이지':'🔗 링크')+'</span>');
+  if(w.ch)tags.push('<span>'+(w.ch==='kk'?'카톡 안내 희망':'왓츠앱 안내 희망')+'</span>');
+  if(w.lang==='en')tags.push('<span>EN</span>');
+  if(st==='used')tags.push('<span class="u">사용 완료 '+esc(fmtAt(w.used_at))+'</span>');
+  if(st==='exp')tags.push('<span class="x">기간 만료</span>');
+  if(st==='void')tags.push('<span class="x">당첨 취소</span>');
+  return `<li class="${w.void?'void':''}"><div class="r1"><div class="e">${esc(p.e||'🎁')}</div><div class="b"><div class="t">${esc(p.ko||'')}</div>
+    <div class="d"><b>${esc(w.name||'')}</b> · ${esc(w.phone||'')}<br><span class="cd">${esc(w.code||'')}</span> · ${esc(fmtAt(w.at))} · ~${esc(w.exp||'')}</div>
+    <div class="tg">${tags.join('')}</div></div></div>
+    <div class="acts">${w.void?`<button class="btn" type="button" data-a="unvoid" data-w="${esc(w.id)}">당첨 되살리기</button>`:
+      `<button class="btn wa" type="button" data-a="wa" data-w="${esc(w.id)}">💬 왓츠앱</button><button class="btn kk" type="button" data-a="kk" data-w="${esc(w.id)}">💛 카톡</button>
+      ${w.used?`<button class="btn" type="button" data-a="unuse" data-w="${esc(w.id)}">사용 취소</button>`:`<button class="btn pri" type="button" data-a="use" data-w="${esc(w.id)}">✓ 사용 처리</button>`}
+      <button class="btn" type="button" data-a="view" data-w="${esc(w.id)}">고객 화면</button>
+      <button class="btn bad" type="button" data-a="void" data-w="${esc(w.id)}">당첨 취소</button>`}</div></li>`;
+}
+
+/* ── 발송 문구 (짧은 형식: 인사 → 핵심 → 할 일 → 👉 링크 → 연락처) ── */
+function winMsg(w){
+  const p=w.prize||{},en=w.lang==='en',url=SITE+'/draw?w='+w.id+(en?'&lang=en':'');
+  return en
+    ?`🎉 Congratulations, ${w.name||'Customer'}!\nYou won *${p.en||p.ko}* in "${w.ev_en||w.ev_ko}".\n\n🎟 Coupon code: ${w.code}\n⏰ Valid until: ${w.exp}\nPlease share this code when you book.\n\nPrize details & terms 👉 ${url}\n\nHappy Home Care 📞 ${TEL}`
+    :`🎉 ${w.name||''} 고객님, 축하드립니다!\n「${w.ev_ko}」에서 *${p.ko}*에 당첨되셨습니다.\n\n🎟 쿠폰 코드: ${w.code}\n⏰ 사용 기한: ${w.exp}까지\n예약 · 의뢰하실 때 쿠폰 코드를 알려주세요.\n\n당첨 내용 · 유의사항 👉 ${url}\n\nHappy Home Care 📞 ${TEL}`;
+}
+function invMsg(e,en){
+  const url=SITE+'/draw?e='+encodeURIComponent(e.id)+(en?'&lang=en':'');
+  return en
+    ?`🎯 *${e.title_en||e.title_ko}* — Happy Home Care Lucky Wheel\nSpin once and every slot is a prize! (${e.from} – ${e.to})\n\nJoin now 👉 ${url}\n\nHappy Home Care 📞 ${TEL}`
+    :`🎯 해피홈케어 *${e.title_ko}*\n룰렛을 돌리면 모든 칸이 당첨! (${e.from} ~ ${e.to})\n\n참여하기 👉 ${url}\n\nHappy Home Care 📞 ${TEL}`;
+}
+async function markSent(w,k){if(!db)return;try{await updateDoc(doc(db,'draw_wins',w.id),{['sent.'+k]:new Date().toISOString()});}catch(e){toast('기록 저장 실패: '+e.message);}}
+
+/* ── 이벤트 편집 ── */
+function startEdit(e){if(!ED){ED=JSON.parse(JSON.stringify(e));DIRTY=false;}renderEdit();}
+function renderEdit(){
+  const e=ED,m=$('main');const isNew=!e.id;
+  $('saveBar').hidden=false;$('saveMsg').textContent=DIRTY?'저장하지 않은 변경':'';
+  const tw=e.prizes.filter(p=>leftOf(e,p)>0).reduce((s,p)=>s+(parseFloat(p.w)||0),0)||1;
+  m.innerHTML=(isNew?`<div class="tabs"><button type="button" class="on">＋ 새 이벤트 만들기</button></div>`:`<div class="tabs"><button type="button" data-tab="w">📋 당첨 내역</button><button type="button" data-tab="s" class="on">⚙️ 이벤트 설정</button></div>`)+
+  `<div class="card"><div class="chd">⚙️ 기본 설정</div><div class="cb frm">
+    <div class="two"><label>이벤트 이름 (한국어)<input data-k="title_ko" value="${esc(e.title_ko)}" placeholder="연말 감사 럭키 룰렛"></label>
+    <label>이벤트 이름 (English) <small>비우면 한국어 그대로</small><input data-k="title_en" value="${esc(e.title_en)}" placeholder="Year-End Lucky Wheel"></label></div>
+    <div class="two"><label>시작일<input type="date" data-k="from" value="${esc(e.from)}"></label><label>종료일<input type="date" data-k="to" value="${esc(e.to)}"></label></div>
+    <div class="lb">공개 상태<div class="seg" data-seg="status"><button type="button" data-v="draft" class="${e.status!=='live'?'on':''}">임시저장<small>고객에게 안 보임</small></button><button type="button" data-v="live" class="${e.status==='live'?'on':''}">공개<small>기간 안에 참여 가능</small></button></div></div>
+    <div class="lb">참여 방식<div class="seg" data-seg="mode">
+      <button type="button" data-v="my" class="${e.mode==='my'?'on':''}">마이페이지만<small>본인 확인된 고객</small></button>
+      <button type="button" data-v="link" class="${e.mode==='link'?'on':''}">링크 + 전화번호<small>누구나 참여</small></button>
+      <button type="button" data-v="both" class="${(e.mode||'both')==='both'?'on':''}">둘 다<small>마이페이지 + 링크</small></button></div>
+      <span class="help">링크 참여는 전화번호 1개당 정해진 횟수만 참여할 수 있습니다. 마이페이지 고객이 링크로 다시 참여해도 같은 번호면 막힙니다.</span></div>
+    <div class="two"><label>1인 추첨 횟수<input type="number" min="1" max="20" data-k="per" value="${esc(e.per)}"></label><label>쿠폰 유효기간 (당첨일로부터, 일)<input type="number" min="1" max="730" data-k="valid_days" value="${esc(e.valid_days)}"></label></div>
+    <div class="two"><label>공통 유의사항 (한국어) <small>한 줄에 하나씩 · 모든 상품에 붙음</small><textarea rows="6" data-k="notes_ko" data-arr="1">${esc((e.notes_ko||[]).join('\n'))}</textarea></label>
+    <label>공통 유의사항 (English)<textarea rows="6" data-k="notes_en" data-arr="1">${esc((e.notes_en||[]).join('\n'))}</textarea></label></div>
+  </div></div>
+  <div class="card"><div class="chd">🎁 상품 · 확률 · 수량<span class="ct">${e.prizes.length}개 · 룰렛 칸 순서대로</span></div><div class="cb">
+    ${e.prizes.map((p,i)=>prizeEd(e,p,i,tw)).join('')}
+    <button class="btn" type="button" id="addPz" style="width:100%">＋ 상품 추가</button>
+    <p class="help" style="margin-top:8px">비중이 클수록 잘 나옵니다. 총수량을 비우면 무제한, 다 나가면 자동으로 룰렛에서 빠집니다(회색 칸). 이미 당첨된 상품을 지우면 그 당첨은 그대로 남습니다.</p>
+  </div></div>
+  ${isNew?'':`<div class="card"><div class="cb" style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn" type="button" id="dupEv">이벤트 복사해서 새로 만들기</button><button class="btn bad" type="button" id="delEv">이벤트 삭제</button></div></div>`}`;
+}
+function prizeEd(e,p,i,tw){
+  const used=parseInt((e.used||{})[p.id],10)||0,left=leftOf(e,p);
+  const pc=left>0?((parseFloat(p.w)||0)/tw*100).toFixed(1)+'%':'소진';
+  const o=OPEN===i;
+  return `<div class="pz" data-i="${i}"><div class="ph" data-open="${i}"><span class="em">${esc(p.e)}</span><span class="nm">${esc(p.ko||'(상품 이름)')}</span><span class="pc">${pc}</span><span class="ar">${o?'▲':'▼'}</span></div>
+  <div class="pb2"><div class="g4"><label class="lb">비중<input type="number" min="0" step="1" data-p="w" value="${esc(p.w)}"></label><label class="lb">총수량 <small>비우면 무제한</small><input type="number" min="0" data-p="q" value="${p.q===null||p.q===undefined?'':esc(p.q)}" placeholder="무제한"></label><label class="lb">당첨 / 남음<input disabled value="${used} / ${left===Infinity?'∞':left}"></label></div>
+  ${o?`<div class="g3"><label class="lb">아이콘<input data-p="e" value="${esc(p.e)}" maxlength="4"></label><label class="lb">상품 이름 (한국어)<input data-p="ko" value="${esc(p.ko)}"></label><label class="lb en">상품 이름 (English)<input data-p="en" value="${esc(p.en)}"></label></div>
+  <div class="g4"><label class="lb">룰렛 큰 글자<input data-p="sk" value="${esc(p.sk)}" maxlength="8" placeholder="50%"></label><label class="lb">룰렛 작은 글자<input data-p="sn" value="${esc(p.sn)}" maxlength="8" placeholder="커튼"></label><label class="lb">작은 글자 EN<input data-p="sne" value="${esc(p.sne)}" maxlength="10" placeholder="Curtain"></label></div>
+  <div class="two"><label class="lb">혜택 내용 (한국어)<textarea rows="2" data-p="bk">${esc(p.bk)}</textarea></label><label class="lb">혜택 내용 (English)<textarea rows="2" data-p="be">${esc(p.be)}</textarea></label></div>
+  <div class="two"><label class="lb">사용 조건 (한국어) <small>「항목: 내용」 한 줄씩</small><textarea rows="3" data-p="ck" data-arr="1">${esc((p.ck||[]).join('\n'))}</textarea></label><label class="lb">사용 조건 (English)<textarea rows="3" data-p="ce" data-arr="1">${esc((p.ce||[]).join('\n'))}</textarea></label></div>
+  <div class="two"><label class="lb">유의사항 (한국어) <small>한 줄에 하나씩</small><textarea rows="3" data-p="nk" data-arr="1">${esc((p.nk||[]).join('\n'))}</textarea></label><label class="lb">유의사항 (English)<textarea rows="3" data-p="ne" data-arr="1">${esc((p.ne||[]).join('\n'))}</textarea></label></div>
+  <div class="mv"><button class="btn" type="button" data-mv="-1">▲ 위로</button><button class="btn" type="button" data-mv="1">▼ 아래로</button><button class="btn bad" type="button" data-rm="1">상품 삭제</button></div>
+  <p class="help">룰렛 큰 글자 영문은 큰 글자와 같게 나갑니다(숫자·% 위주). 사용 기한은 위 「쿠폰 유효기간」으로 자동 표시됩니다.</p>`:''}
+  </div></div>`;
+}
+function setDirty(){DIRTY=true;$('saveMsg').textContent='저장하지 않은 변경';}
+
+/* ── 이벤트 연결 ── */
+$('evs').onclick=ev=>{const b=ev.target.closest('[data-e]');if(!b)return;if(ED&&DIRTY&&!confirm('저장하지 않은 변경을 버릴까요?'))return;ED=null;DIRTY=false;OPEN=-1;SEL=b.dataset.e;TAB='w';FLT='all';subWins();render();};
+$('newEv').onclick=()=>{if(ED&&DIRTY&&!confirm('저장하지 않은 변경을 버릴까요?'))return;ED=blankEvent();DIRTY=true;OPEN=-1;SEL='';renderEvs();renderEdit();};
+$('cancelEd').onclick=()=>{if(DIRTY&&!confirm('변경한 내용을 버릴까요?'))return;const wasNew=ED&&!ED.id;ED=null;DIRTY=false;if(wasNew&&!SEL&&EVS[0])SEL=EVS[0].id;TAB=wasNew?'w':TAB;if(!wasNew&&TAB==='s')ED=null;render();};
+$('main').addEventListener('click',async ev=>{
+  const t=ev.target;
+  const tb=t.closest('[data-tab]');if(tb){if(ED&&DIRTY&&tb.dataset.tab==='w'&&!confirm('저장하지 않은 변경을 버릴까요?'))return;TAB=tb.dataset.tab;ED=null;DIRTY=false;render();return;}
+  const fb=t.closest('[data-f]');if(fb){FLT=fb.dataset.f;render();return;}
+  const iv=t.closest('[data-inv]');if(iv){const e=cur();if(!e)return;const k=iv.dataset.inv,link=SITE+'/draw?e='+encodeURIComponent(e.id);
+    if(k==='copy'){try{await navigator.clipboard.writeText(link);toast('링크를 복사했습니다');}catch(_){prompt('초대 링크',link);}}
+    else if(k==='open')window.open(link,'_blank','noopener');
+    else if(k==='wa')window.open(waUrl('',invMsg(e,false)),'_blank','noopener');
+    else if(k==='kk'){if(typeof window.hhcKkCard==='function'){const ok=await window.hhcKkCard({msg:invMsg(e,false),img:'og-draw.jpg',btn:'룰렛 돌리러 가기'});if(!ok)toast('문구를 복사했습니다 — 카톡에 붙여 넣으세요');}else{try{await navigator.clipboard.writeText(invMsg(e,false));toast('문구를 복사했습니다');}catch(_){}}}
+    return;}
+  const ab=t.closest('[data-a]');if(ab){const w=WINS.find(x=>x.id===ab.dataset.w);if(!w)return;const a=ab.dataset.a;
+    if(a==='wa'){const n=waNum(w.phone);window.open(waUrl(n,winMsg(w)),'_blank','noopener');markSent(w,'wa');}
+    else if(a==='kk'){let ok=false;if(typeof window.hhcKkCard==='function')ok=await window.hhcKkCard({msg:winMsg(w),img:'og-draw.jpg',btn:w.lang==='en'?'View my prize':'당첨 내용 보기',en:w.lang==='en',name:w.name});
+      else{try{await navigator.clipboard.writeText(winMsg(w));}catch(_){}}
+      if(!ok)toast('문구를 복사했습니다 — 카톡 대화방에 붙여 넣으세요');markSent(w,'kk');}
+    else if(a==='view')window.open(SITE+'/draw?w='+w.id+(w.lang==='en'?'&lang=en':''),'_blank','noopener');
+    else if(a==='use'||a==='unuse'){if(!db)return;await updateDoc(doc(db,'draw_wins',w.id),a==='use'?{used:true,used_at:new Date().toISOString()}:{used:false,used_at:''});toast(a==='use'?'사용 처리했습니다':'사용을 취소했습니다');}
+    else if(a==='void'){if(!confirm(w.name+' 고객의 「'+((w.prize||{}).ko||'')+'」 당첨을 취소할까요?\n고객 화면에서 더 이상 보이지 않습니다. (상품 수량은 돌아오지 않습니다)'))return;if(db)await updateDoc(doc(db,'draw_wins',w.id),{void:true,void_at:new Date().toISOString()});}
+    else if(a==='unvoid'){if(db)await updateDoc(doc(db,'draw_wins',w.id),{void:false});}
+    return;}
+  // 편집
+  if(!ED)return;
+  const sg=t.closest('[data-seg] button');if(sg){const k=sg.parentElement.dataset.seg;ED[k]=sg.dataset.v;setDirty();renderEdit();return;}
+  const op=t.closest('[data-open]');if(op){const i=+op.dataset.open;OPEN=OPEN===i?-1:i;renderEdit();return;}
+  if(t.id==='addPz'){ED.prizes.push(newPrize());OPEN=ED.prizes.length-1;setDirty();renderEdit();return;}
+  const pz=t.closest('.pz');
+  if(pz&&t.dataset.mv){const i=+pz.dataset.i,j=i+(+t.dataset.mv);if(j<0||j>=ED.prizes.length)return;[ED.prizes[i],ED.prizes[j]]=[ED.prizes[j],ED.prizes[i]];OPEN=j;setDirty();renderEdit();return;}
+  if(pz&&t.dataset.rm){const i=+pz.dataset.i;if(!confirm('「'+(ED.prizes[i].ko||'상품')+'」을 삭제할까요?'))return;ED.prizes.splice(i,1);OPEN=-1;setDirty();renderEdit();return;}
+  if(t.id==='dupEv'){const c=JSON.parse(JSON.stringify(ED));delete c.id;delete c.used;c.status='draft';c.title_ko=(c.title_ko||'')+' (복사)';c.prizes.forEach(p=>p.id='p'+rid(6));ED=c;DIRTY=true;SEL='';renderEvs();renderEdit();toast('복사본입니다 — 저장하면 새 이벤트가 됩니다');return;}
+  if(t.id==='delEv'){const n=WINS.length;if(n){alert('당첨자가 '+n+'명 있는 이벤트는 삭제할 수 없습니다.\n「임시저장」으로 바꾸면 고객에게 보이지 않습니다.');return;}
+    if(!confirm('이 이벤트를 삭제할까요?'))return;if(db)await deleteDoc(doc(db,'draw_events',ED.id));ED=null;DIRTY=false;SEL='';TAB='w';toast('삭제했습니다');return;}
+});
+$('main').addEventListener('input',ev=>{
+  const t=ev.target;
+  if(t.id==='qs'){QS=t.value;const pos=t.selectionStart;render();const n=$('qs');if(n){n.focus();try{n.setSelectionRange(pos,pos);}catch(_){}}return;}
+  if(!ED)return;
+  if(t.dataset.k){const k=t.dataset.k;ED[k]=t.dataset.arr?lines(t.value):(t.type==='number'?(parseInt(t.value,10)||0):t.value);setDirty();return;}
+  const pz=t.closest('.pz');if(pz&&t.dataset.p){const p=ED.prizes[+pz.dataset.i],k=t.dataset.p;
+    if(t.dataset.arr)p[k]=lines(t.value);
+    else if(k==='w')p.w=Math.max(0,parseFloat(t.value)||0);
+    else if(k==='q')p.q=t.value===''?null:Math.max(0,parseInt(t.value,10)||0);
+    else p[k]=t.value;
+    if(k==='sk')p.se=t.value;
+    if(k==='ko'||k==='e'){const h=pz.querySelector('.ph .'+(k==='ko'?'nm':'em'));if(h)h.textContent=t.value||(k==='ko'?'(상품 이름)':'');}
+    setDirty();
+    if(k==='w'||k==='q'){const tw=ED.prizes.filter(x=>leftOf(ED,x)>0).reduce((s,x)=>s+(parseFloat(x.w)||0),0)||1;
+      document.querySelectorAll('.pz').forEach(el=>{const x=ED.prizes[+el.dataset.i];el.querySelector('.ph .pc').textContent=leftOf(ED,x)>0?((parseFloat(x.w)||0)/tw*100).toFixed(1)+'%':'소진';});}
+  }
+});
+$('saveEv').onclick=async()=>{
+  if(!ED)return;const e=ED;
+  const err=!e.title_ko.trim()?'이벤트 이름(한국어)을 적어 주세요.':!e.from||!e.to?'기간을 정해 주세요.':e.from>e.to?'종료일이 시작일보다 빠릅니다.':!e.prizes.length?'상품을 하나 이상 넣어 주세요.':e.prizes.some(p=>!String(p.ko||'').trim())?'이름이 빈 상품이 있습니다.':e.prizes.every(p=>!(parseFloat(p.w)>0))?'비중이 0보다 큰 상품이 하나는 있어야 합니다.':'';
+  if(err){alert(err);return;}
+  if(e.status==='live'&&EVS.some(x=>x.id!==e.id&&x.status==='live'&&!(x.to<e.from||x.from>e.to))&&!confirm('기간이 겹치는 공개 이벤트가 있습니다. 고객 화면 /draw 에는 시작일이 늦은 것이 먼저 보입니다. 그래도 저장할까요?'))return;
+  const data={title_ko:e.title_ko.trim(),title_en:(e.title_en||'').trim(),from:e.from,to:e.to,status:e.status==='live'?'live':'draft',mode:['my','link','both'].includes(e.mode)?e.mode:'both',
+    per:Math.max(1,parseInt(e.per,10)||1),valid_days:Math.max(1,parseInt(e.valid_days,10)||60),notes_ko:e.notes_ko||[],notes_en:e.notes_en||[],
+    prizes:e.prizes.map(p=>({id:p.id||'p'+rid(6),e:p.e||'🎁',ko:String(p.ko||'').trim(),en:String(p.en||'').trim(),sk:p.sk||'',se:p.se||p.sk||'',sn:p.sn||'',sne:p.sne||'',
+      w:Math.max(0,parseFloat(p.w)||0),q:p.q===null||p.q===undefined||p.q===''?null:Math.max(0,parseInt(p.q,10)||0),
+      bk:p.bk||'',be:p.be||'',ck:p.ck||[],ce:p.ce||[],nk:p.nk||[],ne:p.ne||[]})),
+    updated_at:new Date().toISOString()};
+  if(!db){toast('미리보기 — 저장 안 됨');return;}
+  try{
+    const id=e.id||doc(collection(db,'draw_events')).id;
+    if(!e.id)data.created_at=data.updated_at;
+    await setDoc(doc(db,'draw_events',id),data,{merge:true});   // merge → 서버가 쓰는 used 는 그대로
+    SEL=id;ED=null;DIRTY=false;TAB='w';subWins();toast('저장했습니다');render();
+  }catch(x){alert('저장 실패: '+x.message);}
+};
+addEventListener('beforeunload',ev=>{if(DIRTY){ev.preventDefault();ev.returnValue='';}});
+
+/* ── Firestore ── */
+function subWins(){
+  if(unW){unW();unW=null;}WINS=[];
+  if(!db||!SEL)return;
+  unW=onSnapshot(query(collection(db,'draw_wins'),where('eid','==',SEL)),snap=>{WINS=snap.docs.map(d=>Object.assign({id:d.id},d.data()));const e=cur();if(e)e._wins=WINS.filter(w=>!w.void).length;if(!ED)render();else renderEvs();},err=>toast('당첨 내역을 읽지 못했습니다: '+err.code));
+}
+if(window.__DEMO){
+  EVS=window.__DEMO.events;WINS=window.__DEMO.wins;SEL=EVS[0]?EVS[0].id:'';render();
+}else{
+  try{
+    const app=initializeApp(FIREBASE_CFG);db=getFirestore(app);
+    onSnapshot(collection(db,'draw_events'),snap=>{
+      $('fb-dot').classList.add('on');window.__hhcReady&&window.__hhcReady();
+      EVS=snap.docs.map(d=>Object.assign({id:d.id},d.data())).sort((a,b)=>String(b.from||'').localeCompare(String(a.from||'')));
+      const first=!SEL;
+      if(!SEL||!EVS.some(e=>e.id===SEL)){const lv=EVS.find(e=>evState(e)[0]==='live');SEL=(lv||EVS[0]||{}).id||'';subWins();}
+      if(ED){renderEvs();if(ED.id){const fresh=cur();if(fresh){ED.used=fresh.used;}}}else render();
+    },err=>{toast('불러오지 못했습니다: '+err.code);});
+  }catch(e){toast('연결 실패: '+e.message);}
+}
+render();
+</script>
+</body>
+</html>

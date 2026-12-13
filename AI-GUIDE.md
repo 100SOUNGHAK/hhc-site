@@ -44,6 +44,7 @@
 | `booking.html` / `request.html` | 예약 신청서 / 서비스 의뢰 요청서 |
 | `home.html` | **현재 홈페이지.** 가격정보 섹션 앵커는 `#pricing` |
 | `event.html` | **이달의 이벤트 안내장 (자동).** 관리자 화면 promo-admin에서 공개한 이번 달 프로모션을 그대로 그린다. 고객에게는 항상 `/event` 하나만 보내면 된다. 없으면 상시 혜택 안내 |
+| `draw.html` | **🎯 이벤트 룰렛 (2026-12-13).** `/draw` 진행 중 이벤트(링크 참여 = 이름+전화) · `/draw?e=ID&c=고객ID` 마이페이지 고객 참여 · `/draw?w=당첨ID` 당첨 1건 상세(발송 메시지 링크). 당첨은 서버 `functions/api/draw.js` 가 Firestore 트랜잭션으로 정함(수량·1인 횟수 보장). 마이페이지에는 `/api/my` 의 `draws`·`drawEv` 로 참여 카드·당첨 내역이 나온다. 공유 그림 `og-draw.jpg` |
 | `event-oct.html` | 10월 한정 특별가 고정 안내장 (보존용). 11월부터는 열면 `event.html`로 넘어간다 |
 | `service-info.html` | **예전 홈페이지.** 아직 저장소에 남아 있으나 어디서도 연결하지 않는다. 새 링크를 여기로 걸지 말 것 |
 | `membership.html` | 멤버십 패키지 안내장 (영문 og용 `membership-en.html`) |
@@ -63,6 +64,7 @@
 | `schedule.html` | 일정 캘린더 (방문 안내 메시지 3종 포함) |
 | `schedule-widget.html` | 일정 위젯 (달력 + 오늘·내일). ☀️ 화면 켜둠(Wake Lock) 버튼 있음 · `?w=1` 초압축 모드 |
 | `schedule-list-widget.html` | **일정 리스트 위젯.** 달력 없이 오늘 + 앞으로 2일만 리스트로. 위와 별개 앱 아이콘 |
+| `draw-admin.html` | **🎯 추첨 이벤트 관리 (직원앱 「추첨 이벤트」 탭, 2026-12-13).** 이벤트(기간·참여 방식 my/link/both·1인 횟수·유효기간·공통 유의사항)와 상품(비중·총수량·혜택·조건·유의사항 한/영) 설정, 당첨 내역에서 왓츠앱·카톡(hhc-kkcard) 안내 발송·사용 처리·당첨 취소. 컬렉션 `draw_events`(서버만 `used` 를 고침) · `draw_wins` · `draw_entries`(중복 참여 막기). 당첨되면 관리자 앱에 푸시 알림 |
 | `promo-admin.html` | **월별 프로모션 관리 (직원앱 「이벤트관리」 탭).** 달마다 할인 품목·최소 청구금액·안내문 입력 → 홈페이지 이벤트 영역 · 견적 계산기 · 의뢰신청서 계산기 · 전자명함 이벤트 줄 · `event.html` 에 한꺼번에 반영. 시작일·종료일에 맞춰 자동 노출/종료 |
 | `quote-admin.html` / `request-admin.html` / `memo-admin.html` / `coupon-admin.html` / `expense-admin.html` / `review-admin.html` | 견적·의뢰·메모(수리요청)·상품권·지출·리뷰 관리 |
 | `staffapp.html` | 직원용 허브 |

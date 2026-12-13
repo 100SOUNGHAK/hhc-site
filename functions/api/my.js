@@ -123,6 +123,8 @@ export async function onRequestGet(context){
       refs.sort((a, b) => String(b.date).localeCompare(String(a.date)));
     }
     delete m.ref_code;
+    // 🎯 이벤트 추첨 (2026-12-13) — 이 고객의 당첨 내역 + 지금 참여할 수 있는 이벤트. 실패해도 마이페이지는 그대로 열림
+    const dr = await drawsFor(env, CID, mp).catch(() => ({ wins: [], ev: null }));
     const out = {
       ok: true,
       auth: gate.mode,
@@ -143,9 +145,40 @@ export async function onRequestGet(context){
       // 의뢰서: 카드에 필요한 필드만 (요청사항·연락처 등은 보내지 않음)
       requests:    rqs.map(x => ({ __id: x.__id, status: x.status || 'pending', submitted_at: x.submitted_at || '', items: x.items || '', lang: x.lang || '' }))
                      .sort((a, b) => String(b.submitted_at).localeCompare(String(a.submitted_at))),
+      draws:       dr.wins,
+      drawEv:      dr.ev,
     };
     return json(out);
   } catch (e) {
     return fail(e.message === 'env-missing' ? 'server-not-configured' : 'server-error', 500);
   }
+}
+
+// 🎯 이벤트 추첨 — 당첨 내역(고객번호 또는 전화번호 일치 · 취소 제외)과 참여 가능한 이벤트 (functions/api/draw.js 와 같은 규칙)
+async function drawsFor(env, CID, mp){
+  const today = new Date(Date.now() + 8 * 3600e3).toISOString().slice(0, 10);
+  const [a, b, evs] = await Promise.all([
+    queryEq(env, 'draw_wins', 'cid', CID, 100).catch(() => []),
+    mp ? queryEq(env, 'draw_wins', 'phone_n', mp, 100).catch(() => []) : [],
+    listAll(env, 'draw_events').catch(() => []),
+  ]);
+  const seen = {}, wins = [];
+  for (const w of a.concat(b)){
+    if (!w || seen[w.__id] || w.void === true) continue; seen[w.__id] = 1;
+    const p = w.prize || {};
+    wins.push({ id: w.__id, eid: w.eid || '', code: w.code || '', at: w.at || '', exp: w.exp || '', used: w.used === true,
+      ev_ko: w.ev_ko || '', ev_en: w.ev_en || w.ev_ko || '', e: p.e || '🎁', ko: p.ko || '', en: p.en || p.ko || '' });
+  }
+  wins.sort((x, y) => String(y.at).localeCompare(String(x.at)));
+  // 마이페이지에서 참여할 수 있는 공개 이벤트 (가장 최근 시작) + 남은 기회
+  const live = evs.filter(e => e.status === 'live' && (e.mode || 'both') !== 'link' && (!e.from || e.from <= today) && (!e.to || e.to >= today))
+                  .sort((x, y) => String(y.from || '').localeCompare(String(x.from || '')))[0];
+  let ev = null;
+  if (live){
+    const key = mp ? 'p' + mp : 'c' + CID;
+    const ent = await getDoc(env, 'draw_entries', live.__id + '_' + key).catch(() => null);
+    const per = parseInt(live.per, 10) || 1, n = ent ? (parseInt(ent.n, 10) || 0) : 0;
+    ev = { id: live.__id, ko: live.title_ko || '', en: live.title_en || live.title_ko || '', to: live.to || '', left: Math.max(0, per - n) };
+  }
+  return { wins: wins.slice(0, 30), ev };
 }
