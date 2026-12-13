@@ -5025,6 +5025,8 @@ var IVA_CSS=`
 #iva-sh .ic{width:48px;height:48px;border-radius:15px;display:flex;align-items:center;justify-content:center;font-size:23px}
 #iva-sh .ic.wa{background:#25D366}#iva-sh .ic.kk{background:#FEE500}#iva-sh .ic.em{background:#2563EB}
 #iva-sh .dl{width:100%;margin-top:12px;border:1px solid #D5DCEA;background:#fff;border-radius:13px;padding:13px;font-family:inherit;font-size:14.5px;font-weight:700;color:#0E2350;cursor:pointer}
+#iva-sh .pf.lk{background:#EAF0FB;color:#0E2350;font-size:22px;align-items:center;padding:0;box-shadow:inset 0 0 0 1px #D5DCEA}
+#iva-sh .dl.sub{border:none;background:#F6F8FC;color:#5A6478;margin-top:8px}
 #iva-sh .cx{width:100%;margin-top:6px;border:none;background:none;padding:11px;font-family:inherit;font-size:14px;font-weight:600;color:#98A1B4;cursor:pointer}
 @media (min-width:900px){#iva-sh .pn{bottom:auto;top:50%;border-radius:22px;transform:translateY(-40%);opacity:0;transition:opacity .2s,transform .2s;padding:14px 22px 16px}
   #iva-sh.on .pn{transform:translateY(-50%);opacity:1}#iva-sh .gr{display:none}}
@@ -5333,7 +5335,7 @@ function buildInvAppHTML(inv,lang){
   h+='<div class="ivc o5"><div class="ivc-h"><b>'+L('결제 안내','Payment Information')+'</b></div><div class="ivc-b">'+pmBody+'</div></div>';
 
   // ─ 컴퓨터 화면 버튼 ─
-  h+='<div class="ivact o6"><button onclick="window.print()">\u{1F5A8}\uFE0F '+L('인쇄/저장','Print / Save')+'</button>'+
+  h+='<div class="ivact o6"><button onclick="ivaPrint()">\u{1F5A8}\uFE0F '+L('인쇄/저장','Print / Save')+'</button>'+
      '<button class="prim" onclick="ivaShareOpen()">\u{1F4E4} '+L('공유','Share')+'</button></div>';
 
   // ─ 발행처 · 서명 ─
@@ -5406,59 +5408,83 @@ function ivaDownload(f){
   var u=URL.createObjectURL(f),a=document.createElement('a');a.href=u;a.download=f.name||'Invoice.pdf';
   document.body.appendChild(a);a.click();a.remove();setTimeout(function(){URL.revokeObjectURL(u);},4000);
 }
+/* 🖨️ 인쇄/저장 (2026-12-13) — 마이페이지 앱에서 열린 창(크롬 맞춤 탭)·카카오톡 안 브라우저 등은
+   window.print()를 그냥 무시해서 단추가 안 눌리는 것처럼 보였음 → 인쇄 창이 안 뜨면 PDF 파일로 저장 */
+window.ivaPrint=function(){
+  var inv=window._ivaInvRef;
+  if(window.HHCPayLock&&HHCPayLock.on()){HHCPayLock.notice();return;}
+  var en=(window._ivaLangRef!=='ko');
+  var fired=false;function on(){fired=true;}
+  window.addEventListener('beforeprint',on);
+  var t0=Date.now();
+  try{window.print();}catch(e){}
+  if(Date.now()-t0>600)fired=true;   // 컴퓨터: 인쇄 창이 닫힐 때까지 기다렸다 돌아옴
+  setTimeout(function(){
+    window.removeEventListener('beforeprint',on);
+    if(fired||!inv||document.hidden)return;
+    ivaToast(en?'Preparing the PDF…':'PDF 파일로 저장하고 있어요…',6000);
+    ivaMakePdf(inv).then(function(f){ivaDownload(f);ivaToast(en?'Saved as PDF — open it to print':'PDF 파일로 저장했어요 — 파일을 열어 인쇄할 수 있어요',4500);},
+      function(){ivaToast(en?'Could not create the PDF. Please try again.':'PDF를 만들지 못했어요. 잠시 후 다시 눌러 주세요.',4000);});
+  },900);
+};
+/* 📤 공유 (2026-12-13) — 「이 화면」(인보이스 보기 주소)을 휴대폰 공유 창으로 바로 보냄.
+   공유 창이 없는 기기(컴퓨터 등)만 아래 고르기 창 · PDF 파일은 고르기 창에서 따로 */
+function ivaShareInfo(inv){
+  var link=location.origin+location.pathname+'?view='+encodeURIComponent(inv.id||'')+'&lang=en';   // 받는 사람은 영어(2026-11-23)
+  var t=inv._t||calcTotals(inv);
+  var amt=fmtAmt((t.paidAmount>0.005?t.balance:t.grand),inv.currency||'MYR');
+  var paid=inv.status==='paid'||(parseFloat(t.balance)||0)<=0.005;
+  var head='Happy Home Care — Invoice '+inv.id+(paid?' (Paid)':' ('+amt+')');
+  return {link:link,head:head,msg:head+'\n'+link,subj:'Happy Home Care Invoice '+inv.id};
+}
 window.ivaShareOpen=function(){
   var inv=window._ivaInvRef;if(!inv)return;
   if(window.HHCPayLock&&HHCPayLock.on()){HHCPayLock.notice();return;}   // 🔒 결제 전 보기 전용
+  var I=ivaShareInfo(inv);
+  if(navigator.share){
+    navigator.share({title:I.subj,text:I.head,url:I.link}).then(function(){},function(e){if(!(e&&e.name==='AbortError'))ivaShareSheet(inv);});
+    return;
+  }
+  ivaShareSheet(inv);
+};
+function ivaShareSheet(inv){
   var en=(window._ivaLangRef!=='ko');
   function L(k,e){return en?e:k;}
+  var I=ivaShareInfo(inv);
   var sh=document.getElementById('iva-sh');if(sh)sh.remove();
   sh=document.createElement('div');sh.id='iva-sh';
   sh.innerHTML='<div class="dim"></div><div class="pn" role="dialog" aria-label="'+L('인보이스 공유','Share invoice')+'">'+
     '<div class="gr"></div>'+
-    '<div class="hd"><div class="pf">PDF</div><div><b>'+L('인보이스 공유','Share Invoice')+'</b><span>Invoice_'+ivxEsc(inv.id||'')+'.pdf</span></div></div>'+
-    '<div class="st" id="iva-sh-st"><i></i>'+L('PDF 파일을 준비하고 있습니다…','Preparing the PDF…')+'</div>'+
+    '<div class="hd"><div class="pf lk">\u{1F517}</div><div><b>'+L('이 화면 공유','Share this invoice')+'</b><span>'+ivxEsc(I.link.replace(/^https?:\/\//,''))+'</span></div></div>'+
     '<div class="ap">'+
       '<button data-a="wa"><span class="ic wa">\u{1F4AC}</span>'+L('왓츠앱','WhatsApp')+'</button>'+
       '<button data-a="kk"><span class="ic kk">\u{1F4AD}</span>'+L('카카오톡','KakaoTalk')+'</button>'+
       '<button data-a="em"><span class="ic em">✉️</span>'+L('이메일','Email')+'</button>'+
     '</div>'+
-    '<button class="dl" data-a="dl">⬇️ '+L('PDF 파일 내려받기','Download PDF')+'</button>'+
+    '<button class="dl" data-a="cp">\u{1F517} '+L('링크 복사','Copy link')+'</button>'+
+    '<button class="dl sub" data-a="dl">⬇️ '+L('PDF 파일로 저장','Save as PDF')+'</button>'+
     '<button class="cx" data-a="cx">'+L('닫기','Close')+'</button></div>';
   document.body.appendChild(sh);
   requestAnimationFrame(function(){sh.classList.add('on');});
-  var st=document.getElementById('iva-sh-st');
-  function setSt(ok,txt){if(!st)return;st.className='st'+(ok===1?' ok':ok===-1?' bad':'');st.innerHTML='<i></i>'+txt;}
-  ivaMakePdf(inv).then(function(){setSt(1,L('PDF 준비 완료 — 보낼 곳을 고르세요','PDF ready — choose where to send it'));},
-                       function(){setSt(-1,L('PDF를 만들지 못했습니다. 잠시 후 다시 시도해 주세요.','Could not create the PDF. Please try again.'));});
   function close(){sh.classList.remove('on');setTimeout(function(){sh.remove();},220);}
-  /* 공유 받는 사람에게는 항상 영어(2026-11-23) — 화면 글자만 보는 사람 언어 */
-  var link=location.origin+location.pathname+'?view='+encodeURIComponent(inv.id||'')+'&lang=en';
-  var t=inv._t||calcTotals(inv);
-  var amt=fmtAmt((t.paidAmount>0.005?t.balance:t.grand),inv.currency||'MYR');
-  var msg='Happy Home Care — Invoice '+inv.id+' ('+amt+')\n'+link;
-  var subj='Happy Home Care Invoice '+inv.id;
-  sh.addEventListener('click',async function(ev){
+  function copy(t){try{navigator.clipboard.writeText(t);return;}catch(e){}
+    try{var ta=document.createElement('textarea');ta.value=t;ta.style.cssText='position:fixed;opacity:0';document.body.appendChild(ta);ta.select();document.execCommand('copy');ta.remove();}catch(e){}}
+  sh.addEventListener('click',function(ev){
     var b=ev.target.closest('[data-a]'),dim=ev.target.classList&&ev.target.classList.contains('dim');
     if(dim){close();return;}
     if(!b)return;
     var a=b.getAttribute('data-a');
     if(a==='cx'){close();return;}
-    var f=_ivaPdfF;
-    if(!f){setSt(0,L('PDF 파일을 준비하고 있습니다…','Preparing the PDF…'));try{f=await ivaMakePdf(inv);}catch(e){setSt(-1,L('PDF를 만들지 못했습니다.','Could not create the PDF.'));return;}}
-    if(a==='dl'){ivaDownload(f);ivaToast(L('PDF 파일을 내려받았습니다','PDF downloaded'));return;}
-    // 1) 휴대폰: 파일을 붙여 공유 창 열기
-    var canFile=false;try{canFile=!!(navigator.canShare&&navigator.canShare({files:[f]}));}catch(e){}
-    if(canFile){
-      try{await navigator.share({files:[f],title:subj,text:msg});close();return;}
-      catch(e){if(e&&e.name==='AbortError')return;}   // 사용자가 닫음
-    }
-    // 2) 파일 공유가 안 되는 기기: 내려받기 + 앱 열기
-    ivaDownload(f);
-    if(a==='wa'){window.open('https://api.whatsapp.com/send?text='+encodeURIComponent(msg),'_blank');ivaToast(L('PDF를 내려받았습니다 — 왓츠앱 대화창에 파일을 첨부해 주세요','PDF downloaded — attach it in WhatsApp'),4500);}
-    else if(a==='em'){location.href='mailto:?subject='+encodeURIComponent(subj)+'&body='+encodeURIComponent(msg);ivaToast(L('PDF를 내려받았습니다 — 메일에 파일을 첨부해 주세요','PDF downloaded — attach it to your email'),4500);}
-    else{try{await navigator.clipboard.writeText(msg);}catch(e){}ivaToast(L('PDF를 내려받고 안내 문구를 복사했습니다 — 카카오톡에서 파일을 첨부해 주세요','PDF downloaded and message copied — attach the file in KakaoTalk'),5000);}
+    if(a==='wa'){window.open('https://api.whatsapp.com/send?text='+encodeURIComponent(I.msg),'_blank');close();return;}
+    if(a==='em'){location.href='mailto:?subject='+encodeURIComponent(I.subj)+'&body='+encodeURIComponent(I.msg);close();return;}
+    if(a==='kk'){copy(I.msg);ivaToast(L('안내 문구와 링크를 복사했어요 — 카카오톡 대화창에 붙여 넣어 주세요','Message and link copied — paste it in KakaoTalk'),4500);close();return;}
+    if(a==='cp'){copy(I.link);ivaToast(L('링크를 복사했어요','Link copied'));close();return;}
+    if(a==='dl'){ivaToast(L('PDF 파일을 만들고 있어요…','Preparing the PDF…'),6000);
+      ivaMakePdf(inv).then(function(f){ivaDownload(f);ivaToast(L('PDF 파일을 저장했어요','PDF saved'));},
+        function(){ivaToast(L('PDF를 만들지 못했어요. 잠시 후 다시 눌러 주세요.','Could not create the PDF. Please try again.'),4000);});
+      close();return;}
   });
-};
+}
 
 function buildInvHTML(inv,custView){
   ensureIvxStyle();
@@ -9328,7 +9354,7 @@ async function runInvoiceView(vid,lang){
     document.body.innerHTML=
       '<div id="iva-top"><div class="in"><button class="bk" onclick="ivaClose()" aria-label="Back">\u2190</button>'+
         '<div class="ti">'+(en?'Invoice':'인보이스')+'<span>'+String(vid).replace(/[<>&"]/g,'')+'</span></div>'+
-        '<div class="tb"><button onclick="window.print()">\u{1F5A8}\uFE0F '+(en?'Print / Save':'인쇄/저장')+'</button>'+
+        '<div class="tb"><button onclick="ivaPrint()">\u{1F5A8}\uFE0F '+(en?'Print / Save':'인쇄/저장')+'</button>'+
         '<button onclick="ivaShareOpen()">\u{1F4E4} '+(en?'Share':'공유')+'</button></div>'+
         '<div class="lgb"><button id="iva-en" class="'+(en?'on':'')+'">EN</button>'+
         '<button id="iva-ko" class="'+(en?'':'on')+'">한</button></div></div></div>'+
@@ -9337,7 +9363,7 @@ async function runInvoiceView(vid,lang){
         '<div style="width:22px;height:22px;border:2px solid #0E2350;border-top-color:transparent;border-radius:50%;animation:spin .8s linear infinite"></div>'+
         (en?'Loading invoice...':'인보이스 불러오는 중...')+'</div></div>'+
       '<div id="iva-bar">'+
-        '<button onclick="window.print()">\u{1F5A8}\uFE0F '+(en?'Print / Save':'인쇄/저장')+'</button>'+
+        '<button onclick="ivaPrint()">\u{1F5A8}\uFE0F '+(en?'Print / Save':'인쇄/저장')+'</button>'+
         '<button class="prim" onclick="ivaShareOpen()">\u{1F4E4} '+(en?'Share':'공유')+'</button></div>';
     document.getElementById('iva-en').onclick=function(){if(ivaLang!=='en'){ivaLang='en';ivaPaint();}};
     document.getElementById('iva-ko').onclick=function(){if(ivaLang!=='ko'){ivaLang='ko';ivaPaint();}};
