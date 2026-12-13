@@ -696,6 +696,8 @@ body{padding-left:env(safe-area-inset-left);padding-right:env(safe-area-inset-ri
 <style>
 /* ══ 점검보고서 연동 ══ */
 .inv-inspbox{margin-top:12px}
+.vpk-c .tg.dwv{background:#FEF2F2;color:#8E1420}
+.vpk-dwh{font-size:12px;font-weight:700;color:#8E1420;background:#FEF2F2;border-radius:10px;padding:8px 10px;margin:6px 0 0}
 /* 🎁 패키지 부가혜택 판 (2026-11-20) */
 .pkf{border-radius:14px;padding:12px;margin:12px 0 4px;background:linear-gradient(160deg,#0F1C3F,#1A2F5E);color:#fff;box-shadow:0 6px 18px rgba(15,28,63,.18)}
 .pkf-h{display:flex;align-items:center;gap:8px;font-weight:800;font-size:13px}
@@ -2649,13 +2651,39 @@ function _cpnState(x){
 function _cpnNum(v){var m=String(v||'').replace(/,/g,'').match(/[0-9]+(\.[0-9]+)?/);return m?parseFloat(m[0]):0;}
 function _vpBase(){var t=calcTotals();return Math.max(0,_adjR2(t.sub+(t.tax||0)+t.adj));}     // 할인권 % 기준 = 할인·조정 반영 금액
 function _cpnAmt(x){
+  if(x._draw){if(x.type==='discount')return _adjR2(_vpBase()*Math.min(100,x._pct||0)/100);return x._free?_vpBase():Math.min(x._rm,_vpBase());}   // 🎯 이벤트 당첨 (무료·선물은 최대 = 청구 금액)
   if(x.type==='discount')return _adjR2(_vpBase()*Math.min(100,_cpnNum(x.value))/100);
   return _cpnRemain(x);
 }
 function _vpFromCpn(x){
+  if(x._draw){var d={id:x._id,code:x.code||'',type:x.type,value:x.value||'',draw:1};if(x.type==='discount')d.pct=Math.min(100,x._pct||0);d.amt=x._free?0:_cpnAmt(x);return d;}
   var o={id:x._id,code:x.code||'',type:x.type==='discount'?'discount':'gift',value:x.value||''};
   if(o.type==='discount')o.pct=Math.min(100,_cpnNum(x.value));
   o.amt=_cpnAmt(x);return o;
+}
+// 🎯 이벤트 룰렛 당첨 쿠폰 (2026-12-13) — draw_wins 중 이 고객 것(고객관리 ID 또는 전화번호)을 상품권·할인권 목록에 함께 보여 줍니다
+//    · 「RM 30」처럼 금액이 있으면 그 금액, 「10%」면 할인권처럼 % 계산, 그 밖(무료 서비스·선물)은 사용 금액을 직접 넣습니다
+//    · 고른 당첨은 vouchers 에 id 'dw:당첨ID' 로 저장 → 인보이스 저장 시 draw_wins 「사용 완료」(used_inv = 인보이스번호), 빼면 되돌림
+function _dwPn(p){p=String(p||'').replace(/[^0-9]/g,'');if(p.indexOf('60')===0)p=p.slice(2);return p.replace(/^0+/,'');}   // 서버 pn() 과 같은 규칙
+function _dwToCpn(w){
+  var pz=w.prize||{},nm=String(pz.ko||pz.en||''),pct=nm.match(/([0-9]+(?:\.[0-9]+)?)\s*%/),rm=nm.match(/RM\s*([0-9][0-9,]*(?:\.[0-9]+)?)/i);
+  var x={_id:'dw:'+w._id,_draw:w,code:w.code||'',expiry:w.exp||'',cond:(w.ev_ko||''),
+    status:w.used?'used':'active',used_inv:w.used_inv||'',usedAt:w.used_at?String(w.used_at).slice(0,10):''};
+  if(pct){x.type='discount';x.value=(pz.e?pz.e+' ':'')+nm;x._pct=parseFloat(pct[1]);}
+  else{x.type='gift';x.value=(pz.e?pz.e+' ':'')+nm;x._rm=rm?parseFloat(rm[1].replace(/,/g,'')):0;x._free=!rm;}
+  return x;
+}
+function vpLoadDraws(c){
+  if(!DB)return Promise.resolve((window._pvDraws||[]).map(_dwToCpn));
+  var qs=[],cid=c.master&&c.master._docId,ph=_dwPn(c.phone);
+  if(cid)qs.push(DB.collection('draw_wins').where('cid','==',cid).get());
+  if(ph.length>=7)qs.push(DB.collection('draw_wins').where('phone_n','==',ph).get());
+  if(!qs.length)return Promise.resolve([]);
+  return Promise.all(qs).then(function(rs){
+    var seen={},out=[];
+    rs.forEach(function(r){r.docs.forEach(function(d){if(seen[d.id])return;seen[d.id]=1;var w=Object.assign({},d.data(),{_id:d.id});if(w.void===true)return;out.push(_dwToCpn(w));});});
+    return out;
+  }).catch(function(e){showToast('이벤트 당첨 쿠폰을 불러오지 못했습니다: '+e.message,3500);return [];});
 }
 var _vpSel=[],_vpList=[];
 window.vpkOpen=function(){
@@ -2666,8 +2694,8 @@ window.vpkOpen=function(){
   $('vpk-mcode').value='';$('vpk-mamt').value='';
   $('vpk-modal').classList.remove('hidden');
   vpkTot();
-  vpLoadCoupons(true).then(function(all){
-    _vpList=c.name?all.filter(function(x){return _cpnMine(x,c);}):[];
+  Promise.all([vpLoadCoupons(true),vpLoadDraws(c)]).then(function(r){var all=r[0];
+    _vpList=(c.name?all.filter(function(x){return _cpnMine(x,c);}):[]).concat(r[1]||[]);
     var rank={ok:0,used:1,exp:2};
     _vpList.sort(function(a,b){return (rank[_cpnState(a)]-rank[_cpnState(b)])||String(a.expiry||'9').localeCompare(String(b.expiry||'9'));});
     vpkDraw();
@@ -2684,8 +2712,8 @@ function vpkDraw(){
     return '<div class="vpk-c'+(on?' on':'')+(st!=='ok'?' off':'')+'"'+(st==='ok'?' onclick="vpkToggle('+i+')"':'')+'>'+
       '<span class="ck">'+(on?'✓':'')+'</span>'+
       '<div class="tx"><b>'+ivxEsc(x.code||'')+'</b><span>'+ivxEsc(x.value||'')+' · '+stx+(x.cond?' · '+ivxEsc(x.cond):'')+'</span></div>'+
-      '<span class="tg'+(dc?' dc':'')+'">'+(dc?'할인권':'상품권')+'</span>'+
-      '<div class="am">'+(st==='ok'?'−'+fmtAmt(a):'—')+(dc&&st==='ok'?'<small>'+fmtAmt(_vpBase())+'의 '+_cpnNum(x.value)+'%</small>':'')+'</div></div>'+
+      (x._draw?'<span class="tg dwv">🎯 이벤트</span>':'<span class="tg'+(dc?' dc':'')+'">'+(dc?'할인권':'상품권')+'</span>')+
+      '<div class="am">'+(st==='ok'?(x._free?'금액 입력':'−'+fmtAmt(a)):'—')+(dc&&st==='ok'?'<small>'+fmtAmt(_vpBase())+'의 '+(x._draw?x._pct:_cpnNum(x.value))+'%</small>':'')+'</div></div>'+
       (on?vpkAmtHtml(_vpSel.findIndex(function(v){return v.id===x._id;}),a):'');
   }).join('');
   var man=_vpSel.filter(function(v){return !v.id;});
@@ -2700,7 +2728,7 @@ function vpkDraw(){
 // 선택한 쿠폰의 사용 금액 (최대 금액 안에서 직접 입력)
 function vpkAmtHtml(k,max){
   var v=_vpSel[k];if(!v)return '';
-  return '<div class="vpk-ed"><span>사용 금액</span><div class="pkdc-vi"><input type="number" min="0" max="'+max+'" step="0.5" inputmode="decimal" value="'+(v.amt||'')+'" oninput="vpkAmt('+k+',this.value,'+max+',this)"><i>RM</i></div>'+
+  return (v.draw&&!(v.amt>0)?'<div class="vpk-dwh">🎯 무료 서비스·선물 당첨입니다 — 이번 인보이스에서 빼 줄 금액을 넣어 주세요</div>':'')+'<div class="vpk-ed"><span>사용 금액</span><div class="pkdc-vi"><input type="number" min="0" max="'+max+'" step="0.5" inputmode="decimal" value="'+(v.amt||'')+'" oninput="vpkAmt('+k+',this.value,'+max+',this)"><i>RM</i></div>'+
     '<button type="button" onclick="vpkAmt('+k+','+max+','+max+');vpkDraw()">전액</button><small>최대 '+fmtAmt(max)+'</small></div>';
 }
 window.vpkAmt=function(k,v,max,el){
@@ -2715,7 +2743,7 @@ window.vpkToggle=function(i){
   var k=_vpSel.findIndex(function(v){return v.id===x._id;});
   if(k>=0)_vpSel.splice(k,1);
   else{
-    if(x.type==='discount'&&_vpSel.filter(function(v){return v.type==='discount';}).length>=2){showToast('할인권은 1회 최대 2장까지 사용할 수 있습니다',3000);return;}
+    if(!x._draw&&x.type==='discount'&&_vpSel.filter(function(v){return v.type==='discount'&&!v.draw;}).length>=2){showToast('할인권은 1회 최대 2장까지 사용할 수 있습니다',3000);return;}
     _vpSel.push(_vpFromCpn(x));
   }
   vpkDraw();
@@ -2763,6 +2791,8 @@ async function vpMarkUsed(inv){
   if(!DB||!inv||!inv.id)return;
   var draft=inv.status==='draft',now=_vpNow();
   var want={};(inv.vouchers||[]).forEach(function(v){if(v.id&&!draft)want[v.id]=_adjR2((want[v.id]||0)+(parseFloat(v.amt)||0));});
+  try{await dwMarkUsed(inv,want,now);}catch(e){showToast('⚠ 이벤트 쿠폰 사용 처리 실패: '+e.message,3500);}
+  Object.keys(want).forEach(function(k){if(k.indexOf('dw:')===0)delete want[k];});
   try{
     var ids=Object.keys(want);
     var s1=await DB.collection('coupons').where('used_inv','==',inv.id).get();
@@ -2789,6 +2819,13 @@ async function vpMarkUsed(inv){
     }
     _cpnCache=null;
   }catch(e){showToast('⚠ 상품권 사용 처리 실패: '+e.message,3500);}
+}
+// 🎯 이벤트 당첨 쿠폰 사용 처리 — 이 인보이스가 쓰는 당첨은 「사용 완료」, 예전에 이 인보이스로 썼다가 뺀 당첨은 되돌림 (작성중 저장은 표시 안 함)
+async function dwMarkUsed(inv,want,now){
+  var on=Object.keys(want).filter(function(k){return k.indexOf('dw:')===0;}).map(function(k){return k.slice(3);});
+  var prev=await DB.collection('draw_wins').where('used_inv','==',inv.id).get();
+  for(var i=0;i<prev.docs.length;i++){var d=prev.docs[i];if(on.indexOf(d.id)<0)await d.ref.set({used:false,used_at:'',used_inv:'',used_amt:0},{merge:true});}
+  for(var j=0;j<on.length;j++)await DB.collection('draw_wins').doc(on[j]).set({used:true,used_at:new Date().toISOString(),used_inv:inv.id,used_amt:want['dw:'+on[j]]||0},{merge:true});
 }
 // ── 💎 해피포인트 잔액 (총괄 고객관리 ptBase · ptCalc 와 같은 규칙)
 var _ptStart=null;
