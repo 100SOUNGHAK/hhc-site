@@ -178,7 +178,10 @@ async function drawsFor(env, CID, mp){
     const key = mp ? 'p' + mp : 'c' + CID;
     const ent = await getDoc(env, 'draw_entries', live.__id + '_' + key).catch(() => null);
     const per = parseInt(live.per, 10) || 1, n = ent ? (parseInt(ent.n, 10) || 0) : 0;
-    ev = { id: live.__id, ko: live.title_ko || '', en: live.title_en || live.title_ko || '', to: live.to || '', left: Math.max(0, per - n) };
+    ev = { id: live.__id, ko: live.title_ko || '', en: live.title_en || live.title_ko || '', to: live.to || '', left: Math.max(0, per - n), theme: live.theme || '' };
+    // 대표 경품 = 상품 목록 첫 번째 중 남아 있는 것 (관리자가 순서로 정함) — 참여 카드에 「최고 경품」으로 표시
+    const used = live.used || {}, tp = (live.prizes || []).find(p => { const q = p.q === null || p.q === undefined || p.q === '' ? null : (parseInt(p.q, 10) || 0); return q === null || q > (parseInt(used[p.id], 10) || 0); });
+    if (tp) { ev.top_ko = tp.ko || ''; ev.top_en = tp.en || tp.ko || ''; }
   }
   return { wins: wins.slice(0, 30), ev };
 }

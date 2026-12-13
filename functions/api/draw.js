@@ -12,7 +12,7 @@
 //    동시에 여러 명이 눌러도 수량을 넘겨 당첨되거나 같은 사람이 두 번 참여할 수 없다.
 //
 // 컬렉션 (관리자 화면 draw-admin.html 이 만들고 고친다 · 보안 규칙은 기본값 「관리자만」 그대로)
-//   draw_events/{id}   title_ko·title_en·from·to(YYYY-MM-DD)·status(live/draft)·mode(my/link/both)·per·valid_days
+//   draw_events/{id}   title_ko·title_en·from·to(YYYY-MM-DD)·status(live/draft)·mode(my/link/both)·theme(''/xmas)·per·valid_days
 //                      notes_ko[]·notes_en[]·prizes[]{id,e,ko,en,sk,se,sn,sne,w,q,bk,be,ck[],ce[],nk[],ne[]}
 //                      used{상품ID: 당첨 수}  ← 이 서버만 고친다 (관리자는 q=총수량만 정함)
 //   draw_entries/{이벤트ID}_{p전화|c고객ID}  n(참여 횟수)·wins[]  ← 같은 사람 중복 참여 막기
@@ -48,7 +48,7 @@ function pubEvent(ev){
     id: ev.__id, title_ko: ev.title_ko || '', title_en: ev.title_en || ev.title_ko || '',
     from: ev.from || '', to: ev.to || '', live: isLive(ev), status: ev.status || 'draft',
     ended: !!(ev.to && ev.to < myToday()), soon: !!(ev.from && ev.from > myToday()),
-    mode: ev.mode || 'both', per: parseInt(ev.per, 10) || 1, valid_days: parseInt(ev.valid_days, 10) || 60,
+    mode: ev.mode || 'both', theme: ev.theme || '', per: parseInt(ev.per, 10) || 1, valid_days: parseInt(ev.valid_days, 10) || 60,
     notes_ko: arr(ev.notes_ko), notes_en: arr(ev.notes_en),
     prizes: (ev.prizes || []).map(p => ({
       id: p.id, e: p.e || '🎁', ko: p.ko || '', en: p.en || p.ko || '', sk: p.sk || '', se: p.se || p.sk || '', sn: p.sn || '', sne: p.sne || p.sn || '',
