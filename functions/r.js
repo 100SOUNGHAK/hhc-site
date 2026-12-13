@@ -13,7 +13,8 @@
 //  이 파일은 미리보기 태그만 바꿉니다. 이동·보안 동작은 r.html · /api/r.js 그대로입니다.
 // ─────────────────────────────────────────────────────────────────────────────
 import { queryEq } from './api/_lib/fs.js';
-import { visitImg } from './api/_lib/vimg.js';   // 날짜·분이 찍힌 그림 (2026-11-21)
+import { visitImg } from './api/_lib/vimg.js';
+import { drawMeta } from './api/_lib/drawog.js';   // 🎯 룰렛 이벤트 링크 미리보기 (2026-12-14)   // 날짜·분이 찍힌 그림 (2026-11-21)
 
 const SITE = 'https://happyhomecare.com.my';
 const OUR_HOSTS = /^(www\.)?happyhomecare\.com\.my$|^hhc-3p8\.pages\.dev$/i;
@@ -103,6 +104,7 @@ async function pageMeta(env, origin, path){
 async function metaFor(env, origin, target){
   let t; try { t = new URL(target, SITE); } catch (_) { return null; }
   if (!OUR_HOSTS.test(t.hostname)) return null;
+  { const dm = await drawMeta(env, t).catch(() => null); if (dm) return dm; }
   // 인보이스 주소는 항상 lang=en 이 붙어 있어, 발송 언어 표시(ml=en)가 있을 때만 영어 (2026-11-21)
   const en = /^\/(hhc-invoice|hhcinvoice|inv)(\.html)?$/i.test(t.pathname) ? t.searchParams.get('ml') === 'en' : isEn(t);
   const f = t.searchParams.get('f') || '';

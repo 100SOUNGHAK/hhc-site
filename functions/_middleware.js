@@ -38,7 +38,8 @@ const EN = {
 //  영어 링크(lang=en · 인보이스는 ml=en · my-en)는 영어 그림. 제목·설명은 페이지 것을 그대로 두고,
 //  페이지에 제목 태그가 없을 때만 아래 이름을 넣습니다.
 // ─────────────────────────────────────────────────────────────────────────────
-import { visitImg } from './api/_lib/vimg.js';   // 날짜·분이 찍힌 그림 (2026-11-21)
+import { visitImg } from './api/_lib/vimg.js';
+import { drawMeta } from './api/_lib/drawog.js';   // 🎯 룰렛 이벤트 링크 미리보기 (2026-12-14)   // 날짜·분이 찍힌 그림 (2026-11-21)
 const DOC = {
   'pay': ['pay', '결제 계좌 안내', 'Payment details'], 'points': ['points', '해피포인트 안내', 'Happy Point'],
   'workpermit': ['permit', '작업방문 등록 안내', 'Work permit'], 'evoucher': ['voucher', '전자상품권 안내', 'E-voucher'],
@@ -145,6 +146,19 @@ export async function onRequest(context){
   const m = /^\/([a-z-]+?)(\.html)?$/.exec(url.pathname);
   const key = m && m[1];
   // 문서 화면: 주소에 ?…가 없을 때(관리자 앱이 여는 인보이스·계약 화면)만 지문을 붙입니다 — 고객 링크는 그대로
+  // 🎯 룰렛 이벤트 링크(/draw?e=…) — 이벤트 이름 · 최고 경품 · 연말 테마 그림으로 (2026-12-14)
+  if (key === 'draw' && url.searchParams.get('e')){
+    const res = await context.next();
+    if (!res.ok || (res.headers.get('content-type') || '').indexOf('text/html') < 0) return res;
+    const dm = await drawMeta(context.env, url).catch(() => null);
+    if (!dm) return res;
+    const set = (v) => ({ element(el){ el.setAttribute('content', v); } });
+    return new HTMLRewriter()
+      .on('meta[property="og:title"], meta[name="twitter:title"]', set(dm.title))
+      .on('meta[property="og:description"], meta[name="twitter:description"]', set(dm.desc))
+      .on('meta[property="og:image"], meta[name="twitter:image"]', set(dm.image))
+      .transform(res);
+  }
   if (key && DOC[key]){ const r = await docPreview(context, url, key); return url.search ? r : withEtag(request, r, true); }
   if (!key || !EN[key] || url.searchParams.get('lang') !== 'en') return withEtag(request, await context.next(), false);
 
