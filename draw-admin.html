@@ -128,6 +128,8 @@ button,input,select,textarea{font-family:inherit}
 .pz .ph .nm{flex:1;min-width:0;font-size:13.5px;font-weight:900;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .pz .ph .pc{font-size:12px;font-weight:900;color:var(--pri);font-variant-numeric:tabular-nums}
 .pz .ph .ar{color:var(--ink3);font-size:12px}
+.pz .ph .tp{flex:none;font-size:11.5px;font-weight:800;border:1.5px solid var(--bdr);background:#fff;color:var(--ink3);border-radius:8px;padding:5px 8px;cursor:pointer;margin-right:5px}
+.pz .ph .tp.on{background:#FFF6DA;border-color:#E3C060;color:#8A6410}
 .pz .ph .cp{flex:none;font-size:11.5px;font-weight:800;border:1.5px solid var(--bdr);background:#fff;color:var(--ink2);border-radius:8px;padding:5px 9px;cursor:pointer}
 .pz.new{border-color:var(--pri);box-shadow:0 0 0 3px rgba(37,99,235,.12)}
 .pz .pb2{padding:12px;display:grid;gap:10px}
@@ -191,7 +193,7 @@ button,input,select,textarea{font-family:inherit}
 <script src="/hhc-kkcard.js"></script>
 <script type="module">
 import { initializeApp } from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-app.js';
-import { getFirestore, collection, doc, setDoc, updateDoc, deleteDoc, onSnapshot, query, where } from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js';
+import { getFirestore, collection, doc, setDoc, updateDoc, deleteDoc, onSnapshot, query, where, getDocs, runTransaction, FieldPath } from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js';
 
 // hhc-auth.js 의 CFG 와 글자 하나까지 같아야 함 (AI-GUIDE 2장)
 const FIREBASE_CFG={
@@ -236,6 +238,20 @@ let db=null,EVS=[],WINS=[],SEL='',TAB='w',FLT='all',QS='',ED=null,DIRTY=false,OP
 const evState=e=>{if(e.status!=='live')return ['draft','임시저장'];const t=myToday();if(e.from&&e.from>t)return ['soon','시작 전'];if(e.to&&e.to<t)return ['end','종료'];return ['live','진행 중'];};
 const cur=()=>EVS.find(e=>e.id===SEL)||null;
 const leftOf=(e,p)=>p.q===null||p.q===undefined||p.q===''?Infinity:Math.max(0,(parseInt(p.q,10)||0)-(parseInt((e.used||{})[p.id],10)||0));
+// 🗑 당첨 삭제 (2026-12-14) — 당첨 기록 · 상품 당첨 수(used) · 고객 참여 횟수를 한 번에 되돌림
+async function delWin(w){
+  const qs=await getDocs(query(collection(db,'draw_entries'),where('wins','array-contains',w.id)));
+  await runTransaction(db,async tx=>{
+    const wr=doc(db,'draw_wins',w.id),er=w.eid?doc(db,'draw_events',w.eid):null;
+    const ws=await tx.get(wr);const es=er?await tx.get(er):null;const ents=[];
+    for(const d of qs.docs){const x=await tx.get(d.ref);if(x.exists())ents.push(x);}
+    if(!ws.exists())return;
+    const pid=w.pid||ws.data().pid;
+    if(es&&es.exists()&&pid){const u=parseInt((es.data().used||{})[pid],10)||0;tx.update(er,new FieldPath('used',String(pid)),Math.max(0,u-1));}
+    ents.forEach(x=>{const d=x.data();tx.update(x.ref,{wins:(d.wins||[]).filter(i=>i!==w.id),n:Math.max(0,(parseInt(d.n,10)||0)-1)});});
+    tx.delete(wr);
+  });
+}
 const winSt=w=>w.void?'void':w.used?'used':(w.exp&&w.exp<myToday()?'exp':'ok');
 const sentAny=w=>!!(w.sent&&(w.sent.wa||w.sent.kk));
 
@@ -291,11 +307,11 @@ function winRow(w){
   return `<li class="${w.void?'void':''}"><div class="r1"><div class="e">${esc(p.e||'🎁')}</div><div class="b"><div class="t">${esc(p.ko||'')}</div>
     <div class="d"><b>${esc(w.name||'')}</b> · ${esc(w.phone||'')}<br><span class="cd">${esc(w.code||'')}</span> · ${esc(fmtAt(w.at))} · ~${esc(w.exp||'')}</div>
     <div class="tg">${tags.join('')}</div></div></div>
-    <div class="acts">${w.void?`<button class="btn" type="button" data-a="unvoid" data-w="${esc(w.id)}">당첨 되살리기</button>`:
+    <div class="acts">${w.void?`<button class="btn" type="button" data-a="unvoid" data-w="${esc(w.id)}">당첨 되살리기</button><button class="btn bad" type="button" data-a="del" data-w="${esc(w.id)}">🗑 당첨 삭제</button>`:
       `<button class="btn wa" type="button" data-a="wa" data-w="${esc(w.id)}">💬 왓츠앱</button><button class="btn kk" type="button" data-a="kk" data-w="${esc(w.id)}">💛 카톡</button>
       ${w.used?`<button class="btn" type="button" data-a="unuse" data-w="${esc(w.id)}">사용 취소</button>`:`<button class="btn pri" type="button" data-a="use" data-w="${esc(w.id)}">✓ 사용 처리</button>`}
       <button class="btn" type="button" data-a="view" data-w="${esc(w.id)}">고객 화면</button>
-      <button class="btn bad" type="button" data-a="void" data-w="${esc(w.id)}">당첨 취소</button>`}</div></li>`;
+      <button class="btn bad" type="button" data-a="del" data-w="${esc(w.id)}">🗑 당첨 삭제</button>`}</div></li>`;
 }
 
 /* ── 발송 문구 (짧은 형식: 인사 → 핵심 → 할 일 → 👉 링크 → 연락처) ── */
@@ -362,7 +378,7 @@ function prizeEd(e,p,i,tw){
   const used=parseInt((e.used||{})[p.id],10)||0,left=leftOf(e,p);
   const pc=left>0?((parseFloat(p.w)||0)/tw*100).toFixed(1)+'%':'소진';
   const o=OPEN===i;
-  return `<div class="pz${p._new?' new':''}" data-i="${i}"><div class="ph" data-open="${i}"><span class="em">${esc(p.e)}</span><span class="nm">${esc(p.ko||'(상품 이름)')}</span><span class="pc">${pc}</span><button class="cp" type="button" data-cp="${i}" title="이 상품을 복사해서 바로 아래에 새로 만듭니다">⧉ 복사</button><span class="ar">${o?'▲':'▼'}</span></div>
+  return `<div class="pz${p._new?' new':''}" data-i="${i}"><div class="ph" data-open="${i}"><span class="em">${esc(p.e)}</span><span class="nm">${esc(p.ko||'(상품 이름)')}</span><span class="pc">${pc}</span><button class="tp${p.top?' on':''}" type="button" data-top="${i}" title="고객 화면 · 안내에 「최고 경품」으로 보여 줄 상품">${p.top?'⭐ 최고':'☆'}</button><button class="cp" type="button" data-cp="${i}" title="이 상품을 복사해서 바로 아래에 새로 만듭니다">⧉ 복사</button><span class="ar">${o?'▲':'▼'}</span></div>
   <div class="pb2"><div class="g4"><label class="lb">비중<input type="number" min="0" step="1" data-p="w" value="${esc(p.w)}"></label><label class="lb">총수량 <small>비우면 무제한</small><input type="number" min="0" data-p="q" value="${p.q===null||p.q===undefined?'':esc(p.q)}" placeholder="무제한"></label><label class="lb">당첨 / 남음<input disabled value="${used} / ${left===Infinity?'∞':left}"></label></div>
   ${o?`<div class="g3"><label class="lb">아이콘<input data-p="e" value="${esc(p.e)}" maxlength="4"></label><label class="lb">상품 이름 (한국어)<input data-p="ko" value="${esc(p.ko)}"></label><label class="lb en">상품 이름 (English)<input data-p="en" value="${esc(p.en)}"></label></div>
   <div class="g4"><label class="lb">룰렛 큰 글자<input data-p="sk" value="${esc(p.sk)}" maxlength="8" placeholder="50%"></label><label class="lb">룰렛 작은 글자<input data-p="sn" value="${esc(p.sn)}" maxlength="8" placeholder="커튼"></label><label class="lb">작은 글자 EN<input data-p="sne" value="${esc(p.sne)}" maxlength="10" placeholder="Curtain"></label></div>
@@ -398,15 +414,20 @@ $('main').addEventListener('click',async ev=>{
     else if(a==='view')window.open(SITE+'/draw?w='+w.id+(w.lang==='en'?'&lang=en':''),'_blank','noopener');
     else if(a==='use'||a==='unuse'){if(!db)return;await updateDoc(doc(db,'draw_wins',w.id),a==='use'?{used:true,used_at:new Date().toISOString()}:{used:false,used_at:''});toast(a==='use'?'사용 처리했습니다':'사용을 취소했습니다');}
     else if(a==='void'){if(!confirm(w.name+' 고객의 「'+((w.prize||{}).ko||'')+'」 당첨을 취소할까요?\n고객 화면에서 더 이상 보이지 않습니다. (상품 수량은 돌아오지 않습니다)'))return;if(db)await updateDoc(doc(db,'draw_wins',w.id),{void:true,void_at:new Date().toISOString()});}
+    else if(a==='del'){const pz=(w.prize||{}).ko||'';
+      if(!confirm(w.name+' 고객의 「'+pz+'」 당첨을 삭제할까요?\n\n· 당첨 기록이 완전히 지워집니다 (고객 화면 · 마이페이지에서도 사라짐)\n· 이 상품의 당첨 수가 1 줄고 남은 수량이 1 늘어납니다\n· 고객의 참여 횟수도 되돌아가 다시 돌릴 수 있습니다'+(w.used?'\n\n⚠️ 이미 사용 처리된 쿠폰입니다'+(w.used_inv?' (인보이스 '+w.used_inv+')':''):'')))return;
+      if(!db)return;try{await delWin(w);toast('당첨을 삭제했습니다');}catch(err){console.error(err);toast('삭제하지 못했습니다 — 다시 시도해 주세요');}}
     else if(a==='unvoid'){if(db)await updateDoc(doc(db,'draw_wins',w.id),{void:false});}
     return;}
   // 편집
   if(!ED)return;
   const sg=t.closest('[data-seg] button');if(sg){const k=sg.parentElement.dataset.seg;ED[k]=sg.dataset.v;setDirty();renderEdit();return;}
   // 상품 복사 — 내용(이름·글자·혜택·조건·유의사항·비중·수량)을 그대로 가져와 바로 아래에 새 상품으로. 당첨 수는 0부터
+  // ⭐ 최고 경품 고르기 (2026-12-14) — 한 상품만. 다시 누르면 해제(그러면 목록 맨 위 남은 상품)
+  const tpb=t.closest('[data-top]');if(tpb){const i=+tpb.dataset.top,on=!ED.prizes[i].top;ED.prizes.forEach((x,j)=>{if(j===i&&on)x.top=true;else delete x.top;});setDirty();renderEdit();return;}
   const cpb=t.closest('[data-cp]');if(cpb){const i=+cpb.dataset.cp,src=ED.prizes[i];if(!src)return;
     ED.prizes.forEach(x=>delete x._new);
-    const c=JSON.parse(JSON.stringify(src));c.id='p'+rid(6);c._new=true;c.ko=(c.ko||'')+' (복사)';if(c.en)c.en=c.en+' (copy)';
+    const c=JSON.parse(JSON.stringify(src));c.id='p'+rid(6);delete c.top;c._new=true;c.ko=(c.ko||'')+' (복사)';if(c.en)c.en=c.en+' (copy)';
     ED.prizes.splice(i+1,0,c);OPEN=i+1;setDirty();renderEdit();
     const el=document.querySelector('.pz[data-i="'+(i+1)+'"]');if(el){el.scrollIntoView({behavior:'smooth',block:'start'});const n=el.querySelector('[data-p="ko"]');if(n)setTimeout(()=>{n.focus();n.select();},350);}
     toast('복사했습니다 — 이름과 내용을 고친 뒤 저장하세요');return;}
@@ -445,7 +466,7 @@ $('saveEv').onclick=async()=>{
     per:Math.max(1,parseInt(e.per,10)||1),valid_days:Math.max(1,parseInt(e.valid_days,10)||60),notes_ko:e.notes_ko||[],notes_en:e.notes_en||[],
     prizes:e.prizes.map(p=>({id:p.id||'p'+rid(6),e:p.e||'🎁',ko:String(p.ko||'').trim(),en:String(p.en||'').trim(),sk:p.sk||'',se:p.se||p.sk||'',sn:p.sn||'',sne:p.sne||'',
       w:Math.max(0,parseFloat(p.w)||0),q:p.q===null||p.q===undefined||p.q===''?null:Math.max(0,parseInt(p.q,10)||0),
-      bk:p.bk||'',be:p.be||'',ck:p.ck||[],ce:p.ce||[],nk:p.nk||[],ne:p.ne||[]})),
+      bk:p.bk||'',be:p.be||'',ck:p.ck||[],ce:p.ce||[],nk:p.nk||[],ne:p.ne||[],top:p.top===true})),
     updated_at:new Date().toISOString()};
   if(!db){toast('미리보기 — 저장 안 됨');return;}
   try{
