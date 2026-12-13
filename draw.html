@@ -79,8 +79,9 @@ button,input{font-family:inherit}
 #whl-svg.go{transition:transform 5.2s cubic-bezier(.12,.66,.1,1)}
 .whl-dots{position:absolute;inset:0;pointer-events:none}
 .whl-dots i{position:absolute;left:50%;top:50%;width:7px;height:7px;margin:-3.5px;border-radius:50%;background:#FFF6D6;box-shadow:0 0 6px 1px rgba(255,216,115,.9)}
-.whl.spin .whl-dots i{animation:drBlink .5s steps(2) infinite}
-.whl.spin .whl-dots i:nth-child(odd){animation-delay:.25s}
+/* 돌아가는 중 = .spn (.spin 은 로딩 동그라미 클래스라 겹치면 룰렛이 22px 로 줄어듦) */
+.whl.spn .whl-dots i{animation:drBlink .5s steps(2) infinite}
+.whl.spn .whl-dots i:nth-child(odd){animation-delay:.25s}
 @keyframes drBlink{50%{opacity:.25}}
 .whl-hub{position:absolute;left:50%;top:50%;width:64px;height:64px;margin:-32px;border-radius:50%;
   background:radial-gradient(circle at 35% 30%,#fff,#F4E3B5 45%,#B08D3A);display:grid;place-items:center;
@@ -282,7 +283,7 @@ body.th-xmas{--xr:#8E1420;--xr2:#5A0A12;--xr3:#B3121F;--xc:#FBF6EE;--xc2:#F3E6CC
 
 @media (prefers-reduced-motion:reduce){
   #whl-svg.go{transition-duration:.8s}
-  .wcard,.wtop:before,.whl.spin .whl-dots i,.whl-ptr.tick,.dsh,.whl.wait #whl-svg{animation:none}
+  .wcard,.wtop:before,.whl.spn .whl-dots i,.whl-ptr.tick,.dsh,.whl.wait #whl-svg{animation:none}
 }
 @media print{#dr-top,#dr-bar{display:none}}
 </style>
@@ -622,14 +623,15 @@ async function spin(link){
   const whl=$('whl'),svg=$('whl-svg'),go=$('dr-go');
   go.disabled=true;go.textContent=L.ready;
   // 서버 응답을 기다리는 동안 천천히 돌림
-  svg.classList.remove('go');svg.style.transform='';whl.classList.add('wait','spin');
+  svg.classList.remove('go');svg.style.transform='';whl.classList.add('wait','spn');
+  try{whl.scrollIntoView({behavior:'smooth',block:'center'});}catch(e){}   // 돌아가는 룰렛이 화면 가운데 보이게
   const body=link?{e:EV.id,name:link.name,phone:link.phone,ch:link.ch,lang:LANG}:{e:EV.id,c:CID,lang:LANG};
   let r=null,j=null;
   try{r=await fetch('/api/draw',{method:'POST',headers:hdrs(),body:JSON.stringify(body)});j=await r.json().catch(()=>null);}catch(e){}
   // 지금 각도에서 이어서 멈추게
   const cur=curAngle(svg);whl.classList.remove('wait');svg.style.transform=`rotate(${cur}deg)`;ROT=cur;
   if(!j||!j.ok){
-    whl.classList.remove('spin');SPIN=false;
+    whl.classList.remove('spn');SPIN=false;
     const er=j&&j.error;
     const map={limit:'err_limit','sold-out':'err_soldout',ended:'err_ended','not-live':'err_ended',mode:'err_mode','admin-preview':'err_admin',busy:'err_busy','too-many':'err_busy',auth:'needAuthS'};
     if(er==='limit'&&j.wins){j.wins.forEach(saveLocal);if(ME&&ME.auth){ME.left=0;ME.wins=j.wins;}}
@@ -646,7 +648,7 @@ async function spin(link){
   go.textContent=L.spinning;
   const reduce=matchMedia('(prefers-reduced-motion:reduce)').matches,dur=reduce?800:5200,t0=performance.now();
   if(!reduce){const ptr=$('ptr');const tick=()=>{const k=(performance.now()-t0)/dur;if(k>=1||!ptr)return;ptr.classList.remove('tick');void ptr.offsetWidth;ptr.classList.add('tick');setTimeout(tick,60+k*k*420);};tick();}
-  setTimeout(()=>{SPIN=false;whl.classList.remove('spin');LAST={w,link:j.link,via:link?'link':'my',ch:link?link.ch:''};showWin();render();},dur+150);
+  setTimeout(()=>{SPIN=false;whl.classList.remove('spn');LAST={w,link:j.link,via:link?'link':'my',ch:link?link.ch:''};showWin();render();},dur+150);
 }
 // 🧪 시험 돌리기 — 서버와 같은 방식(남은 수량 있고 비중>0 인 상품 중 비중대로)으로 이 화면에서만 뽑는다
 function testSpin(){
@@ -655,7 +657,7 @@ function testSpin(){
   if(!pool.length){toast(L.err_soldout);return;}
   const tot=pool.reduce((s,x)=>s+(parseFloat(x.p.w)||0),0);let r=Math.random()*tot,pk=pool[pool.length-1];
   for(const x of pool){r-=(parseFloat(x.p.w)||0);if(r<0){pk=x;break;}}
-  SPIN=true;const whl=$('whl'),svg=$('whl-svg'),go=$('dr-go');go.disabled=true;whl.classList.add('spin');
+  SPIN=true;const whl=$('whl'),svg=$('whl-svg'),go=$('dr-go');go.disabled=true;whl.classList.add('spn');try{whl.scrollIntoView({behavior:'smooth',block:'center'});}catch(e){}
   const p=pk.p,w={id:'test',eid:EV.id,code:'TEST-'+String(Math.floor(Math.random()*1e6)).padStart(6,'0'),at:new Date().toISOString(),
     exp:(()=>{const d=new Date(Date.now()+8*3600e3);d.setUTCDate(d.getUTCDate()+(EV.valid_days||60));return d.toISOString().slice(0,10);})(),
     used:false,prize:{e:p.e,ko:p.ko,en:p.en,bk:p.bk,be:p.be,ck:p.ck,ce:p.ce,nk:p.nk,ne:p.ne},notes_ko:EV.notes_ko,notes_en:EV.notes_en,ev_ko:EV.title_ko,ev_en:EV.title_en};
@@ -664,7 +666,7 @@ function testSpin(){
   go.textContent=L.spinning;
   const reduce=matchMedia('(prefers-reduced-motion:reduce)').matches,dur=reduce?800:5200,t0=performance.now();
   if(!reduce){const ptr=$('ptr');const tick=()=>{const k=(performance.now()-t0)/dur;if(k>=1||!ptr)return;ptr.classList.remove('tick');void ptr.offsetWidth;ptr.classList.add('tick');setTimeout(tick,60+k*k*420);};tick();}
-  setTimeout(()=>{SPIN=false;whl.classList.remove('spin');LAST={w,link:'',via:'link',ch:'wa'};showWin();render();},dur+150);}
+  setTimeout(()=>{SPIN=false;whl.classList.remove('spn');LAST={w,link:'',via:'link',ch:'wa'};showWin();render();},dur+150);}
 function curAngle(el){const m=getComputedStyle(el).transform;if(!m||m==='none')return ROT%360;const v=m.match(/matrix\(([^)]+)\)/);if(!v)return ROT%360;const [a,b]=v[1].split(',').map(parseFloat);let d=Math.atan2(b,a)*180/Math.PI;if(d<0)d+=360;return d;}
 
 /* ── 축하 ── */
