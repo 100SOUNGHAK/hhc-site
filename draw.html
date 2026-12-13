@@ -198,6 +198,8 @@ button,input{font-family:inherit}
 .dwrn li{color:#7A4B00}
 .dwrn li:before{background:#E8A838}
 
+/* 🧪 시험 모드 띠 */
+.tsb{background:#FEF9EC;color:#8f6f28;border-radius:12px;padding:10px 12px;font-size:13px;font-weight:800;margin-bottom:10px;box-shadow:inset 0 0 0 1px #E3C98A}
 /* 당첨 축하 */
 #dr-win{position:fixed;inset:0;z-index:100;display:none;align-items:center;justify-content:center;padding:20px;background:rgba(8,23,43,.62);backdrop-filter:blur(3px);-webkit-backdrop-filter:blur(3px)}
 #dr-win.on{display:flex}
@@ -274,6 +276,9 @@ body.th-xmas{--xr:#8E1420;--xr2:#5A0A12;--xr3:#B3121F;--xc:#FBF6EE;--xc2:#F3E6CC
 .th-xmas #dr-bar button{background:linear-gradient(160deg,var(--xr3),var(--xr));color:#fff;box-shadow:0 8px 18px -8px rgba(142,20,32,.8),inset 0 1px 0 rgba(255,255,255,.22)}
 .th-xmas #dr-bar button.sec{background:#fff;color:var(--xr);border:1.5px solid var(--xr);box-shadow:none}
 .th-xmas .wtop{background:linear-gradient(160deg,var(--xr3),var(--xr2))}
+.th-xmas .wbtn button{border-color:var(--xr);color:var(--xr)}
+.th-xmas .wbtn .prim{background:linear-gradient(160deg,var(--xr3),var(--xr));color:#fff}
+.th-xmas .wdet{color:var(--xr)}
 
 @media (prefers-reduced-motion:reduce){
   #whl-svg.go{transition-duration:.8s}
@@ -333,6 +338,7 @@ const SITE='https://happyhomecare.com.my';
 const P0=new URLSearchParams(location.search);
 let LANG=P0.get('lang')==='en'?'en':'ko';
 const W_ID=(P0.get('w')||'').trim();
+const TEST=P0.get('test')==='1';   // 🧪 관리자 「시험 돌리기」 — 화면 안에서만 추첨, 서버에 기록 안 함
 const E_ID=(P0.get('e')||'').trim();
 let CID=(P0.get('c')||'').trim();
 if(!CID){try{const o=JSON.parse(localStorage.getItem('hhc_my_last')||'null');CID=(o&&o.c)||localStorage.getItem('hhc_myc_last')||'';}catch(e){}CID=String(CID||'');}
@@ -417,11 +423,13 @@ const evWins=()=>{
   return EV?localWins().filter(w=>w.eid===EV.id):[];};
 const leftNow=()=>{
   if(!EV)return 0;
+  if(TEST)return EV.per;
   if(ME&&ME.auth)return ME.left;
   if(FORCE0)return 0;   // 서버가 「이미 참여」라고 알려 줌
   // 링크 참여: 이 기기에서 받은 수로 어림 (실제 판정은 서버)
   return Math.max(0,EV.per-evWins().length);};
 const canJoin=()=>{
+  if(TEST)return !!EV;
   if(!EV||!EV.live)return false;
   if(EV.mode==='my')return !!(ME&&ME.auth);
   if(EV.mode==='link')return true;
@@ -475,7 +483,8 @@ function render(){
     if(CID&&ME&&ME.auth===false)block=emptyBox('🔐',L.needAuth,L.needAuthS,'/my.html?c='+encodeURIComponent(CID)+(en()?'&lang=en':''),L.goMy);
     else block=emptyBox('📱',L.myOnly,L.myOnlyS);}
   const left=leftNow();
-  app.innerHTML=hero()+(block||
+  if(TEST)block='';
+  app.innerHTML=(TEST?`<div class="tsb">🧪 ${en()?'Test mode · nothing is saved':'시험 모드 · 기록되지 않고 상품 수량도 줄지 않습니다'}</div>`:'')+hero()+(block||
     `<div class="whl" id="whl">
       <svg class="whl-ptr" id="ptr" viewBox="0 0 34 44" aria-hidden="true"><defs><linearGradient id="pg" x1="0" x2="1"><stop offset="0" stop-color="#F4E3B5"/><stop offset=".5" stop-color="#C9A44C"/><stop offset="1" stop-color="#8F6F28"/></linearGradient></defs><path d="M17 43 L3 12 A14 14 0 1 1 31 12 Z" fill="url(#pg)" stroke="#fff" stroke-width="2"/><circle cx="17" cy="14" r="5" fill="#0E2350"/></svg>
       <div class="whl-rim"></div>
@@ -488,7 +497,8 @@ function render(){
   if(!block){
     bar.hidden=false;
     go.disabled=SPIN;go.className=left>0?'':'sec';
-    go.textContent=SPIN?L.spinning:left>0?L.go:L.done;}
+    go.textContent=SPIN?L.spinning:left>0?L.go:L.done;
+    if(TEST&&!SPIN){go.className='';go.textContent=L.go;}}
 }
 function hero(){
   const L=t(),left=leftNow();
@@ -600,6 +610,7 @@ $('j-ok').onclick=()=>{
 $('dr-go').onclick=()=>{
   if(VIEW!=='ev'||SPIN)return;
   if(leftNow()<=0){const wl=$('winList');if(wl)wl.scrollIntoView({behavior:'smooth',block:'center'});return;}
+  if(TEST)return testSpin();
   if(viaMy())spin(null);else joinOpen();};
 
 function toast(msg){let el=$('dr-toast');if(!el){el=document.createElement('div');el.id='dr-toast';
@@ -637,6 +648,23 @@ async function spin(link){
   if(!reduce){const ptr=$('ptr');const tick=()=>{const k=(performance.now()-t0)/dur;if(k>=1||!ptr)return;ptr.classList.remove('tick');void ptr.offsetWidth;ptr.classList.add('tick');setTimeout(tick,60+k*k*420);};tick();}
   setTimeout(()=>{SPIN=false;whl.classList.remove('spin');LAST={w,link:j.link,via:link?'link':'my',ch:link?link.ch:''};showWin();render();},dur+150);
 }
+// 🧪 시험 돌리기 — 서버와 같은 방식(남은 수량 있고 비중>0 인 상품 중 비중대로)으로 이 화면에서만 뽑는다
+function testSpin(){
+  const L=t();if(SPIN)return;
+  const pool=EV.prizes.map((p,i)=>({p,i})).filter(x=>!x.p.out&&(parseFloat(x.p.w)||0)>0);
+  if(!pool.length){toast(L.err_soldout);return;}
+  const tot=pool.reduce((s,x)=>s+(parseFloat(x.p.w)||0),0);let r=Math.random()*tot,pk=pool[pool.length-1];
+  for(const x of pool){r-=(parseFloat(x.p.w)||0);if(r<0){pk=x;break;}}
+  SPIN=true;const whl=$('whl'),svg=$('whl-svg'),go=$('dr-go');go.disabled=true;whl.classList.add('spin');
+  const p=pk.p,w={id:'test',eid:EV.id,code:'TEST-'+String(Math.floor(Math.random()*1e6)).padStart(6,'0'),at:new Date().toISOString(),
+    exp:(()=>{const d=new Date(Date.now()+8*3600e3);d.setUTCDate(d.getUTCDate()+(EV.valid_days||60));return d.toISOString().slice(0,10);})(),
+    used:false,prize:{e:p.e,ko:p.ko,en:p.en,bk:p.bk,be:p.be,ck:p.ck,ce:p.ce,nk:p.nk,ne:p.ne},notes_ko:EV.notes_ko,notes_en:EV.notes_en,ev_ko:EV.title_ko,ev_en:EV.title_en};
+  const n=EV.prizes.length,seg=360/n,jit=(Math.random()-.5)*seg*.6,target=((-pk.i*seg-(ROT%360))%360+360)%360;
+  ROT+=360*6+target+jit;svg.classList.remove('go');void svg.offsetWidth;svg.classList.add('go');svg.style.transform=`rotate(${ROT}deg)`;
+  go.textContent=L.spinning;
+  const reduce=matchMedia('(prefers-reduced-motion:reduce)').matches,dur=reduce?800:5200,t0=performance.now();
+  if(!reduce){const ptr=$('ptr');const tick=()=>{const k=(performance.now()-t0)/dur;if(k>=1||!ptr)return;ptr.classList.remove('tick');void ptr.offsetWidth;ptr.classList.add('tick');setTimeout(tick,60+k*k*420);};tick();}
+  setTimeout(()=>{SPIN=false;whl.classList.remove('spin');LAST={w,link:'',via:'link',ch:'wa'};showWin();render();},dur+150);}
 function curAngle(el){const m=getComputedStyle(el).transform;if(!m||m==='none')return ROT%360;const v=m.match(/matrix\(([^)]+)\)/);if(!v)return ROT%360;const [a,b]=v[1].split(',').map(parseFloat);let d=Math.atan2(b,a)*180/Math.PI;if(d<0)d+=360;return d;}
 
 /* ── 축하 ── */
@@ -646,6 +674,7 @@ function showWin(){
   $('w-code').textContent=w.code;
   $('w-exp').textContent=en()?L.until+fmtFull(w.exp):fmtFull(w.exp)+'\n'+L.until;
   $('w-sent').textContent=LAST.via==='my'?L.sentMy:(LAST.ch==='kk'?L.sentKk:L.sentWa);
+  if(TEST)$('w-sent').textContent=en()?'Test spin — no prize was recorded.':'시험 돌리기라서 당첨이 기록되지 않았습니다.';
   ['w-det','w-close'].forEach(id=>{const el=$(id);el.textContent=L[el.dataset.t];});
   const mb=$('w-more');
   if(LAST.via==='my'&&CID){mb.textContent=L.toMy;mb.onclick=()=>{location.href='/my.html?c='+encodeURIComponent(CID)+(en()?'&lang=en':'');};}
@@ -680,6 +709,17 @@ addEventListener('keydown',e=>{if(e.key==='Escape'){closeDet();joinClose();$('dr
 /* ── 시작 ── */
 (async function boot(){
   render();
+  if(TEST){   // 🧪 관리 화면이 보내 주는 이벤트 설정을 받아 그린다 (같은 사이트에서 연 창만)
+    const left=(e,p)=>{const q=p.q===null||p.q===undefined||p.q===''?null:(parseInt(p.q,10)||0);return q===null?Infinity:q-(parseInt((e.used||{})[p.id],10)||0);};
+    const A=v=>Array.isArray(v)?v.filter(x=>String(x||'').trim()):[];
+    addEventListener('message',m=>{
+      if(m.origin!==location.origin||!m.data||m.data.t!=='hhc-draw-test')return;const e=m.data.ev||{};
+      EV={id:e.id||'test',title_ko:e.title_ko||'',title_en:e.title_en||e.title_ko||'',from:e.from||'',to:e.to||'',live:true,status:'live',ended:false,soon:false,
+        mode:'link',theme:e.theme||'',per:parseInt(e.per,10)||1,valid_days:parseInt(e.valid_days,10)||60,notes_ko:A(e.notes_ko),notes_en:A(e.notes_en).length?A(e.notes_en):A(e.notes_ko),
+        prizes:(e.prizes||[]).map(p=>({id:p.id,e:p.e||'🎁',ko:p.ko||'',en:p.en||p.ko||'',sk:p.sk||'',se:p.se||p.sk||'',sn:p.sn||'',sne:p.sne||p.sn||'',w:p.w,
+          bk:p.bk||'',be:p.be||p.bk||'',ck:A(p.ck),ce:A(p.ce).length?A(p.ce):A(p.ck),nk:A(p.nk),ne:A(p.ne).length?A(p.ne):A(p.nk),out:left(e,p)<=0}))};
+      ME=null;VIEW='ev';xmasOn();render();});
+    return;}
   try{
     if(W_ID){
       const r=await fetch('/api/draw?w='+encodeURIComponent(W_ID),{cache:'no-store'});const j=await r.json().catch(()=>null);
