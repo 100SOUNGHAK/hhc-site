@@ -21,9 +21,27 @@ const PROJECT = 'happywork-packageplan';
 export const ADMIN_EMAILS = ['kopeco100@gmail.com'];
 const TOK_DAYS = 365;   // 한 번 인증하면 이 휴대폰에서 1년 동안 다시 묻지 않음 (열 때마다 연장)
 
-export function authOn(env){
+// 🔐 2026-12-13 「뒷자리 4개」 방식 추가 — Twilio(문자) 없이도 본인 확인이 켜짐
+//   · 서명 열쇠: MY_AUTH_SECRET 이 있으면 그것, 없으면 서버에 이미 있는 FIREBASE_PRIVATE_KEY 에서 만들어 씀
+//     → 따로 넣을 환경변수 없이 올리기만 하면 켜짐.  끄려면 환경변수 MY_AUTH=off
+//   · Twilio 키 4개가 모두 있으면 예전처럼 문자 인증코드(sms), 없으면 전화번호 뒷자리 4개(pin)
+let _sec = null, _secSrc = '';
+export async function secretOf(env){
+  if (env && env.MY_AUTH_SECRET) return env.MY_AUTH_SECRET;
+  const k = (env && env.FIREBASE_PRIVATE_KEY) || '';
+  if (!k) return '';
+  if (_sec && _secSrc === k) return _sec;
+  const h = await crypto.subtle.digest('SHA-256', new TextEncoder().encode('hhc-my-auth|' + k));
+  _secSrc = k; _sec = b64u(h); return _sec;
+}
+export function smsOn(env){
   return !!(env && env.TWILIO_ACCOUNT_SID && env.TWILIO_AUTH_TOKEN && env.TWILIO_VERIFY_SID && env.MY_AUTH_SECRET);
 }
+export function authOn(env){
+  if (!env || String(env.MY_AUTH || '').toLowerCase() === 'off') return false;
+  return !!(env.MY_AUTH_SECRET || env.FIREBASE_PRIVATE_KEY);
+}
+export function howOf(env){ return smsOn(env) ? 'sms' : 'pin'; }
 
 // 고객상세 전화번호 → 국제 형식(+60…). 한국 번호(+82…)는 + 가 붙어 있을 때 그대로 씀
 export function e164(raw){
@@ -37,6 +55,14 @@ export function e164(raw){
   if (d.startsWith('0')) return '+60' + d.slice(1);
   return '+60' + d;   // 12-3456789 처럼 0 없이 적은 말레이시아 번호
 }
+// +60123456789 → +60 12-•••-••••  (뒷자리 4개를 묻는 방식이라 뒷자리는 보여 주지 않음)
+export function maskPin(p){
+  const d = String(p || '').replace(/[^0-9]/g, '');
+  if (d.length < 7) return '•••';
+  const cc = d.startsWith('60') ? '60' : d.startsWith('82') ? '82' : d.slice(0, 2);
+  return '+' + cc + ' ' + d.slice(cc.length).slice(0, 2) + '-•••-••••';
+}
+export function last4(p){ return String(p || '').replace(/[^0-9]/g, '').slice(-4); }
 // +60123456789 → +60 12-***-6789
 export function maskPhone(p){
   const d = String(p || '').replace(/[^0-9]/g, '');
@@ -54,21 +80,45 @@ async function hmac(secret, data){
   const k = await crypto.subtle.importKey('raw', enc.encode(secret), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
   return b64u(await crypto.subtle.sign('HMAC', k, enc.encode(data)));
 }
-async function phoneTag(env, phone){ return (await hmac(env.MY_AUTH_SECRET, 'ph|' + pn(phone))).slice(0, 16); }
+async function phoneTag(env, phone){ return (await hmac(await secretOf(env), 'ph|' + pn(phone))).slice(0, 16); }
 function same(a, b){ a = String(a); b = String(b); if (a.length !== b.length) return false; let r = 0; for (let i = 0; i < a.length; i++) r |= a.charCodeAt(i) ^ b.charCodeAt(i); return r === 0; }
 
-export async function makeTok(env, cid, phone){
+// 열쇠 = 고객번호 + 전화번호 지문 + 기기 차례(my_dev_v).
+//   관리자 앱 「기기 초기화」가 my_dev_v 를 1 올리면 지금까지 확인한 모든 휴대폰의 열쇠가 한꺼번에 무효가 됨.
+const devV = m => parseInt(m && m.my_dev_v, 10) || 0;
+export async function makeTok(env, cid, m){
   const now = Math.floor(Date.now() / 1000);
-  const body = b64u(enc.encode(JSON.stringify({ c: cid, ph: await phoneTag(env, phone), iat: now, exp: now + TOK_DAYS * 86400 })));
-  return body + '.' + await hmac(env.MY_AUTH_SECRET, body);
+  const body = b64u(enc.encode(JSON.stringify({ c: cid, ph: await phoneTag(env, m.phone), v: devV(m), iat: now, exp: now + TOK_DAYS * 86400 })));
+  return body + '.' + await hmac(await secretOf(env), body);
 }
-export async function checkTok(env, tok, cid, phone){
+// 🍎 설치 연결표(hk) — 아이폰은 홈 화면 앱이 Safari 와 저장 공간이 따로라, 설치할 때의 주소에 이 표를 실어 보냄.
+//   앱이 처음 열릴 때 이 표를 열쇠로 바꿔 받음 → 앱에서 다시 묻지 않음. 1시간만 유효.
+const HK_SEC = 3600;
+export async function makeHk(env, cid, m){
+  const now = Math.floor(Date.now() / 1000);
+  const body = b64u(enc.encode(JSON.stringify({ k: 'hk', c: cid, ph: await phoneTag(env, m.phone), v: devV(m), exp: now + HK_SEC })));
+  return body + '.' + await hmac(await secretOf(env), body);
+}
+async function readSigned(env, tok){
   const [body, sig] = String(tok || '').split('.');
-  if (!body || !sig) return false;
-  if (!same(sig, await hmac(env.MY_AUTH_SECRET, body))) return false;
-  let p; try { p = JSON.parse(new TextDecoder().decode(unb64u(body))); } catch (e) { return false; }
+  if (!body || !sig) return null;
+  if (!same(sig, await hmac(await secretOf(env), body))) return null;
+  try { return JSON.parse(new TextDecoder().decode(unb64u(body))); } catch (e) { return null; }
+}
+async function okFor(env, p, cid, m){
   if (!p || p.c !== cid || !(p.exp > Date.now() / 1000)) return false;
-  return same(p.ph, await phoneTag(env, phone));
+  if ((parseInt(p.v, 10) || 0) !== devV(m)) return false;
+  return same(p.ph, await phoneTag(env, m.phone));
+}
+export async function checkTok(env, tok, cid, m){
+  const p = await readSigned(env, tok);
+  if (!p || p.k) return false;
+  return okFor(env, p, cid, m);
+}
+export async function checkHk(env, hk, cid, m){
+  const p = await readSigned(env, hk);
+  if (!p || p.k !== 'hk') return false;
+  return okFor(env, p, cid, m);
 }
 
 // ── 관리자 로그인 토큰(Firebase ID 토큰) 확인 — 관리자 미리보기용 ─────────────
@@ -104,8 +154,9 @@ export async function gateMy(env, req, cid, m){
   const ph = e164(m && m.phone);
   if (!ph || pn(m.phone).length < 7) return { ok: true, mode: 'nophone' };
   if (await isAdminReq(req)) return { ok: true, mode: 'admin' };
-  if (await checkTok(env, req.headers.get('X-HHC-My'), cid, m.phone)) return { ok: true, mode: 'tok' };
-  return { ok: false, mask: maskPhone(ph) };
+  if (await checkTok(env, req.headers.get('X-HHC-My'), cid, m)) return { ok: true, mode: 'tok' };
+  const how = howOf(env);
+  return { ok: false, how, mask: how === 'pin' ? maskPin(ph) : maskPhone(ph) };
 }
 
 // ── Twilio Verify ───────────────────────────────────────────────────────────

@@ -10,7 +10,7 @@
 // ─────────────────────────────────────────────────────────────────────────────
 import { getDoc, listAll, batchGet, queryEq, json, fail, rateLimited, nn, pn } from './_lib/fs.js';
 import { refCfg, ensureRefCode, maskName } from './_lib/ref.js';
-import { gateMy } from './_lib/myauth.js';
+import { gateMy, makeHk } from './_lib/myauth.js';
 
 const PICK = {   // 각 문서에서 고객명·전화를 읽는 자리
   invoices:    x => [x.customer && x.customer.name, x.customer && x.customer.phone],
@@ -59,8 +59,11 @@ export async function onRequestGet(context){
   // 🔐 본인 확인 (2026-11-19) — 인증이 켜져 있고 번호가 등록된 고객은 「마이페이지 열쇠」가 있어야 자료를 내줌
   let gate;
   try { gate = await gateMy(env, request, CID, m); } catch (e) { return fail('server-error', 500); }
-  if (!gate.ok) return json({ ok: false, error: 'auth', mask: gate.mask }, 401);
-  delete m.my_auth_at; delete m.my_auth_n;
+  if (!gate.ok) return json({ ok: false, error: 'auth', how: gate.how, mask: gate.mask }, 401);
+  // 🍎 아이폰 홈 화면 설치용 연결표 (본인 확인으로 연 경우만, 1시간 유효 — _lib/myauth.js makeHk)
+  let hk = '';
+  if (gate.mode === 'tok') { try { hk = await makeHk(env, CID, m); } catch (e) {} }
+  for (const k of ['my_auth_at', 'my_auth_n', 'my_dev_v', 'my_pin_fail', 'my_pin_lock', 'my_pin_locks', 'my_reset_at']) delete m[k];
 
   const keys = [nn(m.name)].concat((m.aliases || []).map(nn)).filter(Boolean);
   const mp = pn(m.phone);
@@ -123,6 +126,7 @@ export async function onRequestGet(context){
     const out = {
       ok: true,
       auth: gate.mode,
+      hk,
       m,
       ref: { on: rc.on, pts: rc.pts, newOn: rc.newOn && rc.newPts > 0, newPts: rc.newPts, code: refCode, list: refs },
       ptStart: String((ps && ps.pt_start) || ''),
