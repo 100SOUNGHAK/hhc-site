@@ -478,7 +478,8 @@ button:active{transform:scale(.97)}
   background:linear-gradient(135deg,#0E2350,#16346E);color:#fff;box-shadow:0 6px 14px -6px rgba(14,35,80,.55)}
 .pn-btn:active{transform:scale(.985)}
 .pn-btn[disabled]{opacity:.6}
-.pnc .pn-hint{margin-top:8px;font-size:11px;line-height:1.55;color:#8A5A00;background:#FFF7E0;border-radius:8px;padding:8px 10px;word-break:keep-all}
+.pnc .pn-hint{margin-top:9px;font-size:11.5px;line-height:1.6;color:#6B4A00;background:#FFF7E0;border-radius:10px;padding:10px 12px;word-break:keep-all}
+.pnc .pn-hint ol{margin:6px 0 4px;padding-left:20px}.pnc .pn-hint li{margin:3px 0}.pnc .pn-hh{font-weight:800}.pnc .pn-hf{color:#8A6A20;font-size:11px}
 .pn-row{display:flex;align-items:center;gap:10px}
 .pn-row>div{flex:1;min-width:0}
 .pn-off{flex:none;border:1px solid #C7E6D4;background:#fff;color:#4E7D64;font-family:inherit;font-size:11px;font-weight:800;padding:6px 10px;border-radius:9px;cursor:pointer}
@@ -2389,24 +2390,36 @@ async function pnPaint(){
   if(IS_APP&&perm==='default')pnSheet();
 }
 // 알림 켜기 (카드 버튼 · 알림 받기 창 버튼 공통) — 버튼을 누른 순간에만 휴대폰 허용창을 띄울 수 있음
-let _pnPermP=null;   // 아직 대답 없는 허용 요청 (조용한 허용창: 주소창 종 표시로만 나오는 폰)
+let _pnBusy=false,_pnLate=false;
+let _pnPermP=null;   // 아직 대답 없는 허용 요청 (조용한 허용창: 화면에 안 보이게 뜨는 폰)
+function pnAsk(){   // 누를 때마다 새로 허용을 물어봄 — 예전 요청이 멈춰 있어도 새 요청이 창을 띄울 수 있게
+  const np=new Promise(res=>{
+    try{const q=Notification.requestPermission(v=>res(v));if(q&&q.then)q.then(res,()=>res(Notification.permission));}catch(e){res(Notification.permission);}
+  });
+  np.then(v=>{if(_pnPermP===np)_pnPermP=null;pnLateDone(v);});
+  _pnPermP=np;return np;
+}
+function pnLateDone(v){   // 늦게 허용(또는 설정에서 허용)한 경우 자동으로 이어서 켬
+  v=v||((typeof Notification!=='undefined')?Notification.permission:'default');
+  if(!_pnLate||v==='default')return;
+  _pnLate=false;
+  if(v==='granted'&&!_pnBusy)pnOn(null);else pnPaint();
+}
 async function pnOn(b){
   const L=PN_T[LANG]||PN_T.ko;
-  if(b){b.disabled=true;b.textContent=L.busy;}
   let ok=false,step='perm';
+  if(Notification.permission!=='granted'&&_pnLate){   // 이미 한 번 멈췄으면 또 기다리게 하지 않고 바로 방법 안내
+    pnAsk();pnHint(true);if(b){b.disabled=false;b.textContent='🔔 '+L.retry;}
+    return false;
+  }
+  if(b){b.disabled=true;b.textContent=L.busy;}
   try{
     if(Notification.permission!=='granted'){
-      if(!_pnPermP){
-        _pnPermP=new Promise(res=>{
-          try{const q=Notification.requestPermission(v=>res(v));if(q&&q.then)q.then(res,()=>res(Notification.permission));}catch(e){res(Notification.permission);}
-        });
-        _pnPermP.then(v=>{_pnPermP=null;if(!_pnLate)return;_pnLate=false;if(v==='granted'&&!_pnBusy)pnOn(null);else pnPaint();});
-      }
       let p;
-      try{p=await pnTO(_pnPermP,12000,'perm');}
-      catch(e){_pnLate=true;   // 허용창이 화면에 안 보이게 뜬 경우 — 기다림을 멈추고 안내, 나중에 허용하면 자동으로 이어서 켬
+      try{p=await pnTO(pnAsk(),10000,'perm');}
+      catch(e){_pnLate=true;   // 허용창이 안 보이게 뜬 경우 — 기다림을 멈추고 방법 안내, 나중에 허용하면 자동으로 이어서 켬
         if(b){b.disabled=false;b.textContent='🔔 '+L.retry;}
-        pnHint(L.wait);return false;
+        pnHint(true);return false;
       }
       if(p!=='granted'){pnSheetClose();pnPaint();return false;}
     }
@@ -2433,13 +2446,28 @@ async function pnOn(b){
   pnPaint();
   return ok;
 }
-let _pnBusy=false,_pnLate=false;
-function pnHint(t){
+function pnHint(){
   const el=document.getElementById('pn-card');if(!el)return;
+  const en=LANG==='en';
+  const IS_A=/Android/i.test(navigator.userAgent);
+  let st;
+  if(IS_APP&&IS_A)st=en?['Long-press the <b>Happy Home</b> app icon on your home screen','Tap <b>ⓘ App info</b> → <b>Notifications</b>','Turn notifications <b>On</b>, then come back here']
+                     :['홈 화면의 <b>해피홈케어</b> 앱 아이콘을 길게 누르기','<b>ⓘ 앱 정보</b> → <b>알림</b> 누르기','알림을 <b>켜기(허용)</b> 한 뒤 이 화면으로 돌아오기'];
+  else if(IS_APP&&IS_IOS)st=en?['Open iPhone <b>Settings</b> → <b>Notifications</b>','Find <b>Happy Home</b> (or 해피홈케어)','Turn on <b>Allow Notifications</b>, then come back here']
+                     :['아이폰 <b>설정</b> → <b>알림</b> 열기','<b>해피홈케어</b>(또는 Happy Home) 찾기','<b>알림 허용</b>을 켠 뒤 이 화면으로 돌아오기'];
+  else st=en?['Tap the 🔒 or ⋮ in the address bar → <b>Site settings</b> (Permissions)','Set <b>Notifications</b> to <b>Allow</b>','Come back to this page']
+            :['주소창의 🔒(또는 ⋮) → <b>사이트 설정</b>(권한) 누르기','<b>알림</b>을 <b>허용</b>으로 바꾸기','이 화면으로 돌아오기'];
   let h=el.querySelector('.pn-hint');if(!h){h=document.createElement('div');h.className='pn-hint';el.appendChild(h);}
-  h.textContent=t;
-  const sb=document.querySelector('#pn-ov .pn-sh-nt');if(sb)sb.textContent=t;
+  h.innerHTML='<div class="pn-hh">'+(en?'Your phone didn’t show the “Allow” window. You can turn it on like this:':'휴대폰이 「허용」 창을 띄우지 않았어요. 이렇게 켜 주세요:')+'</div>'+
+    '<ol>'+st.map(x=>'<li>'+x+'</li>').join('')+'</ol>'+
+    '<div class="pn-hf">'+(en?'Notifications turn on automatically when you come back.':'돌아오면 알림이 자동으로 켜져요.')+'</div>';
+  pnSheetClose();
+  try{h.scrollIntoView({block:'nearest',behavior:'smooth'});}catch(e){}
 }
+// 설정에서 허용하고 돌아오면 자동으로 이어서 켬
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')setTimeout(()=>pnLateDone(),400);});
+window.addEventListener('focus',()=>setTimeout(()=>pnLateDone(),400));
+try{navigator.permissions&&navigator.permissions.query({name:'notifications'}).then(ps=>{ps.onchange=()=>pnLateDone();}).catch(()=>{});}catch(e){}
 // ── 📲 알림 받기 창 (앱으로 열었을 때만 · 「나중에」 누르면 3일 동안 안 뜸 · 한 번 열 때 한 번만) ──
 const PN_SNOOZE='hhc_pn_later',PN_SNOOZE_MS=3*86400e3;
 let _pnSheetShown=false;
