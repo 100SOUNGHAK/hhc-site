@@ -191,7 +191,7 @@ button,input,select,textarea{font-family:inherit}
 <script src="/hhc-kkcard.js"></script>
 <script type="module">
 import { initializeApp } from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-app.js';
-import { getFirestore, collection, doc, setDoc, updateDoc, deleteDoc, onSnapshot, query, where } from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js';
+import { getFirestore, collection, doc, setDoc, updateDoc, deleteDoc, onSnapshot, query, where, getDocs, runTransaction, FieldPath } from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js';
 
 // hhc-auth.js 의 CFG 와 글자 하나까지 같아야 함 (AI-GUIDE 2장)
 const FIREBASE_CFG={
@@ -236,6 +236,20 @@ let db=null,EVS=[],WINS=[],SEL='',TAB='w',FLT='all',QS='',ED=null,DIRTY=false,OP
 const evState=e=>{if(e.status!=='live')return ['draft','임시저장'];const t=myToday();if(e.from&&e.from>t)return ['soon','시작 전'];if(e.to&&e.to<t)return ['end','종료'];return ['live','진행 중'];};
 const cur=()=>EVS.find(e=>e.id===SEL)||null;
 const leftOf=(e,p)=>p.q===null||p.q===undefined||p.q===''?Infinity:Math.max(0,(parseInt(p.q,10)||0)-(parseInt((e.used||{})[p.id],10)||0));
+// 🗑 당첨 삭제 (2026-12-14) — 당첨 기록 · 상품 당첨 수(used) · 고객 참여 횟수를 한 번에 되돌림
+async function delWin(w){
+  const qs=await getDocs(query(collection(db,'draw_entries'),where('wins','array-contains',w.id)));
+  await runTransaction(db,async tx=>{
+    const wr=doc(db,'draw_wins',w.id),er=w.eid?doc(db,'draw_events',w.eid):null;
+    const ws=await tx.get(wr);const es=er?await tx.get(er):null;const ents=[];
+    for(const d of qs.docs){const x=await tx.get(d.ref);if(x.exists())ents.push(x);}
+    if(!ws.exists())return;
+    const pid=w.pid||ws.data().pid;
+    if(es&&es.exists()&&pid){const u=parseInt((es.data().used||{})[pid],10)||0;tx.update(er,new FieldPath('used',String(pid)),Math.max(0,u-1));}
+    ents.forEach(x=>{const d=x.data();tx.update(x.ref,{wins:(d.wins||[]).filter(i=>i!==w.id),n:Math.max(0,(parseInt(d.n,10)||0)-1)});});
+    tx.delete(wr);
+  });
+}
 const winSt=w=>w.void?'void':w.used?'used':(w.exp&&w.exp<myToday()?'exp':'ok');
 const sentAny=w=>!!(w.sent&&(w.sent.wa||w.sent.kk));
 
@@ -291,11 +305,11 @@ function winRow(w){
   return `<li class="${w.void?'void':''}"><div class="r1"><div class="e">${esc(p.e||'🎁')}</div><div class="b"><div class="t">${esc(p.ko||'')}</div>
     <div class="d"><b>${esc(w.name||'')}</b> · ${esc(w.phone||'')}<br><span class="cd">${esc(w.code||'')}</span> · ${esc(fmtAt(w.at))} · ~${esc(w.exp||'')}</div>
     <div class="tg">${tags.join('')}</div></div></div>
-    <div class="acts">${w.void?`<button class="btn" type="button" data-a="unvoid" data-w="${esc(w.id)}">당첨 되살리기</button>`:
+    <div class="acts">${w.void?`<button class="btn" type="button" data-a="unvoid" data-w="${esc(w.id)}">당첨 되살리기</button><button class="btn bad" type="button" data-a="del" data-w="${esc(w.id)}">🗑 당첨 삭제</button>`:
       `<button class="btn wa" type="button" data-a="wa" data-w="${esc(w.id)}">💬 왓츠앱</button><button class="btn kk" type="button" data-a="kk" data-w="${esc(w.id)}">💛 카톡</button>
       ${w.used?`<button class="btn" type="button" data-a="unuse" data-w="${esc(w.id)}">사용 취소</button>`:`<button class="btn pri" type="button" data-a="use" data-w="${esc(w.id)}">✓ 사용 처리</button>`}
       <button class="btn" type="button" data-a="view" data-w="${esc(w.id)}">고객 화면</button>
-      <button class="btn bad" type="button" data-a="void" data-w="${esc(w.id)}">당첨 취소</button>`}</div></li>`;
+      <button class="btn bad" type="button" data-a="del" data-w="${esc(w.id)}">🗑 당첨 삭제</button>`}</div></li>`;
 }
 
 /* ── 발송 문구 (짧은 형식: 인사 → 핵심 → 할 일 → 👉 링크 → 연락처) ── */
@@ -398,6 +412,9 @@ $('main').addEventListener('click',async ev=>{
     else if(a==='view')window.open(SITE+'/draw?w='+w.id+(w.lang==='en'?'&lang=en':''),'_blank','noopener');
     else if(a==='use'||a==='unuse'){if(!db)return;await updateDoc(doc(db,'draw_wins',w.id),a==='use'?{used:true,used_at:new Date().toISOString()}:{used:false,used_at:''});toast(a==='use'?'사용 처리했습니다':'사용을 취소했습니다');}
     else if(a==='void'){if(!confirm(w.name+' 고객의 「'+((w.prize||{}).ko||'')+'」 당첨을 취소할까요?\n고객 화면에서 더 이상 보이지 않습니다. (상품 수량은 돌아오지 않습니다)'))return;if(db)await updateDoc(doc(db,'draw_wins',w.id),{void:true,void_at:new Date().toISOString()});}
+    else if(a==='del'){const pz=(w.prize||{}).ko||'';
+      if(!confirm(w.name+' 고객의 「'+pz+'」 당첨을 삭제할까요?\n\n· 당첨 기록이 완전히 지워집니다 (고객 화면 · 마이페이지에서도 사라짐)\n· 이 상품의 당첨 수가 1 줄고 남은 수량이 1 늘어납니다\n· 고객의 참여 횟수도 되돌아가 다시 돌릴 수 있습니다'+(w.used?'\n\n⚠️ 이미 사용 처리된 쿠폰입니다'+(w.used_inv?' (인보이스 '+w.used_inv+')':''):'')))return;
+      if(!db)return;try{await delWin(w);toast('당첨을 삭제했습니다');}catch(err){console.error(err);toast('삭제하지 못했습니다 — 다시 시도해 주세요');}}
     else if(a==='unvoid'){if(db)await updateDoc(doc(db,'draw_wins',w.id),{void:false});}
     return;}
   // 편집
