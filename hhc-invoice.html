@@ -10429,6 +10429,109 @@ body.m40-send .nxbar .m40-sv,body.m40-send .nxbar .m40-cf{display:inline-flex}
   if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',function(){setTimeout(init,0);});else setTimeout(init,0);
 })();
 </script>
+<script id="m47-js">
+// ═══ 👑 회원정보 자동 반영 보강 (2026-12-14) ═══════════════════════════════
+//  새 인보이스에서 고객이 정해지면(고객 상세·예약·오늘 작업·자동 제안·최근 고객·불러오기·직접 입력 모두)
+//   ① 회원정보 칸이 비어 있으면 고객관리 기록 → 계약서 순으로 등급을 채움
+//   ② 이 고객의 계약서를 「📑 계약서」에 자동 연결 → 패키지 부가혜택·계약서 인건비 할인·적립잔액이 바로 계산됨
+//  · 서버(Firebase)·고객 목록이 늦게 와도 도착하면 다시 확인
+//  · 저장된 인보이스 수정 중에는 바꾸지 않음(기존 인보이스 자동 변경 금지)
+//  · 직접 「해제」한 계약서 · 직접 고른 회원정보는 다시 덮어쓰지 않음
+//  · 고객관리에서 회원구분을 「(없음)」으로 직접 지정한 고객(ca_member_set)은 등급·계약서 자동 연결 안 함
+(function(){
+  var S={key:'',ctOff:'',memMan:false,auto:'',busy:false,t:0,nameDone:false};
+  function pn(p){p=String(p||'').replace(/[^0-9]/g,'');if(p.indexOf('60')===0)p=p.slice(2);return p.replace(/^0+/,'');}
+  function nn(n){return String(n==null?'':n).toLowerCase().replace(/\s+/g,'');}
+  function custKey(){var p=pn(val('c-phone')),n=nn(val('c-name'));return (p.length>=6||n)?(p+'|'+n):'';}
+  function findCt(list){
+    var p=pn(val('c-phone')),n=nn(val('c-name')),hit=[];
+    if(p.length>=6)hit=list.filter(function(c){return c.pkg&&pn(c.phone)===p;});
+    if(!hit.length&&n)hit=list.filter(function(c){return c.pkg&&nn(c.name)===n;});
+    hit.sort(function(a,b){return String(b.date||'').localeCompare(String(a.date||''));});
+    return hit[0]||null;
+  }
+  async function sync(){
+    if(S.busy)return;
+    if(window._ivLoading||isEditingSaved())return;
+    var k=custKey();
+    if(k!==S.key){                       // 고객이 바뀜 → 예전 고객 기준 자동 연결은 풀고 새로 확인
+      S.key=k;S.ctOff='';S.memMan=false;
+      if(S.auto&&window._invCtLink&&window._invCtLink.id===S.auto){window._invCtLink={id:'',name:'',pkg:'',date:''};try{renderCtBox();}catch(e){}}
+      S.auto='';
+    }
+    if(!k)return;
+    var cust=(typeof _bkFindCust==='function')?_bkFindCust(val('c-name'),val('c-phone')):null;
+    // ⓪ 일정·예약에서 넘어온 경우: 일정 제목(콘도·동호수 등)이 고객명 칸에 들어갔어도, 연락처가 고객관리에 있으면 그 고객 정보로 맞춤
+    //    (처음 열 때 고객 목록이 아직 안 와서 못 찾은 경우 — 목록이 오면 한 번만)
+    if(window._bkFromBooking&&!S.nameDone&&typeof DB!=='undefined'&&DB&&customers&&customers.length){
+      S.nameDone=true;
+      var p0=pn(val('c-phone')),byP=p0.length>=6?customers.find(function(c){return pn(c.phone)===p0;}):null;
+      if(byP&&byP.name&&nn(byP.name)!==nn(val('c-name'))&&!(byP.aliases||[]).some(function(a){return nn(a)===nn(val('c-name'));})){
+        var was=val('c-name');setVal('c-name',byP.name);
+        if(!val('c-email')&&byP.email)setVal('c-email',byP.email);
+        if(!val('c-addr')&&byP.addr)setVal('c-addr',byP.addr);
+        showToast('✓ 고객관리의 「'+byP.name+'」 고객으로 맞춤 (일정 이름: '+was+')',4000);
+        S.key=custKey();cust=byP;
+      }else if(byP)cust=byP;
+    }
+    if(cust&&cust.ca_member_set&&!cust.member)return;   // 「(없음)」으로 직접 지정한 고객
+    // ① 회원정보
+    if(!val('c-member')&&!S.memMan&&cust&&cust.member){
+      ivSetMember(cust.member);try{App.onMemberChange();}catch(e){}
+      showToast('✓ 고객관리 기준 회원정보 「'+val('c-member')+'」 반영됨');
+    }
+    // ② 계약서 자동 연결
+    if(typeof DB==='undefined'||!DB)return;
+    S.busy=true;
+    try{
+      var all=await loadCtAll();
+      if(custKey()!==k||isEditingSaved())return;
+      var ct=findCt(all||[]);
+      var cur=(window._invCtLink&&window._invCtLink.id)||'',ch=0;
+      if(ct&&!cur&&S.ctOff!==ct._id){
+        window._invCtLink={id:ct._id,name:ct.name,pkg:ct.pkg,date:ct.date};S.auto=ct._id;
+        try{renderCtBox();}catch(e){}ch=1;
+        showToast('📑 계약서 자동 연결 — '+(ct.name||'')+' · '+ctPkgLb(ct.pkg),3500);
+      }
+      if(ct&&!val('c-member')&&!S.memMan){
+        var mv=ivMemFromPkg(ct.pkg);
+        if(mv){ivSetMember(mv);try{App.onMemberChange();}catch(e){}ch=1;showToast('✓ 계약서 기준 회원정보 「'+mv+'」 반영됨');}
+      }
+      // 계약서도 없으면 이 고객의 지난 인보이스에 적힌 회원정보 (고객관리 목록에 보이는 등급과 같은 규칙)
+      if(!val('c-member')&&!S.memMan){
+        var p1=pn(val('c-phone')),n1=nn(val('c-name'));
+        var last=(invoices||[]).filter(function(x){var c=x&&x.customer||{};return c.member&&((p1.length>=6&&pn(c.phone)===p1)||(n1&&nn(c.name)===n1));})
+          .sort(function(a,b){return String(b.date||'').localeCompare(String(a.date||''));})[0];
+        if(last){ivSetMember(last.customer.member);try{App.onMemberChange();}catch(e){}ch=1;showToast('✓ 지난 인보이스 기준 회원정보 「'+val('c-member')+'」 반영됨');}
+      }
+      if(ch){try{App.upPrev();}catch(e){}}
+    }finally{S.busy=false;}
+  }
+  function later(ms){clearTimeout(S.t);S.t=setTimeout(function(){sync().catch(function(){});},ms||500);}
+  window.ivMemSync=later;
+  function hook(){
+    // 화면 값이 바뀔 때마다(고객 고르기·예약 전환 등 모든 경로가 upPrev 를 부름) 잠시 뒤 확인
+    var U=App.upPrev;App.upPrev=function(){var r=U.apply(this,arguments);if(!S.busy)later(600);return r;};
+    var R=App.resetForm;App.resetForm=function(){S.nameDone=false;window._bkFromBooking=false;S.key='';S.ctOff='';S.memMan=false;S.auto='';return R.apply(this,arguments);};
+    // 직접 「해제」하면 이 고객에게는 다시 자동 연결하지 않음
+    var UL=window.unlinkCt;
+    if(UL)window.unlinkCt=async function(){var id=(window._invCtLink&&window._invCtLink.id)||'';var r=await UL.apply(this,arguments);if(id&&!(window._invCtLink&&window._invCtLink.id)){S.ctOff=id;S.auto='';}return r;};
+    var el=$('c-member');if(el)el.addEventListener('change',function(){S.memMan=true;});
+    // 서버 연결·고객 목록이 늦게 오는 경우 — 처음 1분 동안 몇 번 더 확인
+    [1500,4000,8000,15000,30000,60000].forEach(function(ms){setTimeout(function(){later(10);},ms);});
+    // 최근 고객 칩: 예전 인보이스에 적힌 등급보다 지금 고객관리 기록을 먼저
+    var RC=window.selectRecentCust;
+    if(RC)window.selectRecentCust=function(i){
+      var cu=(window._recentCustList||[])[i];
+      var c=cu&&(typeof _bkFindCust==='function')?_bkFindCust(cu.name,cu.phone):null;
+      var r=RC.apply(this,arguments);
+      if(c&&(c.member||c.ca_member_set)){ivSetMember(c.member||'');try{App.onMemberChange();}catch(e){}}
+      return r;
+    };
+  }
+  if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',function(){setTimeout(hook,0);});else setTimeout(hook,0);
+})();
+</script>
 <script src="date-quick.js"></script>
 </body>
 </html>
