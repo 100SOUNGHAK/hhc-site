@@ -49,6 +49,7 @@ const DOC = {
   'go': ['received', '진행 안내', 'Progress'],   // 📍 진행 안내장 (2026-11-25)
   'change': ['change', '예약 변경 · 취소 안내', 'Booking change notice'],   // 🔁 예약 변경 · 취소 안내장 (2026-11-28)
   'closed': ['closed', '접수 정리 안내', 'Request closed'],   // 🗂 접수 정리 안내장 (2026-12-07)
+  'deposit': ['fees', '예약보증금 안내', 'Booking deposit'],   // 💰 예약보증금 안내장 (2026-12-15)
   'move': ['change', '방문 일정 변경 동의 요청', 'Could we move your visit?'],   // 📆 확정 예약 일정 변경 동의 (2026-12-15)
   'items': ['items', '의뢰 품목 · 수량 변경 안내', 'Service items updated'],   // 🧾 품목 · 수량 변경 안내장 (2026-11-30)
   'pickup': ['pickup', '커튼 전문수거세탁 안내', 'Curtain pick-up laundry'],

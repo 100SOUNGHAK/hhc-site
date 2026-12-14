@@ -157,6 +157,11 @@ async function metaFor(env, origin, target){
                 : ['change', '예약 일정 변경 안내 | Happy Home Care', 'Booking Rescheduled | Happy Home Care', '예약 일정이 변경되었습니다 · 바뀐 일정과 보증금 정산을 확인하세요', 'Your booking has been rescheduled · see the new date'];
     return { title: en ? C[2] : C[1], desc: en ? C[4] : C[3], image: `${SITE}/og-${C[0]}${en ? '-en' : ''}.jpg`, w: '1200', h: '630' };
   }
+  // 💰 예약보증금 안내장 (2026-12-15)
+  if (/^\/deposit(\.html)?$/i.test(t.pathname))
+    return { title: en ? 'Booking Deposit | Happy Home Care' : '예약보증금 안내 | Happy Home Care',
+      desc: en ? 'Deposit amount, bank account and how it is deducted from your bill' : '보증금 금액 · 입금 계좌 · 서비스 후 청구 금액에서 차감되는 방법',
+      image: `${SITE}/og-fees${en ? '-en' : ''}.jpg`, w: '1200', h: '630' };
   // 📆 확정 예약 일정 변경 동의 요청 (2026-12-15)
   if (/^\/move(\.html)?$/i.test(t.pathname))
     return { title: en ? 'Could We Move Your Visit? | Happy Home Care' : '방문 일정 변경 동의 요청 | Happy Home Care',

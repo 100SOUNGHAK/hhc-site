@@ -2576,6 +2576,12 @@ function _payTotal(){return payments.reduce(function(s,p){return s+(parseFloat(p
 function renderPayments(){
   var el=$('pay-list');if(!el)return;
   el.innerHTML=payments.length?payments.map(function(p,i){
+    // 💰 예약보증금 상계 줄 (2026-12-15) — 금액만 고칠 수 있음
+    if(p.kind==='dep')return '<div style="margin-bottom:6px;padding:8px 10px;border-radius:10px;background:#FFFBEB;border:1.5px solid #F5D08A">'+
+      '<div style="font-size:12px;font-weight:800;color:#92400E;margin-bottom:6px">💰 예약보증금 상계'+(p.date?' · 납부 '+p.date:'')+(p.bk_date?' · 예약 '+p.bk_date:'')+'</div>'+
+      '<div style="display:flex;gap:6px;align-items:center"><div style="flex:1;position:relative"><i style="position:absolute;left:9px;top:50%;transform:translateY(-50%);font-style:normal;font-size:10px;color:var(--gray);font-weight:800;z-index:1">RM</i>'+
+      '<input type="number" value="'+(p.amt||0)+'" min="0" step="0.5" oninput="onPayAmt('+i+',this.value)" style="width:100%;padding:8px 8px 8px 32px;border:1.5px solid #F5D08A;border-radius:9px;font-size:13px;font-weight:700"></div>'+
+      '<button type="button" class="ld" onclick="rmPayment('+i+')" title="상계 빼기">×</button></div></div>';
     return '<div style="display:flex;gap:6px;align-items:center;margin-bottom:6px">'+
       '<div style="flex:1;position:relative"><i style="position:absolute;left:9px;top:50%;transform:translateY(-50%);font-style:normal;font-size:10px;color:var(--gray);font-weight:800;z-index:1">RM</i>'+
         '<input type="number" value="'+(p.amt||0)+'" min="0" step="0.5" placeholder="금액" oninput="onPayAmt('+i+',this.value)" style="width:100%;padding:8px 8px 8px 32px;border:1.5px solid rgba(22,163,74,.3);border-radius:9px;font-size:13px;font-weight:700"></div>'+
@@ -2586,9 +2592,69 @@ function renderPayments(){
   var s=$('pay-sum-lbl');if(s)s.textContent=payments.length?('합계 -'+fmtAmt(_payTotal())):'';
 }
 window.addPayment=function(){payments.push({amt:0,date:today()});renderPayments();App.upPrev();};
-window.rmPayment=function(i){payments.splice(i,1);renderPayments();App.upPrev();};
+window.rmPayment=function(i){var p=payments[i];if(p&&p.kind==='dep'){if(!confirm('예약보증금 상계 줄을 뺄까요?\n\n저장하면 이 보증금은 「납부완료 · 상계 전」으로 돌아갑니다.'))return;_depSkip[p.bk]=1;}payments.splice(i,1);renderPayments();App.upPrev();};
 window.onPayAmt=function(i,v){if(payments[i]){payments[i].amt=parseFloat(v)||0;var s=$('pay-sum-lbl');if(s)s.textContent='합계 -'+fmtAmt(_payTotal());App.upPrev();}};
 window.onPayDate=function(i,v){if(payments[i]){payments[i].date=v;App.upPrev();}};
+
+// ═══════════════════════════════════════════════════════════
+// 💰 예약보증금 자동 상계 (2026-12-15)
+//  · 예약관리에서 「납부완료」로 표시한 보증금(bookings.dep_state==='paid')이 이 고객 것이면
+//    결제 기록(payments)에 {kind:'dep', amt, date:받은 날, bk:예약ID} 한 줄로 자동으로 넣습니다 → 남은 금액만 청구
+//  · 인보이스 · 고객 화면 · PDF 에는 「예약보증금 상계 · Deposit offset」으로 보입니다
+//  · 저장하면 예약의 보증금이 「상계 완료」(applied · inv=인보이스번호), 줄을 빼고 저장하면 다시 「납부완료」
+//  · 작성중(draft) 저장은 표시하지 않습니다. × 로 뺀 보증금은 이 화면에서 다시 자동으로 넣지 않습니다
+// ═══════════════════════════════════════════════════════════
+function ivDepSum(pays){return (pays||[]).reduce(function(a,p){return a+(p&&p.kind==='dep'?(parseFloat(p.amt)||0):0);},0);}
+var _depSkip={},_depBusy=false,_depKey='';
+function _depPh8(p){var d=String(p||'').replace(/\D/g,'');return d.length>=7?d.slice(-8):'';}
+function _depMine(b,nm,ph){
+  var a=_depPh8(b.customer_phone),c=_depPh8(ph);
+  if(a&&c)return a===c;
+  nm=String(nm||'').trim().toLowerCase();
+  return !!nm&&String(b.customer_name||'').trim().toLowerCase()===nm;
+}
+window.depAuto=function(force){
+  if(!DB||_depBusy)return;
+  var st=val('inv-status');if(st==='paid')return;
+  var nm=val('c-name'),ph=val('c-phone');if(!String(nm||'').trim()&&!_depPh8(ph))return;
+  var key=String(nm).trim()+'|'+_depPh8(ph)+'|'+(window._invEditDocId||'');
+  if(!force&&key===_depKey)return;
+  _depKey=key;_depBusy=true;
+  DB.collection('bookings').where('dep_state','==','paid').get().then(function(sn){
+    var add=[];
+    sn.docs.forEach(function(x){var b=x.data()||{};var d=b.deposit||{};
+      if(!_depMine(b,nm,ph)||_depSkip[x.id])return;
+      if(payments.some(function(p){return p&&p.kind==='dep'&&p.bk===x.id;}))return;
+      var amt=parseFloat(d.paid_amt||d.amt)||0;if(!(amt>0))return;
+      add.push({kind:'dep',amt:amt,date:String(d.paid_at||'').slice(0,10),bk:x.id,bk_date:b.booking_date||''});
+    });
+    if(!add.length)return;
+    add.forEach(function(p){payments.push(p);});
+    renderPayments();App.upPrev();
+    var s=add.reduce(function(a,p){return a+p.amt;},0);
+    showToast('💰 납부된 예약보증금 '+fmtAmt(s)+' 을(를) 자동 차감(상계)했습니다',4000);
+  }).catch(function(e){console.warn('depAuto',e);}).then(function(){_depBusy=false;});
+};
+// 저장 뒤: 이 인보이스에 있는 보증금은 「상계 완료」, 예전에 이 인보이스로 상계했다가 뺀 보증금은 「납부완료」로 되돌림
+async function depMark(inv){
+  if(!DB||!inv||!inv.id)return;
+  var on={};if(inv.status!=='draft')(inv.payments||[]).forEach(function(p){if(p&&p.kind==='dep'&&p.bk)on[p.bk]=_adjR2((on[p.bk]||0)+(parseFloat(p.amt)||0));});
+  try{
+    var prev=await DB.collection('bookings').where('dep_state','==','applied').get(),now=new Date().toISOString();
+    for(var i=0;i<prev.docs.length;i++){var x=prev.docs[i],d=(x.data()||{}).deposit||{};
+      if(d.inv===inv.id&&on[x.id]==null)await x.ref.update({deposit:Object.assign({},d,{state:'paid',inv:'',inv_doc:'',applied_amt:0,applied_at:''}),dep_state:'paid'});}
+    var ids=Object.keys(on);
+    for(var j=0;j<ids.length;j++){var ref=DB.collection('bookings').doc(ids[j]),sn=await ref.get();if(!sn.exists)continue;
+      var d2=(sn.data()||{}).deposit||{};if(d2.state==='applied'&&d2.inv===inv.id&&+d2.applied_amt===on[ids[j]])continue;
+      await ref.update({deposit:Object.assign({},d2,{state:'applied',inv:inv.id,inv_doc:inv._docId||'',applied_amt:on[ids[j]],applied_at:now}),dep_state:'applied'});}
+  }catch(e){showToast('⚠ 예약보증금 상계 표시 실패: '+e.message,3500);}
+}
+(function(){
+  var _T=window.Tab;if(typeof _T==='function')window.Tab=function(t){var r=_T.apply(this,arguments);if(t&&t!=='info')setTimeout(function(){window.depAuto();},0);return r;};
+  var _R=App.resetForm;if(typeof _R==='function')App.resetForm=function(){_depSkip={};_depKey='';return _R.apply(this,arguments);};
+  var on=function(){['c-name','c-phone'].forEach(function(id){var e=$(id);if(e)e.addEventListener('change',function(){setTimeout(function(){window.depAuto();},50);});});};
+  if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',on);else on();
+})();
 
 // ═══════════════════════════════════════════════════════════
 // 🎟️ 상품권·할인권 / 💎 해피포인트 불러오기 · 💳 결제 방식 나누기 (2026-11-18)
@@ -5220,7 +5286,8 @@ function buildInvAppHTML(inv,lang){
   if(t.credit>0)deduct.push(['m',L('회원 적립금','Member credit'),t.credit]);
   if(t.voucher>0)deduct.push(['m',L('상품권','Voucher'),t.voucher]);
   if(t.pts>0)deduct.push(['m',L('해피포인트','Happy Points'),t.pts]);
-  if(t.paidAmount>0.005&&stKey!=='paid')deduct.push(['m',L('기결제','Paid'),t.paidAmount]);
+  if(t.paidAmount>0.005&&stKey!=='paid'){var _dpS=ivDepSum(pays),_pdS=t.paidAmount-_dpS;   // 💰 예약보증금 상계는 따로 (2026-12-15)
+    if(_dpS>0.005)deduct.push(['m',L('예약보증금','Deposit'),_dpS]);if(_pdS>0.005)deduct.push(['m',L('기결제','Paid'),_pdS]);}
   // 한눈에 보는 계산식: 서비스 금액 − 차감 = 결제 금액 (차감이 있을 때만)
   var _net=(stKey==='paid'?t.grand:dueAmt);
   var _dedSum=deduct.reduce(function(a,d){return a+(+d[2]||0);},0);
@@ -5353,7 +5420,7 @@ function buildInvAppHTML(inv,lang){
   var paidRows='';
   if(t.paidAmount>0.005){
     pays.forEach(function(pm){
-      paidRows+='<div class="ivsr mi"><span>'+L('결제됨','Paid')+(pm.date?' · <span class="num">'+E(ivaDate(pm.date,en,1))+'</span>':'')+'</span><b class="num">- '+fa(pm.amt)+'</b></div>';
+      paidRows+='<div class="ivsr mi"><span>'+(pm.kind==='dep'?'💰 '+L('예약보증금 상계','Booking deposit offset'):L('결제됨','Paid'))+(pm.date?' · <span class="num">'+E(ivaDate(pm.date,en,1))+'</span>':'')+'</span><b class="num">- '+fa(pm.amt)+'</b></div>';
     });
   }
   var hasPays=t.paidAmount>0.005;
@@ -5665,7 +5732,7 @@ function buildInvHTML(inv,custView){
       '<div class="total"><span class="total-lbl">청구 합계 · TOTAL ('+cur+')</span><span class="total-val">'+fa(t.grand)+'</span></div>'+
       (ivPayMixTx(inv,'bi',fa)?'<div class="sumrow"><span>결제 방식 · Payment</span><span class="num" style="text-align:right">'+ivxEsc(ivPayMixTx(inv,'bi',fa))+'</span></div>':'')+
       ((ivSaved(t)>0.005)?'<div class="dtot"><span>🏷️ 총 할인금액 · Total Savings'+(ivDiscParts(t,false,fa)?'<small>'+ivDiscParts(t,false,fa)+'</small>':'')+'</span><span class="num">- '+fa(ivSaved(t))+'</span></div>':'')+
-      (t.paidAmount>0?((inv.payments&&inv.payments.length?inv.payments:[{amt:t.paidAmount,date:inv.paidDate||''}]).map(function(p,pi){return '<div class="sumrow minus"'+(pi===0?' style="margin-top:6px"':'')+'><span>기결제 · Paid'+(p.date?' <span style="opacity:.72;font-size:.92em">('+ivxEsc(p.date)+')</span>':'')+'</span><span class="num">- '+fa(p.amt)+'</span></div>';}).join('')+'<div class="balrow"><span>잔여 결제금액 · BALANCE DUE</span><span>'+fa(t.balance)+'</span></div>'):'')+
+      (t.paidAmount>0?((inv.payments&&inv.payments.length?inv.payments:[{amt:t.paidAmount,date:inv.paidDate||''}]).map(function(p,pi){return '<div class="sumrow minus"'+(pi===0?' style="margin-top:6px"':'')+'><span>'+(p.kind==='dep'?'예약보증금 상계 · Deposit offset':'기결제 · Paid')+(p.date?' <span style="opacity:.72;font-size:.92em">('+ivxEsc(p.date)+')</span>':'')+'</span><span class="num">- '+fa(p.amt)+'</span></div>';}).join('')+'<div class="balrow"><span>잔여 결제금액 · BALANCE DUE</span><span>'+fa(t.balance)+'</span></div>'):'')+
     '</div></div>'+
     attHtml+
     '<div class="notes">'+payHtml+noteHtml+inspHtml+ctHtml+'</div>'+signHtml+
@@ -5754,7 +5821,7 @@ function buildInvDocHX(inv,lang){
   }
   if(t.paidAmount>0){
     var pr=(inv.payments&&inv.payments.length?inv.payments:[{amt:t.paidAmount,date:inv.paidDate||''}]).map(function(p){
-      return '<div class="hx-sr m"><span>'+L('기결제','Paid')+(p.date?' ('+E(p.date)+')':'')+'</span><b>− '+fa(p.amt)+'</b></div>';}).join('');
+      return '<div class="hx-sr m"><span>'+(p.kind==='dep'?L('예약보증금 상계','Deposit offset'):L('기결제','Paid'))+(p.date?' ('+E(p.date)+')':'')+'</span><b>− '+fa(p.amt)+'</b></div>';}).join('');
     after+='<div style="margin-top:5px">'+pr+'</div>'+(t.balance>0.005?'<div class="hx-bal"><span>'+L('잔여 결제금액','Balance Due')+'</span><b>'+fa(t.balance)+'</b></div>':'');
   }
   if(ivPayMixTx(inv,en?'en':'ko',fn))after+='<div class="hx-sr"><span>'+L('결제 방식','Payment Method')+'</span><b>'+E(ivPayMixTx(inv,en?'en':'ko',fa))+'</b></div>';
@@ -5920,7 +5987,7 @@ function buildInvLiteHTML(inv,custView){
     '<div class="l-total"><span>청구 합계 · TOTAL ('+cur+')</span><span>'+fa(t.grand)+'</span></div>'+
     (ivPayMixTx(inv,'bi',fa)?'<div class="l-srow"><span>결제 방식 · Payment</span><span>'+ivxEsc(ivPayMixTx(inv,'bi',fa))+'</span></div>':'')+
     ((ivSaved(t)>0.005)?'<div class="l-srow" style="font-weight:700"><span>총 할인금액 · Total Savings'+(ivDiscParts(t,false,fa)?' ('+ivDiscParts(t,false,fa)+')':'')+'</span><span>- '+fa(ivSaved(t))+'</span></div>':'')+
-    (t.paidAmount>0?((inv.payments&&inv.payments.length?inv.payments:[{amt:t.paidAmount,date:inv.paidDate||''}]).map(function(p,pi){return '<div class="l-srow"'+(pi===0?' style="margin-top:5px"':'')+'><span>기결제 · Paid'+(p.date?' ('+ivxEsc(p.date)+')':'')+'</span><span>- '+fa(p.amt)+'</span></div>';}).join('')+'<div class="l-bal"><span>잔여 결제금액 · BALANCE DUE</span><span>'+fa(t.balance)+'</span></div>'):'')+
+    (t.paidAmount>0?((inv.payments&&inv.payments.length?inv.payments:[{amt:t.paidAmount,date:inv.paidDate||''}]).map(function(p,pi){return '<div class="l-srow"'+(pi===0?' style="margin-top:5px"':'')+'><span>'+(p.kind==='dep'?'예약보증금 상계 · Deposit offset':'기결제 · Paid')+(p.date?' ('+ivxEsc(p.date)+')':'')+'</span><span>- '+fa(p.amt)+'</span></div>';}).join('')+'<div class="l-bal"><span>잔여 결제금액 · BALANCE DUE</span><span>'+fa(t.balance)+'</span></div>'):'')+
     '</div>';
   html+='<div class="l-lower"><div class="l-box"><div class="l-btitle">Payment · 결제 안내</div><div class="l-btext">'+ivxEsc(payText)+'</div></div>'+
     '<div class="l-box"><div class="l-btitle">Notes · Terms</div><div class="l-btext">'+ivxEsc(noteText)+'</div></div></div>';
@@ -6854,6 +6921,7 @@ async function saveInv(){
     await pkfCommit(inv,ex);   // 🎁 패키지 부가혜택 사용 수량 → 계약서 free_inv
     autoSaveCust(inv.customer);
     vpMarkUsed(inv);
+    depMark(inv);   // 💰 예약보증금 상계 완료 표시 (2026-12-15)
     clearInvDraft();
     if(window.refreshInspBox)window.refreshInspBox(inv.id);
     showToast(inv.cust_hidden===true?'✓ 저장 완료 · 🔒 확정 전 (고객 상세에서 「확정」 시 마이페이지 공개)':'✓ 저장 완료',inv.cust_hidden===true?4000:undefined);
