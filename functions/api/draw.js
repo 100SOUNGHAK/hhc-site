@@ -217,7 +217,12 @@ export async function onRequestPost(context){
       const p = pn(phone);
       if (!name) return fail('need-name', 400);
       if (p.length < 7 || p.length > 13) return fail('need-phone', 400);
-      who = { via: 'link', key: 'p' + p, cid: '', name, phone, ch: b.ch === 'kk' ? 'kk' : 'wa', lang };
+      // 관리자 앱 고객 상세에서 보낸 링크(c=고객)로 들어와 이름·전화로 참여한 경우 → 그 고객에게 당첨을 붙임 (2026-12-14)
+      //  고객관리 번호와 입력한 번호가 달라도 마이페이지·고객 상세에 보이게. 참여 횟수는 그대로 전화번호 기준
+      let cid = '';
+      const K = String(b.k || '').trim();
+      if (K && K.length <= 128 && !K.includes('/')){ const m = await getDoc(env, 'customers', K).catch(() => null); if (m && !m.deleted) cid = K; }
+      who = { via: 'link', key: 'p' + p, cid, name, phone, ch: b.ch === 'kk' ? 'kk' : 'wa', lang };
     }
 
     const r = await drawOnce(env, eid, who);
