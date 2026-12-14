@@ -516,7 +516,10 @@ function sendSheet(o){
     // 💬 WhatsApp — 고객 번호 대화창으로 바로 (번호가 없으면 받는 사람 고르기)
     $('cls-wa').onclick=function(){if(busy||!R)return;
       var u='https://api.whatsapp.com/send?'+(waN?'phone='+waN+'&':'')+'text='+encodeURIComponent(R.msg);
-      var w=window.open(u,'_blank');if(!w)location.href=u;pnSend(true);after('wa');};
+      var w=window.open(u,'_blank');pnSend(true);
+      // 새 창이 안 열려 이 화면에서 WhatsApp 으로 넘어가야 할 때는, 보낸 뒤 할 일(예약 취소·삭제 · 기록)을 다 끝낸 다음 넘어갑니다 (2026-12-14)
+      //  — 먼저 넘어가 버리면 화면이 닫히면서 삭제가 중간에 끊겨, 안내는 나갔는데 예약은 「확정」으로 남았습니다
+      var p=after('wa');if(!w){var go=function(){location.href=u;};p.then(go,go);}};
     // 💛 카카오톡 — 마이페이지 발송과 같게: 「고객명」을 복사해 두고(공유창 검색칸에 붙여넣기용) 그림 카드 공유창을 엽니다 (2026-12-07)
     //    고객명이 없거나 카카오 키가 없어 공유창이 안 열리면 → 전체 메시지를 복사 (손으로 붙여 보내기)
     $('cls-kk').onclick=function(){if(busy||!R)return;busy=true;
