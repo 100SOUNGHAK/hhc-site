@@ -180,13 +180,16 @@ export async function onRequestGet(context){
 // 🎯 이벤트 추첨 — 당첨 내역(고객번호 또는 전화번호 일치 · 취소 제외)과 참여 가능한 이벤트 (functions/api/draw.js 와 같은 규칙)
 async function drawsFor(env, CID, mp){
   const today = new Date(Date.now() + 8 * 3600e3).toISOString().slice(0, 10);
-  const [a, b, evs] = await Promise.all([
-    queryEq(env, 'draw_wins', 'cid', CID, 100).catch(() => []),
-    mp ? queryEq(env, 'draw_wins', 'phone_n', mp, 100).catch(() => []) : [],
+  // 전화번호는 끝 8자리로 비교 (2026-12-14) — 링크로 참여할 때 「010-…」「+82 10-…」「+60 12-…」처럼
+  //  나라번호·0 을 다르게 적으면 phone_n 이 달라져 마이페이지에 당첨이 안 보이던 문제. 당첨 기록은 많지 않아 전체를 읽어 고름
+  const t8 = v => String(v || '').replace(/[^0-9]/g, '').slice(-8);
+  const mt = t8(mp);
+  const [all, evs] = await Promise.all([
+    listAll(env, 'draw_wins').catch(() => []),
     listAll(env, 'draw_events').catch(() => []),
   ]);
   const seen = {}, wins = [];
-  for (const w of a.concat(b)){
+  for (const w of all.filter(x => x && (x.cid === CID || (mt.length === 8 && (t8(x.phone_n) === mt || t8(x.phone) === mt))))){
     if (!w || seen[w.__id] || w.void === true) continue; seen[w.__id] = 1;
     const p = w.prize || {};
     wins.push({ id: w.__id, eid: w.eid || '', code: w.code || '', at: w.at || '', exp: w.exp || '', used: w.used === true,
