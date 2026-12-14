@@ -9,14 +9,19 @@
 //      기간은 항목 날짜(date) 기준. 청구서(expense_claims)·은행 계좌는 보내지 않음.
 //  · 청구액 0원 인보이스: settings/acct_link.zero === true 일 때만 직원에게 보냄 (관리자 열쇠는 항상 받음)
 //  · 기간은 최대 400일. 인보이스 날짜(date, YYYY-MM-DD) 기준.
-//  · 보내는 것: 인보이스 번호 · 날짜 · 고객명 · 상태 · 금액(청구액·서비스 총액·적립금/상품권/포인트 차감·세금·입금액)만.
+//  · 보내는 것: 인보이스 번호 · 날짜 · 고객명 · 상태 · 금액(청구액·서비스 총액·적립금/상품권/포인트 차감·세금·입금액·보증금 상계)·보증금 영수 여부만.
 //    전화번호 · 주소 · 이메일 · 메모는 보내지 않는다. 자세한 내용은 고객용 인보이스 화면(hhc-invoice?view=)으로 연다.
+//  · 💰 예약보증금 (2026-12-15) — 실제 입금은 한 번만:
+//      영수 인보이스(dep_receipt:true) → dr:true · 매출(청구 합계)이 아니라 보증금(선수금) · 받은 날 입금으로 셈
+//      서비스 인보이스 payments 의 {kind:'dep', amt, bk} 줄 → off(보증금 상계)로 따로, 입금(paid)에서 뺌
+//        단, 그 예약(bk)의 영수 인보이스가 없으면(예전 방식) 그 금액은 그대로 입금으로 둠 → 입금이 빠지지 않게
+//      payments 는 서버에서 kind·amt 로만 계산하고, 앱에는 합계(off)만 보냄
 //  · 속도: 인보이스 전체를 필요한 칸만(mask) 가볍게 받아 서버 인스턴스에 60초 기억.
 // ─────────────────────────────────────────────────────────────────────────────
 import { getDoc, listAll, json, fail, rateLimited } from './_lib/fs.js';
 
 const MASK = ['id', 'date', 'status', 'total', 'paidAmount', 'creditUse', 'voucherAmt', 'pointUse', 'currency',
-  'customer.name', '_t.tax', 'cust_hidden'];
+  'customer.name', '_t.tax', 'cust_hidden', 'dep_receipt', 'dep_bk', 'payments'];
 let CACHE = null, CACHE_AT = 0;
 const EXP_MASK = ['date', 'cat', 'amount', 'note', 'claimed', 'photos'];
 let ECACHE = null, ECACHE_AT = 0;
@@ -39,16 +44,25 @@ function manifest(k){
 }
 
 // 인보이스 1건 → 목록 한 줄
-export function row(x){
+//  depSet: 영수 인보이스가 있는 예약ID 모음 (없으면 상계하지 않음)
+export function row(x, depSet){
   const total = r2(x.total);
   const credit = r2(x.creditUse), voucher = r2(x.voucherAmt), pts = r2(x.pointUse);
   const st = x.status === 'paid' ? 'paid' : x.status === 'overdue' ? 'overdue' : 'billing';
-  const paid = st === 'paid' ? total : Math.min(total, Math.max(0, r2(x.paidAmount)));
+  const paidAll = st === 'paid' ? total : Math.min(total, Math.max(0, r2(x.paidAmount)));
+  const dr = x.dep_receipt === true;
+  let off = 0;
+  if (!dr && Array.isArray(x.payments)){
+    for (const p of x.payments){
+      if (p && p.kind === 'dep' && (!depSet || depSet.has(String(p.bk || '')))) off += Number(p.amt) || 0;
+    }
+  }
+  off = Math.min(r2(off), paidAll);
   return {
     id: String(x.id || x.__id), doc: x.__id, date: String(x.date || ''), name: String((x.customer && x.customer.name) || ''),
     st, total, gross: r2(total + credit + voucher + pts), credit, voucher: r2(voucher + pts),
-    tax: r2(x._t && x._t.tax), paid, due: r2(total - paid), cur: String(x.currency || 'RM'),
-    zero: total <= 0.005
+    tax: r2(x._t && x._t.tax), paid: r2(paidAll - off), off, due: r2(total - paidAll), cur: String(x.currency || 'RM'),
+    zero: total <= 0.005, dr
   };
 }
 
@@ -81,11 +95,13 @@ export async function onRequestGet(context){
       return json({ ok: true, t: 'exp', staff: isAdmin ? '' : String(staff.name || ''), admin: isAdmin, from, to, rows });
     }
     const showZero = isAdmin || st.zero === true;
+    const depSet = new Set();
+    for (const x of all) if (x.dep_receipt === true && x.dep_bk) depSet.add(String(x.dep_bk));
     const rows = [];
     for (const x of all){
       const d = String(x.date || '');
       if (!DATE_RE.test(d) || d < from || d > to) continue;
-      const r = row(x);
+      const r = row(x, depSet);
       if (r.zero && !showZero) continue;
       rows.push(r);
     }

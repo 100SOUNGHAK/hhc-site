@@ -16,6 +16,8 @@
   회계관리 앱 (2026-12-08) — 관리자가 고른 직원이 일별 · 월별 · 반기 · 1년 단위로 인보이스 목록과 합계를 봄
    · 주소: /acct?k={회계관리 열쇠} — 관리자 화면 acct-admin.html 에서 직원마다 만든 링크(직원 일정표와 별개).
      자료는 /api/acct 에서만 받는다(Firestore 직접 읽지 않음).
+   · 💰 예약보증금 (2026-12-15): 영수 인보이스(dr)는 「💰 보증금 영수」 — 매출(청구 합계·건수) 아님, 받은 날 입금으로만 셈.
+     서비스 인보이스의 보증금 상계(off)는 입금에서 빼고 「보증금 상계 −RM」으로 따로 표시 → 실제 입금은 한 번만.
    · 청구액 0원 인보이스는 관리자 설정(settings/acct_link.zero)이 켜져 있을 때만 서버가 내려 준다.
    · 목록을 누르면 고객용 인보이스 화면(hhc-invoice?view=번호)을 이 안에서 연다.
    · 내보내기: CSV(엑셀에서 바로 열림 · UTF-8 BOM) · 인쇄/PDF
@@ -168,6 +170,9 @@ html.emb .ivb-kind{display:none}
 .pill.wait{background:rgba(240,180,41,.18);color:#8A5A00}
 .pill.bad{background:rgba(220,38,38,.1);color:var(--red)}
 .pill.zr{background:#EEF1F7;color:var(--ink2)}
+.pill.dp{background:rgba(185,138,22,.14);color:#7A5A0C}
+.ivb-dp{font-size:11.5px;font-weight:700;color:#8A6510;margin-top:3px;font-variant-numeric:tabular-nums;white-space:nowrap}
+.ivb-hero .dp{font-size:12px;font-weight:700;color:#E3C98A;margin-top:6px;line-height:1.5;font-variant-numeric:tabular-nums}
 .ivb-chev{flex:none;color:#C3CAD8}
 .ivb-chev svg{width:16px;height:16px;display:block}
 
@@ -291,6 +296,7 @@ html.emb .ivb-tr{display:none}html.emb .ivb-seg{margin-top:0}
 'use strict';
 var T={
   ko:{ttl:'회계관리',kS:'💳 매출관리',kE:'💰 비용관리',eTot:'비용 합계',eClm:'청구완료',eUn:'미청구',eCat:'품목별 합계',eNoPh:'영수증 사진이 없습니다',eEmpty:'이 기간에 등록된 비용이 없습니다',eSearch:'품목 · 내용 검색',eCsvH:['날짜','품목','내용','금액','청구 여부','영수증'],eReceipt:'영수증',seg:{d:'일별',m:'월별',h:'반기',y:'1년',c:'기간'},rgF:'시작일',rgT:'종료일',rgMax:'기간은 최대 400일까지 볼 수 있습니다',rgQ:[['w','최근 7일'],['30','최근 30일'],['lm','지난달'],['q','이번 분기'],['ytd','올해 1월부터']],billed:'청구 합계',cnt:'건수',paid:'입금',due:'미수',
+    depR:'💰 보증금 영수',depOff:'보증금 상계',depIn:'💰 보증금(선수금) 입금',kindS:'매출',kindD:'보증금(선수금)',
     gross:'서비스 총액',ded:'적립금·상품권 차감',tax:'세금',all:'전체',fPaid:'입금완료',fDue:'미수',search:'고객명 · 번호 검색',
     st:{paid:'결제완료',billing:'청구중',overdue:'연체'},zero:'0원',n:'건',csv:'엑셀로 내보내기',print:'인쇄 · PDF',back:'목록',newWin:'새 창',
     month:'월',monthly:'월별 합계',mHint:'월을 누르면 그 달 인보이스 목록이 열립니다.',h1:'상반기',h2:'하반기',
@@ -298,13 +304,14 @@ var T={
     noKey:'링크가 없습니다',noKeyS:'관리자에게 받은 회계관리 링크로 열어 주세요.',badKey:'이 링크로는 볼 수 없습니다',badKeyS:'링크가 바뀌었거나 멈춰 있습니다. 관리자에게 새 링크를 요청해 주세요.',
     err:'불러오지 못했습니다',errS:'인터넷 연결을 확인하고 다시 열어 주세요.',saved:'파일을 저장했습니다',zeroOn:'0원 인보이스 포함',
     dow:['일','월','화','수','목','금','토'],
-    csvH:['날짜','인보이스 번호','고객명','상태','서비스 총액','적립금 사용','상품권·포인트','세금','청구액','입금액','미수금'],csvTot:'합계',
+    csvH:['날짜','인보이스 번호','고객명','구분','상태','서비스 총액','적립금 사용','상품권·포인트','세금','청구액','보증금 상계','입금액','미수금'],csvTot:'합계',
     setT:'설정 완료',setS:'이 휴대폰에 회계관리가 연결됐습니다. 홈 화면에 앱으로 설치하세요.',inst:'📲 앱 설치',chrome:'Chrome으로 열어서 설치',
     iosSafari:'Safari에서 열어 주세요',iosSafariS:'아이폰은 Safari에서만 설치할 수 있습니다. 링크를 복사해 Safari 주소창에 붙여넣으세요.',copy:'링크 복사',copied:'링크를 복사했습니다',
     ios1:'아래쪽 <b>더보기(•••)</b> 버튼(예전 아이폰은 <b>공유 □↑</b>)을 누릅니다',ios2:'<b>공유</b> → <b>홈 화면에 추가</b>를 누릅니다 (안 보이면 아래로 내려 찾기)',ios3:'<b>웹 앱으로 열기</b>가 켜진 채 <b>추가</b> → 홈 화면의 <b>HHC 회계관리</b>로 엽니다',
     and1:'오른쪽 위 <b>⋮</b> 를 누릅니다',and2:'<b>앱 설치</b> 또는 <b>홈 화면에 추가</b>를 누릅니다',
     done:'설치 완료',doneS:'이제 홈 화면의 HHC 회계관리 아이콘으로 여세요.',later:'나중에 하기'},
   en:{ttl:'Accounting',kS:'💳 Sales',kE:'💰 Expenses',eTot:'Total expenses',eClm:'Claimed',eUn:'Not claimed',eCat:'By category',eNoPh:'No receipt photo',eEmpty:'No expenses in this period',eSearch:'Search category · note',eCsvH:['Date','Category','Note','Amount','Claimed','Receipt'],eReceipt:'Receipt',seg:{d:'Day',m:'Month',h:'Half',y:'Year',c:'Range'},rgF:'From',rgT:'To',rgMax:'A range can be up to 400 days',rgQ:[['w','Last 7 days'],['30','Last 30 days'],['lm','Last month'],['q','This quarter'],['ytd','Year to date']],billed:'Total billed',cnt:'Invoices',paid:'Paid',due:'Unpaid',
+    depR:'💰 Deposit receipt',depOff:'Deposit offset',depIn:'💰 Deposits received (advance)',kindS:'Sales',kindD:'Deposit (advance)',
     gross:'Service total',ded:'credit · voucher used',tax:'Tax',all:'All',fPaid:'Paid',fDue:'Unpaid',search:'Search customer · no.',
     st:{paid:'Paid',billing:'Billing',overdue:'Overdue'},zero:'RM 0',n:'',csv:'Export to Excel',print:'Print · PDF',back:'List',newWin:'Open',
     month:'Month',monthly:'Monthly totals',mHint:'Tap a month to see its invoices.',h1:'1st half',h2:'2nd half',
@@ -312,7 +319,7 @@ var T={
     noKey:'Link missing',noKeyS:'Please open the Accounting link you received from the manager.',badKey:'This link has no access',badKeyS:'The link was changed or paused. Ask the manager for a new link.',
     err:'Could not load',errS:'Check your internet connection and try again.',saved:'File saved',zeroOn:'incl. RM 0 invoices',
     dow:['Sun','Mon','Tue','Wed','Thu','Fri','Sat'],
-    csvH:['Date','Invoice No','Customer','Status','Service total','Credit used','Voucher/Points','Tax','Billed','Paid','Outstanding'],csvTot:'Total',
+    csvH:['Date','Invoice No','Customer','Type','Status','Service total','Credit used','Voucher/Points','Tax','Billed','Deposit offset','Paid','Outstanding'],csvTot:'Total',
     setT:'All set',setS:'Accounting is linked to this phone. Install it on your home screen.',inst:'📲 Install app',chrome:'Open in Chrome to install',
     iosSafari:'Please open in Safari',iosSafariS:'On iPhone, apps can be installed from Safari only. Copy the link and paste it into Safari.',copy:'Copy link',copied:'Link copied',
     ios1:'Tap <b>More (•••)</b> at the bottom (older iPhones: <b>Share □↑</b>)',ios2:'Tap <b>Share</b> → <b>Add to Home Screen</b> (scroll down if hidden)',ios3:'Keep <b>Open as Web App</b> on, tap <b>Add</b>, then open <b>HHC 회계관리</b> from the home screen',
@@ -449,13 +456,18 @@ function filtered(){
   });
 }
 function sum(rows){
-  return rows.reduce(function(a,x){a.n++;a.total+=x.total;a.paid+=x.paid;a.due+=x.due;a.gross+=x.gross;a.ded+=x.credit+x.voucher;a.tax+=x.tax;return a;},
-    {n:0,total:0,paid:0,due:0,gross:0,ded:0,tax:0});
+  // 💰 보증금 영수 인보이스(dr)는 매출이 아니라 선수금: 청구 합계·건수에 넣지 않고 입금(paid)과 dep 에만 더함
+  //    서비스 인보이스의 보증금 상계(off)는 입금에서 이미 빠져 있음 (서버 row)
+  return rows.reduce(function(a,x){a.all++;
+    if(x.dr){a.dep+=x.paid;a.nd++;a.paid+=x.paid;return a;}
+    a.n++;a.total+=x.total;a.paid+=x.paid;a.off+=(x.off||0);a.due+=x.due;a.gross+=x.gross;a.ded+=x.credit+x.voucher;a.tax+=x.tax;return a;},
+    {n:0,all:0,nd:0,total:0,paid:0,due:0,gross:0,ded:0,tax:0,dep:0,off:0});
 }
 
 // ── 그리기 ──
 var CHEV='<span class="ivb-chev"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18l6-6-6-6"/></svg></span>';
 function pill(x){
+  if(x.dr)return '<span class="pill dp">'+esc(L().depR)+'</span>';
   if(x.zero)return '<span class="pill zr">'+(x.credit>0?(S.lang==='ko'?'적립금 차감':'Credit used'):L().zero)+'</span>';
   return '<span class="pill'+(x.st==='paid'?'':x.st==='overdue'?' bad':' wait')+'">'+L().st[x.st]+'</span>';
 }
@@ -466,7 +478,8 @@ function rowHtml(x,showDate){
       '<div class="ivb-bd"><div class="ivb-nm">'+esc(catName(x.cat))+'</div><div class="ivb-no">'+esc(x.note||'—')+'</div></div>'+
       '<div class="ivb-am"><b>'+money(x.total,'RM')+'</b><span class="pill'+(x.claimed?'':' wait')+'">'+esc(x.claimed?L().eClm:L().eUn)+'</span></div>'+(ph?CHEV:'')+'</button>';}
   return '<button type="button" class="ivb-row" data-id="'+esc(x.id)+'"><div class="ivb-bd"><div class="ivb-nm">'+esc(x.name||'—')+'</div>'+
-    '<div class="ivb-no">'+esc(x.id)+(showDate?' · '+(S.lang==='ko'?p.m+'.'+p.d:p.d+' '+MON_EN[p.m-1]):'')+'</div></div>'+
+    '<div class="ivb-no">'+esc(x.id)+(showDate?' · '+(S.lang==='ko'?p.m+'.'+p.d:p.d+' '+MON_EN[p.m-1]):'')+'</div>'+
+    (x.off>0.005?'<div class="ivb-dp">'+esc(L().depOff)+' −'+money(x.off,x.cur)+'</div>':'')+'</div>'+
     '<div class="ivb-am"><b class="'+(x.zero?'zero':'')+'">'+money(x.total,x.cur)+'</b>'+pill(x)+'</div>'+CHEV+'</button>';
 }
 function empty(t,s){return '<div class="ivb-empty"><b>'+esc(t)+'</b><span>'+esc(s)+'</span></div>';}
@@ -500,6 +513,7 @@ function render(){
   var h=setupHtml()+'<section class="ivb-hero"><div class="k">'+esc(E?l.eTot:l.billed)+(!E&&S.zero?' · '+esc(l.zeroOn):'')+'</div>'+
     '<div class="v"><span>'+esc(cur)+'</span>'+num(t.total)+'</div>'+
     (!E&&t.ded>0.005?'<div class="s">'+esc(l.gross)+' '+money(t.gross,cur)+'<br>'+esc(l.ded)+' − '+money(t.ded,cur)+'</div>':'')+
+    (!E&&(t.dep>0.005||t.off>0.005)?'<div class="dp">'+(t.dep>0.005?esc(l.depIn)+' '+money(t.dep,cur):'')+(t.dep>0.005&&t.off>0.005?'<br>':'')+(t.off>0.005?esc(l.depOff)+' − '+money(t.off,cur):'')+'</div>':'')+
     '<div class="m"><div><div class="k2">'+esc(l.cnt)+'</div><div class="v2">'+t.n+(l.n?' '+l.n:'')+'</div></div>'+
     '<div><div class="k2">'+esc(E?l.eClm:l.paid)+'</div><div class="v2 ok">'+num(t.paid)+'</div></div>'+
     '<div><div class="k2">'+esc(E?l.eUn:l.due)+'</div><div class="v2'+(t.due>0.005?' due':'')+'">'+num(t.due)+'</div></div></div></section>';
@@ -521,7 +535,7 @@ function render(){
     h+='<div class="ivb-card"><div class="ivb-gh"><b>'+esc(l.monthly)+'</b></div><table class="ivb-mt"><thead><tr><th>'+esc(l.month)+'</th><th>'+esc(l.cnt)+'</th><th>'+esc(E?l.eTot:l.billed)+'</th><th>'+esc(E?l.eUn:l.due)+'</th></tr></thead><tbody>';
     for(var yy=p0.y,mm=p0.m;yy<p1.y||(yy===p1.y&&mm<=p1.m);mm===12?(yy++,mm=1):mm++){
       var k=yy+'-'+pad(mm),s=sum(by[k]||[]);
-      h+='<tr data-mo="'+k+'"'+(s.n?'':' class="nil"')+'><td>'+(S.lang==='ko'?(multiY?String(yy).slice(2)+'년 ':'')+mm+'월':MON_EN[mm-1]+(multiY?' '+String(yy).slice(2):''))+'</td><td>'+s.n+'</td><td class="t">'+num(s.total)+'</td><td'+(s.due>0.005?' class="d"':'')+'>'+num(s.due)+'</td></tr>';
+      h+='<tr data-mo="'+k+'"'+(s.all?'':' class="nil"')+'><td>'+(S.lang==='ko'?(multiY?String(yy).slice(2)+'년 ':'')+mm+'월':MON_EN[mm-1]+(multiY?' '+String(yy).slice(2):''))+'</td><td>'+s.n+'</td><td class="t">'+num(s.total)+'</td><td'+(s.due>0.005?' class="d"':'')+'>'+num(s.due)+'</td></tr>';
     }
     h+='</tbody><tfoot><tr><td>'+esc(l.csvTot)+'</td><td>'+t.n+'</td><td>'+num(t.total)+'</td><td>'+num(t.due)+'</td></tr></tfoot></table></div>'+
       '<div class="ivb-hint">'+esc(l.mHint)+'</div>';
@@ -533,7 +547,7 @@ function render(){
     var g={},order=[];
     rows.forEach(function(x){if(!g[x.date]){g[x.date]=[];order.push(x.date);}g[x.date].push(x);});
     order.forEach(function(d){var s=sum(g[d]);
-      h+='<div class="ivb-card"><div class="ivb-gh"><b>'+esc(dayName(d))+'</b><span>'+s.n+(S.lang==='ko'?'건':'')+' · <em>'+money(s.total,cur)+'</em></span></div>'+
+      h+='<div class="ivb-card"><div class="ivb-gh"><b>'+esc(dayName(d))+'</b><span>'+s.all+(S.lang==='ko'?'건':'')+(s.n||!s.nd?' · <em>'+money(s.total,cur)+'</em>':'')+(s.dep>0.005?' · 💰 '+money(s.dep,cur):'')+'</span></div>'+
         g[d].map(function(x){return rowHtml(x,false);}).join('')+'</div>';});
   }
   m.innerHTML=h;bindQ();
@@ -549,8 +563,10 @@ function csv(){
     o2.push([l.csvTot,t.n+'','',f(t.total),'',''].map(c).join(','));
     var r2=range();saveCsv(o2,'HHC-expenses-'+(S.mode==='c'?r2[0]+'_'+r2[1]:S.mode==='d'?r2[0]:S.mode==='m'?r2[0].slice(0,7):S.mode==='h'?r2[0].slice(0,4)+'-H'+(parts(r2[0]).m<=6?1:2):r2[0].slice(0,4))+'.csv');return;}
   var out=[l.csvH.join(',')];
-  rows.forEach(function(x){out.push([x.date,x.id,x.name,x.zero?l.zero:l.st[x.st],f(x.gross),f(x.credit),f(x.voucher),f(x.tax),f(x.total),f(x.paid),f(x.due)].map(c).join(','));});
-  out.push([l.csvTot,'',t.n+'','',f(t.gross),'','',f(t.tax),f(t.total),f(t.paid),f(t.due)].map(c).join(','));
+  rows.forEach(function(x){out.push(x.dr?[x.date,x.id,x.name,l.kindD,l.st[x.st],'','','','',f(0),'',f(x.paid),f(0)].map(c).join(','):
+    [x.date,x.id,x.name,l.kindS,x.zero?l.zero:l.st[x.st],f(x.gross),f(x.credit),f(x.voucher),f(x.tax),f(x.total),f(x.off||0),f(x.paid),f(x.due)].map(c).join(','));});
+  out.push([l.csvTot,'',t.n+'','','',f(t.gross),'','',f(t.tax),f(t.total),f(t.off),f(t.paid),f(t.due)].map(c).join(','));
+  if(t.nd)out.push([l.kindD,'',t.nd+'','','','','','','','','',f(t.dep),''].map(c).join(','));
   var r=range(),name='HHC-invoices-'+(S.mode==='c'?r[0]+'_'+r[1]:S.mode==='d'?r[0]:S.mode==='m'?r[0].slice(0,7):S.mode==='h'?r[0].slice(0,4)+'-H'+(parts(r[0]).m<=6?1:2):r[0].slice(0,4))+'.csv';
   saveCsv(out,name);
 }
