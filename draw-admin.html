@@ -95,6 +95,7 @@ button,input,select,textarea{font-family:inherit}
 .wl .e{width:38px;height:38px;flex:none;border-radius:11px;background:linear-gradient(150deg,#FBF5E6,#F4E3B5);display:grid;place-items:center;font-size:19px}
 .wl .b{flex:1;min-width:0}
 .wl .t{font-size:14px;font-weight:900}
+.wl .d .cu{display:inline-block;font-size:13px;font-weight:850;color:var(--ink);letter-spacing:-.02em}.wl .d .cu.no{font-size:11.5px;font-weight:700;color:var(--ink3)}
 .wl .d{font-size:12px;color:var(--ink2);font-weight:700;margin-top:3px;line-height:1.5}
 .wl .d b{color:var(--ink)}
 .wl .cd{font-size:12.5px;font-weight:900;color:#0E2350;letter-spacing:.04em;font-variant-numeric:tabular-nums}
@@ -238,6 +239,10 @@ function blankEvent(){
 }
 
 /* ── 상태 ── */
+// 🏠 고객관리 고객(콘도명·동호수) — 당첨자 전화번호 끝 8자리 · 마이페이지 고객번호로 찾음 (2026-12-14)
+let CUS=null;const t8=v=>String(v||'').replace(/[^0-9]/g,'').slice(-8);
+function custOf(w){if(!CUS)return null;return (w.cid&&CUS.id[w.cid])||CUS.ph[t8(w.phone_n||w.phone)]||null;}
+async function loadCus(){if(!db||CUS)return;try{const s=await getDocs(collection(db,'customers'));const id={},ph={};s.docs.forEach(d=>{const x=d.data()||{};if(x.deleted)return;const c={id:d.id,nm:String(x.name||'').trim()};id[d.id]=c;const k=t8(x.phone);if(k.length===8&&!ph[k])ph[k]=c;});CUS={id,ph};if(!ED)render();}catch(_){}}
 let db=null,EVS=[],WINS=[],SEL='',TAB='w',FLT='all',QS='',ED=null,DIRTY=false,OPEN=-1,unW=null;
 const evState=e=>{if(e.status!=='live')return ['draft','임시저장'];const t=myToday();if(e.from&&e.from>t)return ['soon','시작 전'];if(e.to&&e.to<t)return ['end','종료'];return ['live','진행 중'];};
 const cur=()=>EVS.find(e=>e.id===SEL)||null;
@@ -289,10 +294,10 @@ function winsHTML(e){
   const q=QS.trim().toLowerCase();
   let list=WINS.slice().sort((a,b)=>String(b.at||'').localeCompare(String(a.at||'')));
   list=list.filter(w=>FLT==='all'?!w.void:FLT==='ns'?!w.void&&!sentAny(w):FLT==='ok'?winSt(w)==='ok':FLT==='used'?w.used&&!w.void:w.void);
-  if(q)list=list.filter(w=>[w.name,w.phone,w.code,(w.prize||{}).ko].join(' ').toLowerCase().includes(q));
+  if(q)list=list.filter(w=>[w.name,w.phone,w.code,(w.prize||{}).ko,(custOf(w)||{}).nm].join(' ').toLowerCase().includes(q));
   h+=`<div class="card"><div class="chd">📋 당첨 내역<span class="ct">${list.length}건</span></div>
     <div class="flt">${F.map(([k,l])=>`<button type="button" data-f="${k}" class="${FLT===k?'on':''}">${l}</button>`).join('')}</div>
-    <input class="srch" id="qs" type="search" placeholder="이름 · 전화 · 쿠폰 코드 검색" value="${esc(QS)}">
+    <input class="srch" id="qs" type="search" placeholder="이름 · 콘도 · 전화 · 쿠폰 코드 검색" value="${esc(QS)}">
     <ul class="wl" id="wl">${list.length?list.map(winRow).join(''):`<li class="empty"><b>🎉</b>${WINS.length?'조건에 맞는 당첨 내역이 없습니다.':'아직 당첨자가 없습니다. 초대 링크를 보내 보세요.'}</li>`}</ul></div>`;
   return h;
 }
@@ -309,7 +314,7 @@ function winRow(w){
   if(st==='exp')tags.push('<span class="x">기간 만료</span>');
   if(st==='void')tags.push('<span class="x">당첨 취소</span>');
   return `<li class="${w.void?'void':''}"><div class="r1"><div class="e">${esc(p.e||'🎁')}</div><div class="b"><div class="t">${esc(p.ko||'')}</div>
-    <div class="d"><b>${esc(w.name||'')}</b> · ${esc(w.phone||'')}<br><span class="cd">${esc(w.code||'')}</span> · ${esc(fmtAt(w.at))} · ~${esc(w.exp||'')}</div>
+    <div class="d">${(()=>{const c=custOf(w);return c?`<span class="cu">🏠 ${esc(c.nm)}</span><br>`:(CUS?'<span class="cu no">🏠 고객관리에 없는 번호</span><br>':'');})()}<b>${esc(w.name||'')}</b> · ${esc(w.phone||'')}<br><span class="cd">${esc(w.code||'')}</span> · ${esc(fmtAt(w.at))} · ~${esc(w.exp||'')}</div>
     <div class="tg">${tags.join('')}</div></div></div>
     <div class="acts">${w.void?`<button class="btn" type="button" data-a="unvoid" data-w="${esc(w.id)}">당첨 되살리기</button><button class="btn bad" type="button" data-a="del" data-w="${esc(w.id)}">🗑 당첨 삭제</button>`:
       `<button class="btn wa" type="button" data-a="wa" data-w="${esc(w.id)}">💬 왓츠앱</button><button class="btn kk" type="button" data-a="kk" data-w="${esc(w.id)}">💛 카톡</button>
@@ -491,10 +496,10 @@ function subWins(){
   unW=onSnapshot(query(collection(db,'draw_wins'),where('eid','==',SEL)),snap=>{WINS=snap.docs.map(d=>Object.assign({id:d.id},d.data()));const e=cur();if(e)e._wins=WINS.filter(w=>!w.void).length;if(!ED)render();else renderEvs();},err=>toast('당첨 내역을 읽지 못했습니다: '+err.code));
 }
 if(window.__DEMO){
-  EVS=window.__DEMO.events;WINS=window.__DEMO.wins;SEL=EVS[0]?EVS[0].id:'';render();
+  if(window.__DEMO.cus){const id={},ph={};window.__DEMO.cus.forEach(c=>{const o={id:c.id,nm:c.name};id[c.id]=o;ph[t8(c.phone)]=o;});CUS={id,ph};}EVS=window.__DEMO.events;WINS=window.__DEMO.wins;SEL=EVS[0]?EVS[0].id:'';render();
 }else{
   try{
-    const app=initializeApp(FIREBASE_CFG);db=getFirestore(app);
+    const app=initializeApp(FIREBASE_CFG);db=getFirestore(app);setTimeout(loadCus,300);
     onSnapshot(collection(db,'draw_events'),snap=>{
       $('fb-dot').classList.add('on');window.__hhcReady&&window.__hhcReady();
       EVS=snap.docs.map(d=>Object.assign({id:d.id},d.data())).sort((a,b)=>String(b.from||'').localeCompare(String(a.from||'')));
