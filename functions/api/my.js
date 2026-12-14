@@ -88,12 +88,34 @@ export async function onRequestGet(context){
   try {
     // 서비스 의뢰서 — 최근 30일 안에 접수된 것만 (마이페이지 「지금 확인하실 일」의 「의뢰 접수 완료」 카드용)
     const rqFrom = new Date(Date.now() - 30 * 86400000).toISOString();
-    const [ps, invs, insps, cts, cps, bks, qts, mms, prs, rqs] = await Promise.all([
+    // 내 계약서 — 계약서 화면에 보이는 인보이스를 인보이스 목록에도 넣으려고 인보이스보다 먼저 시작 (2026-12-14)
+    const ctP = (want.contracts || want.invoices) ? pick('contracts', x => { const [n, p] = PICK.contracts(x); return hit(n, p, x); }) : Promise.resolve([]);
+    // 🔗 인보이스: 이름·전화 일치 + 「내 계약서에 연결된 인보이스」(invoice.contract_id · 계약서 이용내역 inv_id)
+    //    인보이스에 적힌 고객명·전화가 고객관리와 달라도(콘도·동호수 이름, 다른 번호) 계약서 이용내역에서 열리는 인보이스는 목록에도 보이게
+    const invP = want.invoices ? (async () => {
+      const [light, myCts] = await Promise.all([listAll(env, 'invoices', 300, MASK.invoices.concat(['id', 'contract_id'])), ctP]);
+      const ctIds = new Set(myCts.map(c => c.__id)), nos = new Set();
+      const js = v => { try { return typeof v === 'string' ? JSON.parse(v || '[]') : (v || []); } catch (e) { return []; } };
+      for (const c of myCts) {
+        let h = js(c.usage_history); if (!Array.isArray(h)) h = [];
+        const mf = js(c.merged_from); (Array.isArray(mf) ? mf : []).forEach(m => { if (Array.isArray(m && m.hist)) h = h.concat(m.hist); });
+        h.forEach(u => { const k = String((u && u.inv_id) || '').trim(); if (k) nos.add(k); });
+      }
+      const ids = light.filter(x => {
+        // 🔒 확정 전(cust_hidden) 인보이스는 마이페이지에 내보내지 않음 — 관리자 고객 상세에서 「확정」 후 공개 (2026-11-23)
+        if (x.cust_hidden === true) return false;
+        const [n, p] = PICK.invoices(x);
+        if (hit(n, p, x)) return true;
+        if (offMine(x) || (x.ca_link && !linked(x))) return false;
+        return (!!x.contract_id && ctIds.has(x.contract_id)) || nos.has(String(x.id || '')) || nos.has(String(x.__id || ''));
+      }).map(x => x.__id);
+      return ids.length ? batchGet(env, 'invoices', ids) : [];
+    })() : Promise.resolve([]);
+    const [ps, invs, insps, cts0, cps, bks, qts, mms, prs, rqs] = await Promise.all([
       getDoc(env, 'settings', 'points').catch(() => null),
-      // 🔒 확정 전(cust_hidden) 인보이스·보고서는 마이페이지에 내보내지 않음 — 관리자 고객 상세에서 「확정」 후 공개 (2026-11-23)
-      want.invoices    ? pick('invoices',    x => { if (x.cust_hidden === true) return false; const [n, p] = PICK.invoices(x);    return hit(n, p, x); }) : [],
+      invP,
       want.inspections ? pick('inspections', x => { if (x.cust_hidden === true) return false; const [n, p] = PICK.inspections(x); return hit(n, p, x); }) : [],
-      want.contracts   ? pick('contracts',   x => { const [n, p] = PICK.contracts(x);   return hit(n, p, x); }) : [],
+      ctP,
       pick('coupons',  x => inLinks(x) || (x.ca_link ? linked(x) : (!offMine(x) && (keys.includes(nn(x.name)) || keys.includes(nn(x.receiver)))))),
       pick('bookings', x => { const [n, p] = PICK.bookings(x); return ['waiting', 'booked', 'confirmed'].indexOf(x.status) >= 0 && hit(n, p, x); }),
       pick('quotes',   x => { const [n, p] = PICK.quotes(x);   return hit(n, p, x); }),
@@ -134,7 +156,7 @@ export async function onRequestGet(context){
       ptStart: String((ps && ps.pt_start) || ''),
       invoices:    invs.sort((a, b) => String(b.date || '').localeCompare(String(a.date || ''))),
       inspections: insps.sort((a, b) => String(b.date || '').localeCompare(String(a.date || ''))),
-      contracts:   cts,
+      contracts:   want.contracts ? cts0 : [],
       coupons:     cps,
       bookings:    bks.map(x => { delete x.admin_memo; return x; }).sort((a, b) => String(b.created_at || '').localeCompare(String(a.created_at || ''))),
       quotes:      qts.sort((a, b) => String(b.issueDate || '').localeCompare(String(a.issueDate || ''))),
