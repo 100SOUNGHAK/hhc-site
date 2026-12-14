@@ -3292,8 +3292,10 @@ window.caCareLog=async function(idx,k,ch){
 // ═══ 🔒 고객 공개 확정 (2026-11-23) ═══
 //  새로 저장한 인보이스·점검보고서는 cust_hidden:true (확정 전) → 이 화면에만 보이고 고객 마이페이지에는 안 보임.
 //  「✅ 확정」을 누르면 cust_hidden:false + cust_pub_at 저장 → 그때부터 마이페이지에 보임. 예전 문서(필드 없음)는 그대로 보임.
+// 결제완료 인보이스는 「확정 전」이어도 고객에게 보임 (2026-12-14 대표님 지정 — 옛 인보이스를 다시 저장해 숨겨진 경우 등) · /api/my 와 같은 규칙
+function ivHid(x){return !!x&&x.cust_hidden===true&&x.status!=='paid';}
 window.caPubTag=function(coll,x){
-  if(!x||x.cust_hidden!==true)return '';
+  if(!x||!ivHid(x))return '';
   return '<span class="pill unp">🔒 확정 전 · 고객 미공개</span><button class="rb pub" onclick="caPub(event,\''+coll+'\',\''+x.__id+'\')">✅ 확정</button>';
 };
 window.caPub=async function(ev,coll,id){
@@ -4469,7 +4471,7 @@ window.openDrawer=function(idx){
     // 회원적립잔액(creditUse)으로 차감된 인보이스: 차감 전 금액을 괄호로 표시 (단순 표기 — 합산에 반영 안 함)
     const _cu=parseFloat(x.creditUse)||0;
     const _cuTag=_cu>0.005?' <b style="color:#7c3aed">(차감 전 '+fmtRM(invTotal(x)+_cu)+' · 적립금 −'+fmtRM(_cu)+')</b>':'';
-    return '<div class="drow'+(x.cust_hidden===true?' unpub':'')+'"><span class="id">'+esc(x.id||x.__id)+'</span><span class="pill '+st[1]+'">'+esc(st[0])+'</span>'+(invItemLine(x)?'<span class="iv-it">🧾 '+esc(invItemLine(x))+'</span>':'')+'<span class="m">'+esc(x.date||'')+' · '+fmtRM(invTotal(x))+_cuTag+(_pt?' <b style="color:var(--ok)">(기결제 −'+fmtRM(_pd)+' · 잔여 '+fmtRM(invDue(x))+')</b>':'')+'</span>'+caPubTag('invoices',x)+'<a class="open-btn" target="_blank" rel="noopener" data-t="✏️ 인보이스 수정 — '+esc(x.id||x.__id)+'" href="'+window.caEditUrl('invoices',x)+'" onclick="return caView(this.href,this.dataset.t,event)">✏️ 열기·수정</a>'+rowBtns('invoices',x.__id)+'</div>';
+    return '<div class="drow'+(ivHid(x)?' unpub':'')+'"><span class="id">'+esc(x.id||x.__id)+'</span><span class="pill '+st[1]+'">'+esc(st[0])+'</span>'+(invItemLine(x)?'<span class="iv-it">🧾 '+esc(invItemLine(x))+'</span>':'')+'<span class="m">'+esc(x.date||'')+' · '+fmtRM(invTotal(x))+_cuTag+(_pt?' <b style="color:var(--ok)">(기결제 −'+fmtRM(_pd)+' · 잔여 '+fmtRM(invDue(x))+')</b>':'')+'</span>'+caPubTag('invoices',x)+'<a class="open-btn" target="_blank" rel="noopener" data-t="✏️ 인보이스 수정 — '+esc(x.id||x.__id)+'" href="'+window.caEditUrl('invoices',x)+'" onclick="return caView(this.href,this.dataset.t,event)">✏️ 열기·수정</a>'+rowBtns('invoices',x.__id)+'</div>';
   }).join(''):'<div class="dnone">인보이스 없음</div>';
   h+='</div>';
   // 점검보고서
@@ -6332,7 +6334,7 @@ window.caSendModal=async function(idx,opt){   // opt = {tpl:'cmp',amt,memo} — 
     BKP.forEach((x,i)=>{const t=_msT(x.unconfirmed_at||x.created_at);if(t&&_now-t<=14*_DAY)c.push({tpl:'bk',t,i,why:'예약 신청서 발송 대기',at:t});});
     BKCU.forEach((x,i)=>{const t=_msT(x.confirmed_at||x.updated_at||x.created_at);c.push({tpl:'bkc',t:t||1,i,why:'예약 확정 '+(x.booking_date||''),at:t});});
     const _d3=new Date(_now-3*_DAY),_d3s=_d3.getFullYear()+'-'+_p2(_d3.getMonth()+1)+'-'+_p2(_d3.getDate());
-    IVS.forEach((x,i)=>{const d=String(x.date||'').slice(0,10);if(x.cust_hidden===true||x.status==='draft'||!d||d<_d3s||d>_tdy)return;
+    IVS.forEach((x,i)=>{const d=String(x.date||'').slice(0,10);if(ivHid(x)||x.status==='draft'||!d||d<_d3s||d>_tdy)return;
       const t=_msT(x.cust_pub_at||x.updatedAt||x.createdAt)||Date.parse(d+'T12:00:00');c.push({tpl:'tk',t,i,why:'인보이스 '+(x.id||'')+(tkCr(x)>0.005?' (적립금 차감)':''),at:t});});
     ITM.forEach((x,i)=>{const t=_msT(x.d.prev_items&&x.d.prev_items.at);if(t&&_now-t<=3*_DAY)c.push({tpl:'itm',t,i,why:'품목 · 수량 변경',at:t});});   // 🧾 (2026-11-30)
     c.sort((a,b)=>b.t-a.t);
@@ -6967,7 +6969,7 @@ window.caSendModal=async function(idx,opt){   // opt = {tpl:'cmp',amt,memo} — 
   function pickLb(x){
     if(state.tpl==='mmv'||state.tpl==='ipv')return (x.visit_date||'')+(x.visit_time?' '+x.visit_time:'')+' · '+(String(x.symptom||'').split('\n')[0]||'점검 방문').slice(0,28);
     if(state.tpl==='ins')return inspLabel(x.type,x)+' · '+(x.date||'')+(x.addr?' · '+x.addr:'');
-    if(state.tpl==='tk')return (x.id||x.__id)+' · '+(x.date||'')+' · '+(tkCr(x)>0.005?'적립금 차감 '+fmtRM(tkCr(x)):fmtRM(invTotal(x)))+(invItemLine(x)?' · '+invItemLine(x):'')+(x.cust_hidden===true?' · 🔒 확정 전':'');
+    if(state.tpl==='tk')return (x.id||x.__id)+' · '+(x.date||'')+' · '+(tkCr(x)>0.005?'적립금 차감 '+fmtRM(tkCr(x)):fmtRM(invTotal(x)))+(invItemLine(x)?' · '+invItemLine(x):'')+(ivHid(x)?' · 🔒 확정 전':'');
     if(state.tpl==='ct'||state.tpl==='aw')return (pkgLabel(x.package_id)||'패키지')+' · '+(x.contract_date||'')+' · 납입 '+fmtRM(x.amount_paid);
     if(state.tpl==='qt')return (x.qno||'견적')+' · '+(x.issueDate||'')+' · '+fmtRM(qtTotal(x))+(x.subject?' · '+x.subject:'');
     return (x.code||'')+' · '+(x.value||'')+(x.expiry?' · ~'+x.expiry:'');
@@ -9117,7 +9119,7 @@ window.caPqDraw=function(){
       '<div class="pq-sub">'+esc(x.id||x.__id)+(it?' · '+esc(it):'')+'</div><div class="pq-tg">'+
       (mt.indexOf(x)>=0?'<span class="mt">✓ 금액 일치</span>':'')+
       (late?'<span class="od">⏰ 연체'+(/^\d{4}-\d{2}-\d{2}$/.test(dd)?' '+pqDays(dd,caToday())+'일':'')+'</span>':(dd?'<span class="bl">기한 '+pqMd(dd)+'</span>':'<span class="bl">발행 '+pqMd(x.date)+'</span>'))+
-      (pd>0.005?'<span class="pt">일부 입금 '+pqRM(pd)+'</span>':'')+(x.cust_hidden===true?'<span class="hd">미확정</span>':'')+'</div></div>'+
+      (pd>0.005?'<span class="pt">일부 입금 '+pqRM(pd)+'</span>':'')+(ivHid(x)?'<span class="hd">미확정</span>':'')+'</div></div>'+
       '<div class="pq-r"><div class="pq-am">'+pqRM(invDue(x))+'</div><button class="pq-go" onclick="caPqSh(\''+id+'\')">✅ 결제완료</button></div></div>';
   }).join('')):'<div class="pq-emp">'+(o.length?'<b>찾는 인보이스가 없어요</b>고객명이나 번호로 다시 찾아 보세요':'<b>🎉 결제 대기가 없습니다</b>모든 인보이스가 결제완료 상태예요')+'</div>';
   const dn=pqTodayRecs();
@@ -9819,7 +9821,7 @@ function caJbBmin(v){const s=String(v==null?'':v).split('|')[0].trim();if(!s)ret
   let h=parseInt(m[1],10)||0;const mi=parseInt(m[2]||'0',10)||0;if(pm&&h<12)h+=12;if(am&&h===12)h=0;return h*60+mi;}
 // 이 방문일 이후 날짜로 작성된 인보이스(고객에게 숨기지 않은 것) 또는 점검보고서가 있는지 (2026-12-09)
 function caJbWorked(D,bd){
-  return (D.invoices||[]).some(function(x){return String(x.date||'')>=bd&&x.cust_hidden!==true&&x.status!=='void'&&x.status!=='cancelled';})||
+  return (D.invoices||[]).some(function(x){return String(x.date||'')>=bd&&!ivHid(x)&&x.status!=='void'&&x.status!=='cancelled';})||
          (D.inspections||[]).some(function(x){return String(x.date||'')>=bd;});
 }
 function caJob(e){
@@ -9993,7 +9995,7 @@ function caJourney(e,idx){
     (st==='bk'?lk('bookings',J.bk,'🛎️ 예약','✏️ 후보 날짜 · 품목 수정'):'')+(st==='bkd'?lk('bookings',J.bk,'🛎️ 예약 확정','✅ 예약관리에서 확정하기','ok')+lk('bookings',J.bk,'🛎️ 예약 수정','✏️ 날짜 · 품목 수정'):''));
   h+=row('✅','예약 확정',I>=2?esc(when+(b.confirmed_at?' · '+caJbTm(b.confirmed_at)+' 확정':'')):'아직',I>=2,
     st==='bkc'?lk('bookings',J.bk,'🛎️ 예약 수정','✏️ 일정 · 품목 수정')+'<button type="button" class="btn p" onclick="caMakeInvoice('+idx+')">🧾 인보이스 작성</button>':'');
-  h+=row('🧾','작업 완료',st==='done'?(J.inv?esc((J.inv.id||'')+' · '+fmtRM(invTotal(J.inv))+(J.inv.cust_hidden===true?' · 🔒 확정 전':'')):'인보이스 아직 없음'):'아직',st==='done',
+  h+=row('🧾','작업 완료',st==='done'?(J.inv?esc((J.inv.id||'')+' · '+fmtRM(invTotal(J.inv))+(ivHid(J.inv)?' · 🔒 확정 전':'')):'인보이스 아직 없음'):'아직',st==='done',
     st==='done'?(J.inv?lk('invoices',J.inv,'🧾 인보이스','인보이스 열기'):'<button type="button" class="btn p" onclick="caMakeInvoice('+idx+')">🧾 인보이스 작성</button>'):'');
   h+='</div><button type="button" class="jb-send" onclick="caSendModal('+idx+')">📤 진행 안내 보내기</button>'+
     '<div class="jb-lk"><span>🔗 고객 진행 안내장</span><button type="button" class="btn" onclick="caJobCopy('+idx+')">주소 복사</button><a class="btn" href="'+esc(caJobUrl(idx))+'" target="_blank" rel="noopener" data-t="📍 진행 안내장 (고객 화면)" onclick="return caView(this.href,this.dataset.t,event)">고객 화면 보기</a></div></div></div>';   // .jb-more · .jb

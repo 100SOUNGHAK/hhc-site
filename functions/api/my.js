@@ -33,7 +33,7 @@ const reqNames = x => {
 // 1차로 가볍게 훑을 때 받는 필드 (매칭에 필요한 것만 — 전체 컬렉션을 통째로 변환하면 무료 플랜 CPU 한도(10ms)를 넘김)
 const LINK = ['ca_link', 'ca_links', 'ca_off'];
 const MASK = {
-  invoices:    ['customer.name', 'customer.phone', 'cust_hidden', ...LINK],
+  invoices:    ['customer.name', 'customer.phone', 'cust_hidden', 'status', ...LINK],
   inspections: ['client', 'phone', 'cust_hidden', ...LINK],
   contracts:   ['name', 'phone', ...LINK],
   bookings:    ['customer_name', 'customer_phone', 'status', ...LINK],
@@ -103,7 +103,8 @@ export async function onRequestGet(context){
       }
       const ids = light.filter(x => {
         // 🔒 확정 전(cust_hidden) 인보이스는 마이페이지에 내보내지 않음 — 관리자 고객 상세에서 「확정」 후 공개 (2026-11-23)
-        if (x.cust_hidden === true) return false;
+        //    단 결제완료 인보이스는 확정 전이어도 보임 (2026-12-14 대표님 지정 — 옛 인보이스를 다시 저장하며 숨겨진 경우 등)
+        if (x.cust_hidden === true && x.status !== 'paid') return false;
         const [n, p] = PICK.invoices(x);
         if (hit(n, p, x)) return true;
         if (offMine(x) || (x.ca_link && !linked(x))) return false;
