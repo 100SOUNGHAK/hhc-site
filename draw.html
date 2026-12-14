@@ -621,18 +621,29 @@ function toast(msg){let el=$('dr-toast');if(!el){el=document.createElement('div'
   el.style.cssText='position:fixed;left:50%;bottom:calc(92px + env(safe-area-inset-bottom));transform:translateX(-50%);z-index:120;max-width:88vw;background:#14192A;color:#fff;font-size:13.5px;font-weight:700;line-height:1.45;border-radius:12px;padding:11px 15px;box-shadow:0 10px 30px -8px rgba(0,0,0,.5);text-align:center';
   document.body.appendChild(el);}el.textContent=msg;el.style.display='block';clearTimeout(el._t);el._t=setTimeout(()=>{el.style.display='none';},3600);}
 
+// 🎡 룰렛 회전은 CSS 전환 대신 자바스크립트로 매 프레임 직접 돌림 (2026-12-14)
+//  삼성 인터넷 등에서 폰의 「애니메이션 제거」·절전 모드가 켜지면 CSS 전환·애니메이션이 바로 끝나 「살짝 돌다 멈춤」
+let RAF=0;
+const setRot=(svg,a)=>{ROT=a;svg.style.transform='rotate('+a+'deg)';};
+function spinWait(svg){cancelAnimationFrame(RAF);let last=performance.now();
+  const f=now=>{setRot(svg,ROT+(now-last)*360/1100);last=now;RAF=requestAnimationFrame(f);};RAF=requestAnimationFrame(f);}
+let SPIN_END=0;
+function spinTo(svg,end,dur){cancelAnimationFrame(RAF);SPIN_END=end;const from=ROT,t0=performance.now(),d=end-from;
+  // 처음엔 빠르게, 끝에서 천천히 (이전 CSS 곡선과 비슷)
+  const ease=k=>1-Math.pow(1-k,4);
+  const f=now=>{const k=Math.min(1,(now-t0)/dur);setRot(svg,from+d*ease(k));if(k<1)RAF=requestAnimationFrame(f);};RAF=requestAnimationFrame(f);}
 async function spin(link){
   const L=t();if(SPIN)return;SPIN=true;
   const whl=$('whl'),svg=$('whl-svg'),go=$('dr-go');
   go.disabled=true;go.textContent=L.ready;
   // 서버 응답을 기다리는 동안 천천히 돌림
-  svg.classList.remove('go');svg.style.transform='';whl.classList.add('wait','spn');
+  svg.classList.remove('go');whl.classList.add('spn');spinWait(svg);
   try{whl.scrollIntoView({behavior:'smooth',block:'center'});}catch(e){}   // 돌아가는 룰렛이 화면 가운데 보이게
   const body=link?{e:EV.id,name:link.name,phone:link.phone,ch:link.ch,lang:LANG}:{e:EV.id,c:CID,lang:LANG};
   let r=null,j=null;
   try{r=await fetch('/api/draw',{method:'POST',headers:hdrs(),body:JSON.stringify(body)});j=await r.json().catch(()=>null);}catch(e){}
   // 지금 각도에서 이어서 멈추게
-  const cur=curAngle(svg);whl.classList.remove('wait');svg.style.transform=`rotate(${cur}deg)`;ROT=cur;
+  cancelAnimationFrame(RAF);
   if(!j||!j.ok){
     whl.classList.remove('spn');SPIN=false;
     const er=j&&j.error;
@@ -646,12 +657,11 @@ async function spin(link){
   const n=EV.prizes.length,seg=360/n,i=j.idx>=0?j.idx:0;
   const jit=(Math.random()-.5)*seg*.6;
   const target=((-i*seg-(ROT%360))%360+360)%360;
-  ROT+=360*6+target+jit;
-  void svg.offsetWidth;svg.classList.add('go');svg.style.transform=`rotate(${ROT}deg)`;
+  const dur=5200;spinTo(svg,ROT+360*6+target+jit,dur);
   go.textContent=L.spinning;
-  const dur=5200,t0=performance.now();
+  const t0=performance.now();
   {const ptr=$('ptr');const tick=()=>{const k=(performance.now()-t0)/dur;if(k>=1||!ptr)return;ptr.classList.remove('tick');void ptr.offsetWidth;ptr.classList.add('tick');setTimeout(tick,60+k*k*420);};tick();}
-  setTimeout(()=>{SPIN=false;whl.classList.remove('spn');LAST={w,link:j.link,via:link?'link':'my',ch:link?link.ch:''};showWin();render();},dur+150);
+  setTimeout(()=>{cancelAnimationFrame(RAF);ROT=SPIN_END;SPIN=false;whl.classList.remove('spn');LAST={w,link:j.link,via:link?'link':'my',ch:link?link.ch:''};showWin();render();},dur+150);
 }
 // 🧪 시험 돌리기 — 서버와 같은 방식(남은 수량 있고 비중>0 인 상품 중 비중대로)으로 이 화면에서만 뽑는다
 function testSpin(){
@@ -665,11 +675,11 @@ function testSpin(){
     exp:(()=>{const d=new Date(Date.now()+8*3600e3);d.setUTCDate(d.getUTCDate()+(EV.valid_days||60));return d.toISOString().slice(0,10);})(),
     used:false,prize:{e:p.e,ko:p.ko,en:p.en,bk:p.bk,be:p.be,ck:p.ck,ce:p.ce,nk:p.nk,ne:p.ne},notes_ko:EV.notes_ko,notes_en:EV.notes_en,ev_ko:EV.title_ko,ev_en:EV.title_en};
   const n=EV.prizes.length,seg=360/n,jit=(Math.random()-.5)*seg*.6,target=((-pk.i*seg-(ROT%360))%360+360)%360;
-  ROT+=360*6+target+jit;svg.classList.remove('go');void svg.offsetWidth;svg.classList.add('go');svg.style.transform=`rotate(${ROT}deg)`;
+  const dur=5200;spinTo(svg,ROT+360*6+target+jit,dur);
   go.textContent=L.spinning;
-  const dur=5200,t0=performance.now();
+  const t0=performance.now();
   {const ptr=$('ptr');const tick=()=>{const k=(performance.now()-t0)/dur;if(k>=1||!ptr)return;ptr.classList.remove('tick');void ptr.offsetWidth;ptr.classList.add('tick');setTimeout(tick,60+k*k*420);};tick();}
-  setTimeout(()=>{SPIN=false;whl.classList.remove('spn');LAST={w,link:'',via:'link',ch:'wa'};showWin();render();},dur+150);}
+  setTimeout(()=>{cancelAnimationFrame(RAF);ROT=SPIN_END;SPIN=false;whl.classList.remove('spn');LAST={w,link:'',via:'link',ch:'wa'};showWin();render();},dur+150);}
 function curAngle(el){const m=getComputedStyle(el).transform;if(!m||m==='none')return ROT%360;const v=m.match(/matrix\(([^)]+)\)/);if(!v)return ROT%360;const [a,b]=v[1].split(',').map(parseFloat);let d=Math.atan2(b,a)*180/Math.PI;if(d<0)d+=360;return d;}
 
 /* ── 축하 ── */
