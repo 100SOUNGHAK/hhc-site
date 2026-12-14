@@ -4204,6 +4204,12 @@ function ivPromoRule(nm){
 // 💡 할인 자동 적용 (2026-11-29) — 새 인보이스는 VVIP 30% · 회원 인건비 할인 · 이달 프로모션(회원 50%)을 바로 넣음
 //    ✕(또는 적용된 할인 삭제)로 지운 할인명은 그 인보이스에서 다시 넣지 않음 · 수정 중인 인보이스는 💡 추천만
 var _vvipBusy=false;window._vvipOff=false;window._vvipLi={};window._sgOff={};window._sgLi={};
+// 자동으로 넣은 그대로인지 (넣은 뒤 직접 고치지 않았는지) — 2026-12-14
+function _sgSame(a,was){
+  if(!a||!was||typeof was!=='object')return false;
+  if(was.u==='pct')return a.unit==='pct'&&Math.abs((parseFloat(a.pct)||0)-was.v)<0.001;
+  return a.unit!=='pct'&&Math.abs((parseFloat(a.amt)||0)-was.amt)<0.005;
+}
 function ivVvipAuto(){
   if(_vvipBusy||_ivLoading||window._invEditDocId)return;
   try{pkSgLoad();}catch(e){}
@@ -4217,12 +4223,29 @@ function ivVvipAuto(){
     Object.keys(mine).forEach(function(id){if(ids[id]&&!has(id))window._sgOff[k]=true;if(!ids[id])delete mine[id];});
     if(g.vvip&&window._vvipOff)window._sgOff[k]=true;
     if(window._sgOff[k])return;
-    var rows=g.rows.filter(function(r){return !has(r.li);});
+    // 2026-12-14 : 자동으로 넣은 줄인데 회원정보가 늦게 바뀌어 %가 달라졌으면(예: 일반 10% → 패키지 회원 5%) 새 %로 바꿈 — 직접 고친 줄은 그대로
+    var rows=g.rows.filter(function(r){
+      if(!has(r.li))return true;
+      var a=adjusts.find(function(x){return x.li===r.li&&!x.pkgFree&&_adjpKey(x.name)===k;});
+      var was=mine[r.li];
+      if(!a||!_sgSame(a,was))return false;            // 직접 고친 줄
+      return g.u==='pct'?(was.u!=='pct'||Math.abs(was.v-g.v)>0.001):(was.u==='pct'||Math.abs(was.amt-r.amt)>0.005);
+    });
     if(rows.length)todo.push({g:g,k:k,rows:rows});
   });
-  if(!todo.length)return;
+  // 회원정보가 바뀌어 더는 해당하지 않는 자동 할인(예: VVIP 로 바뀌어 월 프로모션 제외)은 뺌 — 직접 고친 줄은 그대로
+  var gk={};G.forEach(function(g){if(!g.near&&g.rows)g.rows.forEach(function(r){gk[_adjpKey(g.nm)+'|'+r.li]=1;});});
+  var drop=adjusts.filter(function(a){
+    if(!a.li||a.pkgFree)return false;
+    var k=_adjpKey(a.name),was=(window._sgLi[k]||{})[a.li];
+    return _sgSame(a,was)&&!gk[k+'|'+a.li];
+  });
+  if(!todo.length&&!drop.length)return;
   _vvipBusy=true;
-  try{todo.forEach(function(t){t.rows.forEach(function(r){window._sgLi[t.k][r.li]=1;});pkDcCommit(t.g.nm,t.g.u,t.g.v,t.rows,true);});}catch(e){}
+  try{
+    if(drop.length){adjusts=adjusts.filter(function(a){return drop.indexOf(a)<0;});drop.forEach(function(a){delete window._sgLi[_adjpKey(a.name)][a.li];});renderAdjusts();if(!todo.length)App.upPrev();}
+    todo.forEach(function(t){t.rows.forEach(function(r){window._sgLi[t.k][r.li]={u:t.g.u,v:t.g.v,amt:r.amt};});pkDcCommit(t.g.nm,t.g.u,t.g.v,t.rows,true);});
+  }catch(e){}
   _vvipBusy=false;
 }
 setTimeout(function(){   // App.upPrev 는 이 아래에서 정의되므로 모두 읽힌 뒤에 감쌈
