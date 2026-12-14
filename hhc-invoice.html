@@ -5958,11 +5958,11 @@ try{var _ic=localStorage.getItem(INSP_CACHE_K);if(_ic)INSP_ALL=JSON.parse(_ic)||
 
 function inspPageFileV(t){return t==='install'?'install.html':(t==='washer'?'washer.html':(t==='hood'?'hood.html':'inspect.html'));}
 function inspUrlV(id,t,lang){return BASE_URL+'/'+inspPageFileV(t)+'?id='+encodeURIComponent(id)+'&lang='+(lang||'ko');}
-function inspTypeLabelV(t){return t==='install'?'설치':(t==='washer'?'세탁기':(t==='dispatch'?'출장':'점검'));}
+function inspTypeLabelV(t,pt){if(t==='washer'&&pt==='dryer')return '건조기';return t==='install'?'설치':(t==='washer'?'세탁기':(t==='dispatch'?'출장':'점검'));}
 function inspIconV(t){return t==='install'?'🔧':(t==='washer'?'🧺':(t==='dispatch'?'🚚':'🔍'));}
 function inspSlimV(d,id){
   var x=d||{};
-  return {_id:id,type:x.type||'inspect',client:x.client||'',phone:x.phone||'',date:x.date||'',addr:x.addr||'',
+  return {_id:id,type:x.type||'inspect',pt:x.productType||'',client:x.client||'',phone:x.phone||'',date:x.date||'',addr:x.addr||'',
           invoice_id:x.invoice_id||'',invoice_link:x.invoice_link||''};
 }
 async function loadInspAll(force){
@@ -6021,7 +6021,7 @@ async function loadLinkedInsp(invId){
     var snap=await DB.collection('inspections').where('invoice_id','==',invId).get();
     window._invInspList=snap.docs.map(function(d){
       var r=inspSlimV(d.data(),d.id);
-      r.typeLabel=inspTypeLabelV(r.type);
+      r.typeLabel=inspTypeLabelV(r.type,r.pt);
       r.url=inspUrlV(r._id,r.type,'ko');
       return r;
     }).sort(function(a,b){return (b.date||'').localeCompare(a.date||'');});
@@ -6043,7 +6043,7 @@ function renderInspBox(){
       return '<div class="iib-row">'+
         '<div class="iib-ic">'+inspIconV(r.type)+'</div>'+
         '<div class="iib-m"><div class="iib-n">'+ivxEsc(r.client||'—')+'<span class="iib-tag'+(r.invoice_link==='auto'?' auto':'')+'">'+(r.invoice_link==='auto'?'자동':'수동')+'</span></div>'+
-        '<div class="iib-s">'+inspTypeLabelV(r.type)+' 보고서 · '+ivxEsc(r.date||'날짜없음')+(r.addr?' · '+ivxEsc(r.addr):'')+'</div></div>'+
+        '<div class="iib-s">'+inspTypeLabelV(r.type,r.pt)+' 보고서 · '+ivxEsc(r.date||'날짜없음')+(r.addr?' · '+ivxEsc(r.addr):'')+'</div></div>'+
         '<button type="button" class="iib-b go" onclick="window.open(\''+r.url+'\',\'_blank\',\'noopener\')">↗ 열기</button>'+
         '<button type="button" class="iib-b rm" onclick="unlinkInspV(\''+r._id+'\')">해제</button>'+
       '</div>';
@@ -6158,7 +6158,7 @@ function drawInspCands(){
     if(r.invoice_id&&r.invoice_id===ctx.invId)p+='<span class="i2p ok">이미 연결됨</span>';
     return '<div class="i2c'+(i===0&&best?' best':'')+'" data-rid="'+r._id+'">'+
       '<div class="iib-ic">'+inspIconV(r.type)+'</div>'+
-      '<div class="m"><div class="t">'+ivxEsc(r.client||'—')+' <span style="font-weight:600;color:#8792A8;font-size:11px">'+inspTypeLabelV(r.type)+'</span></div>'+
+      '<div class="m"><div class="t">'+ivxEsc(r.client||'—')+' <span style="font-weight:600;color:#8792A8;font-size:11px">'+inspTypeLabelV(r.type,r.pt)+'</span></div>'+
       '<div class="d">'+ivxEsc(r.date||'날짜없음')+(r.phone?' · '+ivxEsc(r.phone):'')+(r.addr?' · '+ivxEsc(r.addr):'')+'</div>'+
       '<div>'+p+'</div></div>'+
       '<a class="i2view" href="'+inspUrlV(r._id,r.type,'ko')+'" target="_blank" rel="noopener" onclick="event.stopPropagation()">&#128269; 보고서 확인</a></div>';
@@ -6167,7 +6167,7 @@ function drawInspCands(){
     el.onclick=async function(){
       var r=INSP_ALL.find(function(x){return x._id===el.getAttribute('data-rid');});
       if(!r)return;
-      if(!confirm('이 점검보고서를 연결할까요?\n\n'+(r.client||'—')+' · '+inspTypeLabelV(r.type)+' · '+(r.date||'날짜없음')+(r.addr?'\n'+r.addr:'')+'\n\n※ 「\uD83D\uDD0D 보고서 확인」 버튼으로 내용을 먼저 볼 수 있습니다.'))return;
+      if(!confirm('이 점검보고서를 연결할까요?\n\n'+(r.client||'—')+' · '+inspTypeLabelV(r.type,r.pt)+' · '+(r.date||'날짜없음')+(r.addr?'\n'+r.addr:'')+'\n\n※ 「\uD83D\uDD0D 보고서 확인」 버튼으로 내용을 먼저 볼 수 있습니다.'))return;
       closeInspLinkModal();
       await applyInspLinkV(r,'manual');
     };
@@ -9506,7 +9506,7 @@ async function runInvoiceView(vid,lang){
       inv._insp=(_j.insp||[]).map(function(x){
         var ty=x.type||'inspect';
         var pf=ty==='install'?'install.html':(ty==='washer'?'washer.html':(ty==='hood'?'hood.html':'inspect.html'));
-        var tl=ty==='install'?'설치':(ty==='washer'?'세탁기':(ty==='dispatch'?'출장':'점검'));
+        var tl=(ty==='washer'&&x.productType==='dryer')?'건조기':ty==='install'?'설치':(ty==='washer'?'세탁기':(ty==='dispatch'?'출장':'점검'));
         return {_id:x._id,type:ty,typeLabel:tl,client:x.client||'',date:x.date||'',
                 url:BASE_URL+'/'+pf+'?id='+encodeURIComponent(x._id)+'&lang='+(lang||'ko')};
       }).sort(function(a,b){return (b.date||'').localeCompare(a.date||'');});

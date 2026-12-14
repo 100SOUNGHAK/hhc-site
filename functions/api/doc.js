@@ -61,7 +61,7 @@ export async function loadDoc(env, t, id){
       queryEq(env, 'inspections', 'invoice_id', invId, 50).catch(() => []),
     ]);
     out.issuer = issuer || null; out.images = images || null; out.catalog = catalog || null; out.services = services || [];
-    out.insp = (insps || []).map(x => ({ _id: x.__id, type: x.type || 'inspect', client: x.client || '', date: x.date || '', hidden: x.cust_hidden === true, ...fbIt(x) }));
+    out.insp = (insps || []).map(x => ({ _id: x.__id, type: x.type || 'inspect', productType: x.productType || '', client: x.client || '', date: x.date || '', hidden: x.cust_hidden === true, ...fbIt(x) }));
     // 📑 같은 날 작성된 이 고객의 보고서 (2026-12-01) — 작업완료 감사·청구 안내장(/thanks)용.
     //   인보이스에 연결 안 된 보고서 중 작업일(인보이스 날짜)이 같고 전화번호 또는 이름이 같은 것. 다른 인보이스에 연결된 것은 제외.
     //   hidden(확정 전) 표시를 함께 보내 안내장이 열 때마다 「확정」된 것만 보여 줌 → 발송 뒤에 확정해도 보임.
@@ -80,7 +80,7 @@ export async function loadDoc(env, t, id){
           .filter(x => !linked.has(x.__id) && !x.invoice_id)
           .filter(x => (cp && pn(x.phone) === cp) || (cn && nn(x.client) === cn))
           .filter(x => String(x.date || '').slice(0, 10) === wd || x.type === 'fabric')
-          .map(x => ({ _id: x.__id, type: x.type || 'inspect', date: x.date || '', hidden: x.cust_hidden === true, ...fbIt(x) }));
+          .map(x => ({ _id: x.__id, type: x.type || 'inspect', productType: x.productType || '', date: x.date || '', hidden: x.cust_hidden === true, ...fbIt(x) }));
       }
     } catch (e) {}
     // 💳 이 고객의 다른 미결제 청구 (2026-12-09) — 감사 안내장(/thanks)이 「남은 청구」를 함께 안내.
