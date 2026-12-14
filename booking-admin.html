@@ -5381,6 +5381,7 @@ function bkDepLine(b){
     if(d.said_at)info.push('<b class="sd">📨 고객 「송금했어요」 '+bkDepMd(d.said_at)+'</b>');
     bt=btn('bkDepPaid','✅ 납부 확인','p')+btn('bkDepSend','📤 다시 보내기')+btn('bkDepOpen','⋯');
   }
+  if(d.receipt_inv&&(d.state==='paid'||d.state==='applied'))info.push('🧾 영수 '+escHtml(d.receipt_inv));
   if(d.state==='paid'){info.push('납부 '+bkDepSd(d.paid_at)+(+d.paid_amt&&+d.paid_amt!==+d.amt?' · '+bkDepAmt(d.paid_amt):''));info.push('서비스 날 인보이스에서 자동 차감');bt=btn('bkDepSend','📤 확인 안내')+btn('bkDepOpen','⋯');}
   if(d.state==='applied'){info.push('인보이스 '+escHtml(d.inv||'')+' 에서 '+bkDepAmt(d.applied_amt||d.paid_amt||d.amt)+' 차감');bt=btn('bkDepOpen','⋯');}
   if(['waived','kept','refund'].indexOf(d.state)>=0){if(d.done_at)info.push(bkDepMd(d.done_at));bt=btn('bkDepOpen','⋯');}
@@ -5498,24 +5499,55 @@ window.bkDepPaid=function(id){
     #bkdep-pd .s{background:#eef2f7;color:#334155}#bkdep-pd .p{background:#0E9B63;color:#fff}</style>
     <div class="ci"><h3>✅ 보증금 납부 확인</h3><p>${escHtml(b.customer_name||'')} · 안내 금액 ${bkDepAmt(b.deposit.amt)}${b.deposit.said_at?' · 고객 「송금했어요」 '+bkDepMd(b.deposit.said_at):''}</p>
     <label>받은 날</label><input id="pd-d" type="date" value="${today()}"><label>받은 금액 (RM)</label><input id="pd-a" type="number" min="0" inputmode="decimal" value="${escAttr(b.deposit.amt)}">
+    ${b.deposit.receipt_inv?`<p style="margin:10px 0 0">🧾 영수 인보이스 ${escHtml(b.deposit.receipt_inv)} 이미 있음 — 확인 안내 창만 엽니다</p>`:`<label style="display:flex;gap:8px;align-items:flex-start;margin-top:12px;padding:10px;border-radius:10px;background:#F0FDF4;border:1px solid #BBE5CC;font-size:13px;font-weight:700;color:#14532D;cursor:pointer"><input id="pd-rc" type="checkbox" checked style="width:18px;height:18px;min-height:0;margin:1px 0 0;flex:none;accent-color:#0E9B63"><span>🧾 보증금 영수 인보이스(결제완료) 자동 작성 → 바로 고객에게 보내기<small style="display:block;font-weight:600;color:#3F6B50;margin-top:2px">고객 마이페이지 인보이스 목록에도 보입니다</small></span></label>`}
     <div class="bt"><button type="button" class="s" id="pd-x">닫기</button><button type="button" class="p" id="pd-ok">✅ 납부완료로 표시</button></div></div>`;
   ov.querySelector('#pd-x').onclick=close;
   ov.querySelector('#pd-ok').onclick=async()=>{
     const a=parseFloat(ov.querySelector('#pd-a').value)||0,dd=ov.querySelector('#pd-d').value||today();
     if(!(a>0)){showToast('받은 금액을 넣어 주세요');return;}
     const dep=Object.assign({},b.deposit,{state:'paid',paid_at:dd,paid_amt:a,done_at:new Date().toISOString()});
-    try{await bkDepWrite(b,dep);close();renderList();showToast('✅ 납부완료 — 서비스 날 인보이스에서 자동 차감됩니다',3500);}
-    catch(e){showModal('오류',e.message,false);}
+    const mk=!dep.receipt_inv&&!!(ov.querySelector('#pd-rc')&&ov.querySelector('#pd-rc').checked);
+    const go=!!dep.receipt_inv||mk;
+    try{await bkDepWrite(b,dep);}catch(e){showModal('오류',e.message,false);return;}
+    close();renderList();
+    if(mk){showLoading(true);try{await bkDepReceipt(b);}catch(e){showLoading(false);showModal('영수 인보이스','납부완료는 저장됐지만 영수 인보이스를 만들지 못했습니다.\n'+e.message,false);return;}showLoading(false);}
+    showToast('✅ 납부완료'+(mk?' · 🧾 영수 인보이스 '+b.deposit.receipt_inv+' 작성':'')+' — 서비스 날 인보이스에서 자동 차감됩니다',4000);
+    if(go)window.bkDepSend(b.__id);
   };
 };
-async function bkDepMsg(b,en,link){
+// 🧾 보증금 영수 인보이스 (2026-12-15) — 납부 확인 때 결제완료 인보이스를 바로 만들어 고객에게 보냄
+//   invoices: {id:HHC+받은날+번호, status:'paid', items:[예약보증금 1줄], payments:[{amt,date}], dep_receipt:true, dep_bk:예약ID}
+//   서비스 날 인보이스는 이 보증금을 「예약보증금 상계」로 차감 (hhc-invoice depAuto)
+async function bkDepReceipt(b){
+  const d=b.deposit||{},a=+d.paid_amt||+d.amt||0,dd=String(d.paid_at||today()).slice(0,10);
+  if(!(a>0))throw new Error('금액 없음');
+  const prefix='HHC'+dd.replace(/-/g,'');
+  const sn=await getDocs(query(collection(db,'invoices'),where('id','>=',prefix),where('id','<',prefix+'~')));
+  let mx=0;sn.forEach(x=>{const k=parseInt(String((x.data()||{}).id||'').slice(prefix.length),10);if(isFinite(k)&&k>mx)mx=k;});
+  const id=prefix+String(mx+1).padStart(2,'0');
+  const vd=b.booking_date?bkDepSd(b.booking_date):'';
+  const inv={id,date:dd,due:dd,status:'paid',currency:'MYR',share_ok:true,
+    customer:{name:b.customer_name||'',phone:b.customer_phone||'',email:'',addr:b.customer_address||'',biz:'',member:''},
+    items:[{id:'dep1',cat:'예약보증금',subcat:'예약보증금',svcId:'',name:'예약보증금 · Booking deposit'+(vd?' ('+(b.booking_date)+')':''),price:a,qty:1,discVal:0,discType:'pct',direct:true}],
+    taxRate:0,discVal:0,discType:'pct',parkingFee:0,minCharge:0,extraFee:0,minAuto:false,adjusts:[],
+    creditUse:0,voucherAmt:0,voucherCode:'',pointUse:0,vouchers:[],payMix:[{m:'transfer',amt:a}],
+    paidAmount:a,payments:[{amt:a,date:dd}],paidDate:dd,total:a,
+    notes:'납부하신 예약보증금 영수증입니다. 이 금액은 서비스 완료 후 청구 금액에서 차감(상계)됩니다.'+(vd?' (방문 예정 '+vd+')':''),
+    notes_en:'Receipt for your booking deposit. This amount will be deducted from your bill after the service.'+(b.booking_date?' (Visit: '+b.booking_date+')':''),
+    dep_receipt:true,dep_bk:b.__id,createdAt:new Date().toISOString()};
+  const ref=await addDoc(collection(db,'invoices'),inv);
+  const dep=Object.assign({},b.deposit,{receipt_inv:id,receipt_doc:ref.id});
+  await bkDepWrite(b,dep);
+  return id;
+}
+async function bkDepMsg(b,en,link,rlink){
   const nm=b.customer_name||(en?'Customer':'고객'),d=b.deposit||{},amt=bkDepAmt(d.paid_amt||d.amt);
   const when=b.booking_date?bkMvMd(b.booking_date,en)+' '+bkMvTm(b.booking_time,en):'';
   const due=d.due?bkMvMd(d.due,en):'';
   let msg;
   if(d.state==='paid'||d.state==='applied')msg=en
-    ?`Hello, ${nm} 😊\n\n✅ *Your booking deposit has been received*\nDeposit: ${amt}${when?'\nVisit: '+when:''}\n\nThe deposit will be deducted from your bill after the service — you only pay the rest on the day.\n\n💰 Deposit details 👉 ${link}\n📞 +60 17-247 2774 · Happy Home Care`
-    :`안녕하세요, ${nm} 고객님 😊\n\n✅ *예약보증금 납부가 확인되었습니다*\n보증금: ${amt}${when?'\n방문 일정: '+when:''}\n\n납부하신 보증금은 서비스 완료 후 청구 금액에서 차감(상계)되어, 남은 금액만 결제하시면 됩니다.\n\n💰 보증금 내역 보기 👉 ${link}\n📞 +60 17-247 2774 · Happy Home Care`;
+    ?`Hello, ${nm} 😊\n\n✅ *Your booking deposit has been received*\nDeposit: ${amt}${when?'\nVisit: '+when:''}\n\nThe deposit will be deducted from your bill after the service — you only pay the rest on the day.\n\n💰 Deposit details 👉 ${link}${rlink?'\n🧾 Deposit receipt (invoice) 👉 '+rlink:''}\n📞 +60 17-247 2774 · Happy Home Care`
+    :`안녕하세요, ${nm} 고객님 😊\n\n✅ *예약보증금 납부가 확인되었습니다*\n보증금: ${amt}${when?'\n방문 일정: '+when:''}\n\n납부하신 보증금은 서비스 완료 후 청구 금액에서 차감(상계)되어, 남은 금액만 결제하시면 됩니다.\n\n💰 보증금 내역 보기 👉 ${link}${rlink?'\n🧾 보증금 영수 인보이스 👉 '+rlink:''}\n📞 +60 17-247 2774 · Happy Home Care`;
   else msg=en
     ?`Hello, ${nm} 😊\n\n💰 *Booking deposit*\n${d.why==='repeat'?'As bookings have been cancelled at your request 2 or more times, the booking deposit policy now applies.':'To hold your visit date for you, we kindly ask for a booking deposit.'}\n${when?'Visit: '+when+'\n':''}Deposit: *${amt}*${due?'\nPlease pay by: '+due:''}\n\nBank: MAYBANK 562179535697 (HAPPY WORKS SERVICES SDN.BHD.)\nThe deposit is deducted from your bill after the service.\n\n👉 Details & policy, and tap 「I have paid」 after the transfer: ${link}\n📞 +60 17-247 2774 · Happy Home Care`
     :`안녕하세요, ${nm} 고객님 😊\n\n💰 *예약보증금 안내*\n${d.why==='repeat'?'고객 요청으로 예약을 2회 이상 취소하신 이력이 있어, 이번 예약부터 예약보증금 규정이 적용됩니다.':'방문 일정을 미리 확보해 두기 위해 예약보증금을 받고 있습니다.'}\n${when?'방문 일정: '+when+'\n':''}보증금: *${amt}*${due?'\n납부 기한: '+due+'까지':''}\n\n입금 계좌: MAYBANK 562179535697 (HAPPY WORKS SERVICES SDN.BHD.)\n납부하신 보증금은 서비스 완료 후 청구 금액에서 차감됩니다.\n\n👉 자세한 내용 · 규정 확인, 송금 후 「송금했어요」 눌러 주세요: ${link}\n📞 +60 17-247 2774 · Happy Home Care`;
@@ -5535,7 +5567,9 @@ window.bkDepSend=function(id){
     build:async en=>{const cid=await getCid();
       const long=BASE_URL+'deposit?b='+encodeURIComponent(b.__id)+(cid?'&c='+encodeURIComponent(cid):'')+(en?'&lang=en':'');
       let link=long;try{link=await hhcShortUrl(long);}catch(e){}
-      return {long,link,msg:await bkDepMsg(b,en,link)};},
+      let rlink='';const ri=pd&&b.deposit.receipt_inv;
+      if(ri){rlink=BASE_URL+'hhc-invoice.html?view='+encodeURIComponent(ri)+'&lang='+(en?'en':'ko');try{rlink=await hhcShortUrl(rlink);}catch(e){}}
+      return {long,link,msg:await bkDepMsg(b,en,link,rlink)};},
     kk:en=>({title:pd?(en?'Your deposit has been received':'예약보증금 납부 확인'):(en?'Booking deposit':'예약보증금 안내'),
       desc:pd?(en?'It will be deducted from your bill after the service.':'서비스 후 청구 금액에서 차감됩니다.'):(en?'Deposit amount, bank account and how it is deducted from your bill.':'보증금 금액 · 입금 계좌 · 서비스 후 차감 방법을 확인해 주세요.'),
       img:'og-fees'+(en?'-en':'')+'.jpg',btn:en?'View deposit':'보증금 안내 보기'}),
