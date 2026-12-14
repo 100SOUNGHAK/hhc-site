@@ -807,7 +807,7 @@ html.sa body:has(.app-body.active){padding-left:200px}
 .nx-tag.new{background:#EAF1FE;color:#2563EB}
 .nx-tag.wt{background:var(--amber-bg);color:var(--amber)}
 .nx-cand{display:flex;flex-wrap:wrap;gap:5px;margin-top:8px}
-.nx-bq.mv{color:#0f766e}.nx-bq.mv.ok{color:#15803d}.nx-bq.mv b{color:#0f766e}
+.nx-bq.mv{color:#0f766e}.nx-bq.mv b.ns{color:#B45309}.nx-bq .mv-bt{display:inline-flex;gap:5px;margin-left:6px;vertical-align:middle}.nx-bq .mv-bt button{min-height:26px;padding:0 9px;border-radius:8px;border:1px solid #99D9C6;background:#ECFDF5;color:#0F766E;font:inherit;font-size:11.5px;font-weight:800;cursor:pointer}.nx-bq.mv.ok{color:#15803d}.nx-bq.mv b{color:#0f766e}
 .nx-bq{margin-top:6px;font-size:11.5px;font-weight:700;color:var(--text3);line-height:1.5}.nx-bq b{color:#B45309;font-weight:800}
 .nx-cand span{font-size:12px;font-weight:700;padding:3px 8px;border-radius:7px;background:#EAF1FE;color:#2563EB;font-variant-numeric:tabular-nums}
 .nx-cand span.pick{background:#2563EB;color:#fff}
@@ -3540,7 +3540,7 @@ function renderList(){
         <button onclick="sendKakao('${b.__id}')"><i>📤</i>안내 보내기 (WhatsApp · 카톡)</button>
         ${extra||''}
         <div class="sep"></div>
-        ${b.status==='confirmed'&&!isDoneBooking(b)&&b.booking_date?`<button onclick="bkMvOpen('${b.__id}')"><i>📆</i>일정 변경 동의 요청</button>`:''}
+        ${b.status==='confirmed'&&!isDoneBooking(b)&&b.booking_date?`<button onclick="bkMvOpen('${b.__id}')"><i>📆</i>${b.move_offer&&b.move_offer.state==='open'?'일정 변경 동의 (보내기 · 고치기)':'일정 변경 동의 요청'}</button>`:''}
         ${b.status==='confirmed'&&!isDoneBooking(b)?`<button onclick="reschedBooking('${b.__id}')"><i>🔁</i>일정 취소 · 새 일정 안내</button>`:''}
         <button onclick="bkChgOpen('${b.__id}')"><i>📨</i>변경 · 취소 안내장</button>
         <button onclick="bkItmSend('${b.__id}')"><i>🧾</i>품목 · 수량 변경 안내</button>
@@ -5226,7 +5226,11 @@ function bkMvLine(b){
   const o=b.move_offer;if(!o||!Array.isArray(o.slots)||o.state==='off')return '';
   const md=v=>{const d=new Date(Date.parse(v)+8*3600e3);return isNaN(d)?'':(d.getUTCMonth()+1)+'/'+d.getUTCDate();};
   const sd=d=>{const x=new Date(d+'T00:00:00');return isNaN(x)?d:(x.getMonth()+1)+'/'+x.getDate();};
-  if(o.state==='open')return `<div class="nx-bq mv">📆 일정 변경 동의 요청 ${md(o.at)} · 후보 ${o.slots.map(s=>sd(s.d)+' '+bkMvTm(s.t)).join(', ')} · <b>고객 답 기다리는 중</b> (답 없으면 기존 일정)</div>`;
+  // 저장만 하고 아직 안 보냈으면 「아직 안 보냄」 · 보냈으면 보낸 날 · 둘 다 📤 보내기 · ✏️ 고치기 단추 (2026-12-15)
+  if(o.state==='open'){const bt=`<span class="mv-bt"><button type="button" onclick="event.stopPropagation();bkMvSend('${b.__id}')">📤 ${o.sent_at?'다시 보내기':'보내기'}</button><button type="button" onclick="event.stopPropagation();bkMvOpen('${b.__id}')">✏️ 고치기</button></span>`;
+    return o.sent_at
+      ?`<div class="nx-bq mv">📆 일정 변경 동의 요청 · 보냄 ${md(o.sent_at)}${+o.sent_n>1?' ('+o.sent_n+'회)':''} · 후보 ${o.slots.map(s=>sd(s.d)+' '+bkMvTm(s.t)).join(', ')} · <b>고객 답 기다리는 중</b> (답 없으면 기존 일정)${bt}</div>`
+      :`<div class="nx-bq mv">📝 일정 변경 동의서 저장됨 ${md(o.at)} · 후보 ${o.slots.map(s=>sd(s.d)+' '+bkMvTm(s.t)).join(', ')} · <b class="ns">아직 안 보냄</b>${bt}</div>`;}
   if(o.state==='agreed'&&o.picked)return `<div class="nx-bq mv ok">✅ 고객 동의 ${md(o.answered_at)} → 일정 변경됨 (${o.from&&o.from.date?sd(o.from.date)+' '+bkMvTm(o.from.time)+' → ':''}${sd(o.picked.d)} ${bkMvTm(o.picked.t)})</div>`;
   if(o.state==='kept')return `<div class="nx-bq mv">↩ 고객 답 ${md(o.answered_at)} · <b>기존 일정 유지</b> (변경 안 함)</div>`;
   return '';
@@ -5237,7 +5241,7 @@ window.bkMvOpen=function(id){
   document.querySelectorAll('details.rmore[open]').forEach(d=>d.removeAttribute('open'));
   if(b.status!=='confirmed'||!b.booking_date){showModal('일정 변경 동의 요청','확정된 예약(날짜 있음)에서만 보낼 수 있습니다.',false);return;}
   const o=b.move_offer&&b.move_offer.state==='open'&&Array.isArray(b.move_offer.slots)?b.move_offer:null;
-  BKMV={id,open:!!o,rows:o?o.slots.map(s=>({d:s.d,t:s.t})):[{d:'',t:bkMvTv(b.booking_time)||BKMV_TIMES[11]}]};
+  BKMV={id,open:!!o,sent:!!(o&&o.sent_at),rows:o?o.slots.map(s=>({d:s.d,t:s.t})):[{d:'',t:bkMvTv(b.booking_time)||BKMV_TIMES[11]}]};
   bkMvDraw();
 };
 function bkMvRead(){if(!BKMV)return;document.querySelectorAll('#bkmv-ov .mv-r').forEach((r,i)=>{if(!BKMV.rows[i])return;BKMV.rows[i].d=r.querySelector('input').value;BKMV.rows[i].t=r.querySelector('select').value;});}
@@ -5263,7 +5267,9 @@ function bkMvDraw(){
     #bkmv-ov .mv-x{flex:none;width:36px;height:36px;border-radius:10px;border:0;background:#fee2e2;color:#b91c1c;font-weight:900;cursor:pointer}
     #bkmv-ov .add{width:100%;min-height:40px;border-radius:10px;border:1.5px dashed #94a3b8;background:#fff;font:inherit;font-size:13.5px;font-weight:800;color:#334155;cursor:pointer}
     #bkmv-ov .ht{margin-top:12px;padding:10px 12px;border-radius:10px;background:#f8fafc;font-size:12.5px;line-height:1.6;color:#334155}
-    #bkmv-ov .bt{display:grid;grid-template-columns:1fr 1.6fr;gap:8px;margin-top:14px}
+    #bkmv-ov .bt{display:grid;grid-template-columns:.8fr 1fr 1.5fr;gap:8px;margin-top:14px}
+    #bkmv-ov .bt .s2{background:#fff;border:1.5px solid #0f2540;color:#0f2540}
+    #bkmv-ov .rs{margin-top:12px;width:100%;min-height:46px;border-radius:12px;border:0;background:#0f766e;color:#fff;font:inherit;font-size:14.5px;font-weight:850;cursor:pointer}
     #bkmv-ov .bt button{min-height:48px;border-radius:12px;border:0;font:inherit;font-size:14.5px;font-weight:850;cursor:pointer}
     #bkmv-ov .bt .p{background:#0f2540;color:#fff}#bkmv-ov .bt .s{background:#eef2f7;color:#334155}
     #bkmv-ov .off{margin-top:8px;width:100%;min-height:40px;border-radius:10px;border:1.5px solid #fecaca;background:#fff;color:#b91c1c;font:inherit;font-size:13px;font-weight:800;cursor:pointer}</style>
@@ -5272,11 +5278,13 @@ function bkMvDraw(){
     <div class="lb">옮길 새 일정 (1개 이상 · 여러 개면 고객이 하나 고름)</div>${rows}
     ${BKMV.rows.length<6?'<button type="button" class="add" onclick="bkMvRead();BKMV.rows.push({d:\'\',t:BKMV.rows[BKMV.rows.length-1].t});bkMvDraw()">+ 후보 일정 추가</button>':''}
     <div class="ht">· 고객이 「기존 일정 유지」를 누르거나 답이 없으면 <b>원래 확정 일정 그대로</b>입니다.<br>· 고객이 고를 때 그 시간이 다른 예약·캘린더 일정으로 마감되면 고를 수 없게 표시됩니다.<br>· 동의하면 캘린더 일정도 새 날짜로 옮겨지고 관리자 앱에 알림이 옵니다.</div>
-    <div class="bt"><button type="button" class="s" onclick="bkMvClose()">닫기</button><button type="button" class="p" onclick="bkMvSave()">${BKMV.open?'💾 저장하고 다시 보내기':'💾 저장하고 보내기'}</button></div>
+    ${BKMV.open?`<button type="button" class="rs" onclick="bkMvResend()">📤 고치지 않고 그대로 ${BKMV.sent?'다시 ':''}보내기</button>`:''}
+    <div class="bt"><button type="button" class="s" onclick="bkMvClose()">닫기</button><button type="button" class="s2" onclick="bkMvSave(false)" title="저장만 해 두고 나중에 카드의 「📤 보내기」로 보냅니다">💾 저장만</button><button type="button" class="p" onclick="bkMvSave(true)">💾 저장하고 보내기</button></div>
+    <div class="ht" style="margin-top:8px;background:none;padding:0 2px;color:#64748b">💾 저장만 → 나중에 예약 카드의 「📤 보내기」(또는 ⋮ 「📆 일정 변경 동의」)로 언제든 보낼 수 있습니다.</div>
     ${BKMV.open?'<button type="button" class="off" onclick="bkMvOff()">✕ 이 변경 요청 거두기 (안내장에서 고를 수 없게)</button>':''}</div>`;
 }
 window.bkMvClose=function(){const ov=document.getElementById('bkmv-ov');if(ov)ov.remove();BKMV=null;};
-window.bkMvSave=async function(){
+window.bkMvSave=async function(sendNow){
   bkMvRead();const b=allBookings.find(x=>x.__id===(BKMV&&BKMV.id));if(!b)return;
   const T0=today(),seen={},slots=[];
   for(const r of BKMV.rows){
@@ -5297,8 +5305,10 @@ window.bkMvSave=async function(){
   try{await updateDoc(doc(db,'bookings',b.__id),{move_offer:offer});b.move_offer=offer;}
   catch(e){showLoading(false);showModal('오류',e.message,false);return;}
   showLoading(false);bkMvClose();renderList();
+  if(sendNow===false){showToast('💾 저장했습니다 — 예약 카드의 「📤 보내기」로 나중에 보내세요');return;}
   window.bkMvSend(b.__id);
 };
+window.bkMvResend=function(){const id=BKMV&&BKMV.id;bkMvClose();if(id)window.bkMvSend(id);};
 window.bkMvOff=function(){
   const b=allBookings.find(x=>x.__id===(BKMV&&BKMV.id));if(!b||!b.move_offer)return;
   showModal('변경 요청 거두기','보낸 일정 변경 요청을 거둘까요?\n\n· 고객 안내장에는 「요청이 끝났습니다 · 기존 일정 그대로」로 보입니다\n· 예약 일정은 그대로입니다',true,async()=>{
@@ -5331,7 +5341,10 @@ window.bkMvSend=function(id){
       return {long,link,msg:await bkMvMsg(b,en,link)};},
     kk:en=>({title:en?'Could we move your visit?':'방문 일정 변경 동의 요청',desc:en?'Please open the link and pick a date, or keep your current one.':'링크에서 새 일정에 동의하거나 기존 일정 유지를 골라 주세요.',
       img:bkDateImg('db',bkFirstCand(b.move_offer.slots.map(s=>s.d)),en),btn:en?'Pick a date':'일정 고르기'}),
-    push:clsPush(getCid,b.customer_name||'','mv'),ch:clsCh(getCust),toast:showToast
+    push:clsPush(getCid,b.customer_name||'','mv'),ch:clsCh(getCust),toast:showToast,
+    // 보낸 날 · 횟수 기록 → 카드 「보냄 12/15 (2회)」 (2026-12-15)
+    onSent:()=>{const o=b.move_offer;if(!o||o.state!=='open')return;const u=Object.assign({},o,{sent_at:new Date().toISOString(),sent_n:(+o.sent_n||0)+1});
+      b.move_offer=u;updateDoc(doc(db,'bookings',b.__id),{move_offer:u}).then(()=>{try{renderList();}catch(e){}}).catch(e=>console.warn('mv sent',e));}
   });
 };
 // 📤 예약 안내 다시 보내기 (2026-12-07) — 목록 💬 · 🔁 링크 · 카카오톡 복사 · 일정 저장 후 「보낼까요?」가 모두 이 창으로
