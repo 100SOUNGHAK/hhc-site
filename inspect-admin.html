@@ -226,6 +226,21 @@ textarea{resize:vertical;line-height:1.6}
 .rsel-btn.warn{border-color:#e67e22;background:#fff4e0;color:#b36000}
 .rsel-btn.na{border-color:#64748b;background:#eef1f6;color:#334155}
 .mv-grid.cu-na-dim{opacity:.38;pointer-events:none}
+/* 4단계 ⑨ 온도 입력 편하게 — −0.5/+0.5 버튼 · 냉방 차이 막대 (색은 위 diff-ok/warn/bad 와 같음) */
+.cu-step{display:flex;gap:4px;margin-top:6px}
+.cu-step button{flex:1;min-width:0;height:34px;padding:0;border-radius:8px;border:1px solid #CBD5E6;background:#fff;color:#16346E;font-family:inherit;font-size:13px;font-weight:800;cursor:pointer;touch-action:manipulation;-webkit-tap-highlight-color:transparent}
+.cu-step button:active{background:#EEF2FA;transform:translateY(1px)}
+.cu-dt{grid-column:1/-1;padding:8px 10px 6px;border-radius:8px;background:#F6F8FC;border:0.5px solid #dde1ee}
+.cu-dt-tr{position:relative;height:10px;border-radius:999px;background:#E4E9F2;overflow:hidden}
+.cu-dt-tr i{position:absolute;left:0;top:0;bottom:0;width:0;border-radius:999px;background:#98A1B4;transition:width .15s,background-color .15s}
+.cu-dt-tr i.ok{background:#0a7a4a}.cu-dt-tr i.warn{background:#e67e22}.cu-dt-tr i.bad{background:#c0392b}
+.cu-dt-tr s{position:absolute;top:0;bottom:0;width:2px;margin-left:-1px;background:#fff;text-decoration:none}
+.cu-dt-sc{position:relative;height:13px;font-size:9.5px;color:#98A1B4;font-weight:700}
+.cu-dt-sc span{position:absolute;top:1px;transform:translateX(-50%)}
+.cu-dt-t{font-size:12px;font-weight:700;color:#5A6478;line-height:1.35}
+.cu-dt-t b{font-weight:800}
+.cu-dt-t b.ok{color:#0a7a4a}.cu-dt-t b.warn{color:#e67e22}.cu-dt-t b.bad{color:#c0392b}
+@media (prefers-reduced-motion:reduce){.cu-dt-tr i{transition:none}}
 .cu-na-note{display:none;margin:-2px 0 9px;padding:8px 10px;border-radius:8px;background:#FFF8EB;border:1px solid #F3DDAE;font-size:11.5px;line-height:1.5;color:#7A5200}
 .cu-na-note.on{display:block}
 .ph-item.ph-auto{outline:2px dashed #94a3b8;outline-offset:-2px}
@@ -1348,7 +1363,8 @@ function inspPresetApply(force){
   var wrap=gid('result-rows');if(!wrap)return;
   if(!force&&wrap.querySelector('.rcard'))return;          // 이미 담긴 항목이 있으면 건드리지 않음
   wrap.innerHTML='';
-  inspPreset().forEach(function(r){addResultRow(r.cat,r.name,r.status,'',r.note);});
+  var _tpl=null;try{_tpl=window.__m34items?window.__m34items():null;}catch(e){}   // m34 이 보고서에 고른 보고서 틀(없으면 기본 틀)
+  (_tpl||inspPreset()).forEach(function(r){addResultRow(r.cat,r.name,r.status,'',r.note);});
   if(typeof sortResultRows==='function')sortResultRows(true);
   if(typeof updateStats==='function')updateStats();
   _presetSig=JSON.stringify(inspRowsNow());
@@ -2574,7 +2590,9 @@ function addCoolUnit(label,a,b,loc,result,fix){
     var b=document.createElement('div');b.className='mvb';
     var l=document.createElement('div');l.className='mvl';l.textContent=lbl2;
     var i=document.createElement('input');i.className=cls;i.dataset.cuid=id;i.placeholder='—';if(val2)i.value=val2;
-    b.appendChild(l);b.appendChild(i);return b;
+    b.appendChild(l);b.appendChild(i);
+    cuStepWire(i,cls==='cu-ta'?CU_START.a:CU_START.b);   // 4단계 ⑨ 숫자 키패드 · −0.5/+0.5
+    return b;
   };
   var taBox=mkMv('흡입온도 A (°C)','cu-ta',a);
   var tbBox=mkMv('토출온도 B (°C)','cu-tb',b);
@@ -2584,6 +2602,7 @@ function addCoolUnit(label,a,b,loc,result,fix){
   var diffSub=document.createElement('div');diffSub.style='font-size:9px;color:#8a8a9a;margin-top:2px';diffSub.id='cu-diffsub-'+id;diffSub.textContent='자동계산';
   diffBox.appendChild(diffLbl);diffBox.appendChild(diffVal);diffBox.appendChild(diffSub);
   mvg.appendChild(taBox);mvg.appendChild(tbBox);mvg.appendChild(diffBox);
+  var dtBar=cuDtBar();dtBar.id='cu-dt-'+id;mvg.appendChild(dtBar);   // 4단계 ⑨ 냉방 차이 막대 (측정불가면 함께 흐리게)
   body.appendChild(mvg);
   var ocrStatus=document.createElement('div');ocrStatus.className='ocr-status';ocrStatus.id='ocr-status-'+id;
   body.appendChild(ocrStatus);
@@ -2684,10 +2703,52 @@ function addCoolUnit(label,a,b,loc,result,fix){
   if(a&&b)calcCuDiff(id);
 }
 
+// ── 4단계 ⑨ 온도 입력 편하게 (2026-12-15) ──
+//    · 흡입 · 토출 칸: 숫자 키패드(inputmode=decimal) + 아래 「−0.5 / +0.5」 버튼
+//      빈 칸에서 누르면 시작값(흡입 26.0 · 토출 13.0 — 냉방 차이 13°C 「정상범위」 가운데 값)부터
+//    · 버튼으로 바꿔도 input · change 이벤트를 그대로 보내므로 calcCuDiff · 임시저장 · 판정 추천(m28) · 남은 일(m55)이 직접 입력과 똑같이 돎
+//    · 냉방 차이 막대: 0~20°C, 15 이상 양호(초록) · 12~15 정상범위 · 12 미만 저하(빨강) — calcCuDiff 와 같은 기준 · 같은 색
+//    · 저장 자료(a · b 문자열) 형식은 그대로
+var CU_START={a:'26.0',b:'13.0'};
+function cuStepWire(inp,start){
+  inp.setAttribute('inputmode','decimal');inp.setAttribute('autocomplete','off');
+  var row=document.createElement('div');row.className='cu-step';
+  [-0.5,0.5].forEach(function(d){
+    var b=document.createElement('button');b.type='button';b.textContent=(d<0?'−':'+')+'0.5';
+    b.setAttribute('aria-label',(d<0?'0.5도 내리기':'0.5도 올리기'));
+    b.addEventListener('click',function(){
+      var v=parseFloat(String(inp.value||'').replace(',','.'));
+      inp.value=isFinite(v)?(Math.round((v+d)*10)/10).toFixed(1):String(start);
+      inp.dispatchEvent(new Event('input',{bubbles:true}));
+      inp.dispatchEvent(new Event('change',{bubbles:true}));
+    });
+    row.appendChild(b);
+  });
+  inp.parentNode.appendChild(row);
+  return row;
+}
+function cuDtBar(){
+  var el=document.createElement('div');el.className='cu-dt';
+  el.innerHTML='<div class="cu-dt-t"></div><div class="cu-dt-tr"><i></i><s style="left:60%"></s><s style="left:75%"></s></div><div class="cu-dt-sc"><span style="left:60%">12</span><span style="left:75%">15</span></div>';
+  cuDtPaint(el,'','');return el;
+}
+function cuDtPaint(el,av,bv,pre){
+  if(!el)return;
+  var a=parseFloat(av),b=parseFloat(bv),bar=el.querySelector('.cu-dt-tr i'),t=el.querySelector('.cu-dt-t'),h,w='0%',k='';
+  if(!a||!b){h=(pre||'')+'냉방 차이 — 흡입 · 토출을 넣으면 바로 보입니다';}
+  else{var dn=Math.round((a-b)*10)/10;k=dn>=15?'ok':dn>=12?'warn':'bad';
+    w=Math.max(2,Math.min(100,dn/20*100))+'%';
+    h=(pre||'')+'냉방 차이 <b class="'+k+'">'+dn.toFixed(1)+'°C · '+(dn>=15?'✓ 양호':dn>=12?'정상범위':'⚠️ 저하')+'</b>';}
+  if(t.innerHTML!==h)t.innerHTML=h;
+  if(bar.style.width!==w)bar.style.width=w;
+  var c=k;if(bar.className!==c)bar.className=c;
+}
+
 function calcCuDiff(id){
   var wrap=document.getElementById('cu-wrap-'+id);if(!wrap)return;
   var ta=wrap.querySelector('.cu-ta');var tb=wrap.querySelector('.cu-tb');
   if(!ta||!tb)return;
+  cuDtPaint(document.getElementById('cu-dt-'+id),ta.value,tb.value);   // 4단계 ⑨ 냉방 차이 막대
   var a=parseFloat(ta.value),b=parseFloat(tb.value);
   if(!a||!b)return;
   var d=(a-b).toFixed(1);var dn=parseFloat(d);
@@ -4000,15 +4061,18 @@ function makeFixBlock(kind,uid,init){
     var i=document.createElement('input');i.type='text';i.placeholder=f[2];if(init[f[0]])i.value=init[f[0]];
     i.addEventListener('input',function(){calc();if(window.__scheduleDraft)window.__scheduleDraft();});
     b.appendChild(l);b.appendChild(i);grid.appendChild(b);inps[f[0]]=i;
+    if(kind==='cool')cuStepWire(i,f[2]);   // 4단계 ⑨ 수리 후 흡입 · 토출도 숫자 키패드 · −0.5/+0.5 (빈 칸이면 예시값부터)
   });
-  var dv=null;
+  var dv=null,fdt=null;
   if(kind==='cool'){
     var d=document.createElement('div');d.className='mvb';
     d.innerHTML='<div class="mvl">수리 후 온도차</div>';
     dv=document.createElement('div');dv.className='diff-val';dv.textContent='—';d.appendChild(dv);grid.appendChild(d);
+    fdt=cuDtBar();grid.appendChild(fdt);   // 4단계 ⑨ 수리 후 냉방 차이 막대
   }
   function calc(){
     if(!dv)return;
+    cuDtPaint(fdt,inps.a.value,inps.b.value,'수리 후 ');
     var a=parseFloat(inps.a.value),b=parseFloat(inps.b.value);
     if(!isFinite(a)||!isFinite(b)){dv.textContent='—';dv.className='diff-val';return;}
     var x=Math.round((a-b)*10)/10;dv.textContent=x+'°C';
@@ -10463,6 +10527,9 @@ kind==='washer'?'- 체크리스트에서 정상인 결과를 한 줄로. 마지�
 </script>
 
 <!-- ════ m34 · 새 보고서 기본 점검 항목 고르기 (2026-11-17) — 기본 항목 묶음 여러 개 · 항목 켜고 끄기 · 결과/비고 기본값
+   · 2026-12-15 4단계 ⑧: 「묶음」 → 「보고서 틀」. 새 보고서 · 간편 작성 시작 카드에서 이번 보고서에 쓸 틀 고르기(기본 틀은 그대로),
+     틀 관리 창에서 이름 바꾸기 · 삭제 · 「⭐ 기본 틀로 지정」(저장은 따로). 저장 자리 · 필드(settings/insp_preset items, settings/insp_presets sets · active)는 그대로.
+     이번 보고서에 고른 틀은 화면에서만 기억(PICK) — 새 보고서 · 다른 보고서를 열면 다시 기본 틀.
    · 새 보고서를 열 때 담기는 기본 항목(settings/insp_preset)은 그대로 쓰고, 그 내용을 고른 묶음으로 바꿔 줍니다.
    · 묶음 목록은 settings/insp_presets 에 저장(모든 기기 공유). 처음 열 때 지금 기본 항목이 「기본」 묶음이 됩니다.
    ※ 이 블록(m34-css · m34-js)만 지우면 바로 이전 화면으로 돌아갑니다(기본 항목은 마지막에 고른 묶음 내용으로 남음). -->
@@ -10534,6 +10601,18 @@ kind==='washer'?'- 체크리스트에서 정상인 결과를 한 줄로. 마지�
 .m34-q{margin-top:6px;padding:12px;border-radius:14px;background:#fff;border:1px solid #E4E9F2;font-size:13px;color:#33457A}
 .m34-q label{display:flex;align-items:center;gap:8px;font-weight:700;cursor:pointer}
 .m34-q input{width:20px;height:20px}
+/* 4단계 ⑧ 보고서 틀 고르기 줄 (새 보고서 · 간편 작성 시작 카드) */
+.m34-strip{display:flex;align-items:center;gap:6px;margin:0 0 12px;padding:8px 10px;border-radius:14px;background:#F6F8FC;border:1px solid #E4E9F2;min-width:0}
+.m34-strip .lb{flex-shrink:0;font-size:12px;font-weight:800;color:#5A6478;white-space:nowrap}
+.m34-strip .ch{flex:1;min-width:0;display:flex;flex-wrap:wrap;gap:6px}
+.m34-strip .ch button{max-width:100%;overflow:hidden;text-overflow:ellipsis;height:36px;padding:0 12px;border-radius:999px;border:1px solid #CBD5E6;background:#fff;color:#33457A;font-family:inherit;font-size:13px;font-weight:700;cursor:pointer;white-space:nowrap}
+.m34-strip .ch button.on{background:#0E2350;border-color:#0E2350;color:#fff;font-weight:800}
+.m34-strip .ch button .star{font-size:11px;margin-left:3px}
+.m34-strip .mg{flex-shrink:0;height:36px;padding:0 10px;border-radius:10px;border:1px dashed #CBD5E6;background:#fff;color:#5A6478;font-family:inherit;font-size:12px;font-weight:700;cursor:pointer;white-space:nowrap}
+.card5 .m34-strip{margin:4px 0 10px;background:#fff}
+.m34-meta label{flex:0 0 100%;font-size:12px;font-weight:800;color:#5A6478;margin:0 2px -2px}
+.m34-meta button.def{color:#8A5A00;border-color:#E9D49A;background:#FFFBEF}
+.m34-meta button.def.on{color:#fff;background:#B98A16;border-color:#B98A16;cursor:default}
 </style>
 <div class="m34-ov" id="m34-ov"><div class="m34-sh" id="m34-sh"></div></div>
 <script id="m34-js">
@@ -10541,6 +10620,7 @@ kind==='washer'?'- 체크리스트에서 정상인 결과를 한 줄로. 마지�
   var rows=document.getElementById('result-rows');if(!rows||typeof inspPreset!=='function')return;
   var KEY='hhc_insp_presets_v1';
   var ST=null;   // {sets:[{id,name,items}],active}
+  var PICK=null;   // 4단계 ⑧ 이번 보고서에 고른 틀 id (화면에서만 · null = 기본 틀)
   function esc(t){return String(t==null?'':t).replace(/[&<>"]/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c];});}
   function clone(o){return JSON.parse(JSON.stringify(o));}
   function load(){
@@ -10550,6 +10630,10 @@ kind==='washer'?'- 체크리스트에서 정상인 결과를 한 줄로. 마지�
     return ST;
   }
   function active(){var s=load();return s.sets.find(function(x){return x.id===s.active;})||s.sets[0];}
+  function byId(id){var s=load();return s.sets.find(function(x){return x.id===id;})||null;}
+  function curId(){var p=PICK&&byId(PICK);return p?p.id:active().id;}   /* 이번 보고서의 틀 */
+  /* inspPresetApply 가 씀: 이번 보고서에 다른 틀을 골랐으면 그 틀의 항목 (아니면 null → 기본 틀) */
+  window.__m34items=function(){var p=PICK&&byId(PICK);return p&&p.items.length?p.items:null;};
   function persist(){
     try{localStorage.setItem(KEY,JSON.stringify(ST));}catch(e){}
     if(window.__savePresetSets)window.__savePresetSets(ST);
@@ -10568,6 +10652,13 @@ kind==='washer'?'- 체크리스트에서 정상인 결과를 한 줄로. 마지�
     ST=v;try{localStorage.setItem(KEY,JSON.stringify(ST));}catch(e){}
     paintBar();
   };
+  /* 기본 틀 = settings/insp_preset (옛 단일 기본 항목). 서버 값이 늦게 오면 화면의 「기본 틀」 내용도 같게 (저장은 하지 않음) */
+  var _pl=window.__presetLoaded;
+  window.__presetLoaded=function(items){
+    var r=_pl?_pl.apply(this,arguments):undefined;
+    if(ST){var v=inspPresetNorm(items);if(v.length){var a=active();if(JSON.stringify(a.items)!==JSON.stringify(v)){a.items=v;paintBar();}}}
+    return r;
+  };
   /* 「⭐ 현재 항목을 기본값으로」를 누르면 지금 고른 묶음에 저장 */
   var _save=window.inspPresetSave;
   window.inspPresetSave=function(){
@@ -10579,12 +10670,44 @@ kind==='washer'?'- 체크리스트에서 정상인 결과를 한 줄로. 마지�
 
   /* ── 위 안내 줄 ── */
   var bar=document.createElement('div');bar.className='m34-bar';
-  bar.innerHTML='<div class="t">⭐ 새 보고서 기본<b></b></div><button type="button" class="chg">묶음 바꾸기</button><button type="button" class="set">⚙ 항목 고르기</button>';
+  bar.innerHTML='<div class="t">⭐ 새 보고서 기본 틀<b></b></div><button type="button" class="chg">기본 틀 바꾸기</button><button type="button" class="set">⚙ 틀 관리</button>';
   var pick=document.querySelector('#result-rows-wrap .btn-pick');
   (pick?pick.parentNode:rows.parentNode).insertBefore(bar,pick?pick.nextSibling:rows);
   bar.querySelector('.chg').onclick=openPick;bar.querySelector('.set').onclick=function(){openEdit(active().id);};
   function paintBar(){var a=active();var t=a.name+' · '+a.items.length+'개';var b=bar.querySelector('.t b');if(b.textContent!==t)b.textContent=t;
-    var tp=(typeof reportType==='undefined'||reportType==='inspect');bar.style.display=tp?'':'none';}
+    var tp=(typeof reportType==='undefined'||reportType==='inspect');var dp=tp?'':'none';if(bar.style.display!==dp)bar.style.display=dp;
+    paintStrip();}
+
+  /* ── 4단계 ⑧ 이번 보고서에 쓸 틀 고르기 줄 — 새 점검보고서일 때만 (저장된 보고서를 고칠 때는 ⋯ 항목 관리 메뉴로) ── */
+  function isNew(){var e=null;try{e=currentEditId;}catch(_){}return !e;}
+  function stripHTML(){
+    load();var c=curId();
+    return '<span class="lb">📋 보고서 틀</span><div class="ch">'+ST.sets.map(function(x){return '<button type="button" data-m34t="'+esc(x.id)+'" class="'+(x.id===c?'on':'')+'" aria-pressed="'+(x.id===c)+'">'+esc(x.name)+(x.id===ST.active?'<span class="star" title="기본 틀">⭐</span>':'')+'</button>';}).join('')+'</div><button type="button" class="mg" data-m34m="1">⚙ 틀 관리</button>';
+  }
+  var strip=document.createElement('div');strip.className='m34-strip';strip.setAttribute('data-m34s','1');
+  (function(){var m33=document.querySelector('#result-rows-wrap .m33-bar');(m33?m33.parentNode:rows.parentNode).insertBefore(strip,m33||rows);})();
+  function paintStrip(){
+    var on=(typeof reportType==='undefined'||reportType==='inspect')&&isNew();
+    var dp=on?'':'none';if(strip.style.display!==dp)strip.style.display=dp;
+    var h=on?stripHTML():'';if(on&&strip._h!==h){strip._h=h;strip.innerHTML=h;}
+    [].forEach.call(document.querySelectorAll('.card5 [data-m34s]'),function(el){if(h&&el._h!==h){el._h=h;el.innerHTML=h;}});   /* 간편 작성 시작 카드 */
+  }
+  function applySet(id){
+    var s=byId(id);if(!s)return;
+    if(id===curId()&&inspRowsNow().length&&JSON.stringify(inspRowsNow())===_presetSig)return;   /* 이미 이 틀 그대로 */
+    var now=inspRowsNow();
+    if(now.length&&JSON.stringify(now)!==_presetSig&&!confirm('지금 담긴 점검 항목(고친 결과 · 비고 포함)을 지우고\n「'+s.name+'」 틀 항목 '+s.items.length+'개로 바꿀까요?'))return;
+    PICK=(id===active().id)?null:id;
+    inspPresetApply(true);if(window.__scheduleDraft)window.__scheduleDraft();
+    paintStrip();toast('📋 「'+s.name+'」 틀로 담았습니다 · '+s.items.length+'개');
+  }
+  document.addEventListener('click',function(e){
+    var t=e.target.closest&&e.target.closest('[data-m34t],[data-m34m]');if(!t)return;
+    if(t.hasAttribute('data-m34m')){openEdit(curId());return;}
+    applySet(t.getAttribute('data-m34t'));
+  });
+  /* 새 보고서 · 다른 보고서를 열면 다시 기본 틀 */
+  ['newReport','editReport'].forEach(function(f){var o=window[f];if(typeof o!=='function')return;window[f]=function(){PICK=null;var r=o.apply(this,arguments);setTimeout(paintStrip,0);setTimeout(paintStrip,700);return r;};});
 
   var ov=document.getElementById('m34-ov'),sh=document.getElementById('m34-sh');
   function close(){ov.classList.remove('show');document.body.style.overflow='';}
@@ -10595,11 +10718,11 @@ kind==='washer'?'- 체크리스트에서 정상인 결과를 한 줄로. 마지�
   function openPick(){
     load();var cur=ST.active;
     function render(){
-      sh.innerHTML='<div class="m34-hd"><b>기본 항목 묶음 고르기</b><button type="button" data-x>✕</button></div>'+
-        '<div class="m34-bd m34-pick"><div class="m34-info">고른 묶음이 <b>다음 새 보고서부터</b> 기본으로 담깁니다.</div>'+
+      sh.innerHTML='<div class="m34-hd"><b>기본 보고서 틀 고르기</b><button type="button" data-x>✕</button></div>'+
+        '<div class="m34-bd m34-pick"><div class="m34-info">고른 틀이 <b>다음 새 보고서부터</b> 기본으로 담깁니다. 이번 보고서만 다른 틀을 쓰려면 항목 칸 위 「📋 보고서 틀」에서 고르세요.</div>'+
         ST.sets.map(function(s){return '<button type="button" class="m34-pi'+(s.id===cur?' on':'')+'" data-id="'+esc(s.id)+'"><div><b>'+esc(s.name)+(s.id===ST.active?' ⭐':'')+'</b><span>'+s.items.length+'개 · '+esc(s.items.slice(0,3).map(function(i){return i.name;}).join(', '))+(s.items.length>3?' …':'')+'</span></div><span class="r">'+(s.id===cur?'✓ 선택':'')+'</span></button>';}).join('')+
         '<div class="m34-q"><label><input type="checkbox" id="m34-now"> 지금 작성 중인 보고서에도 바로 적용 (담긴 항목을 바꿉니다)</label></div></div>'+
-        '<div class="m34-ft"><button type="button" class="cancel" data-x>닫기</button><button type="button" class="save" data-ok>이 묶음으로 정하기</button></div>';
+        '<div class="m34-ft"><button type="button" class="cancel" data-x>닫기</button><button type="button" class="save" data-ok>기본 틀로 정하기</button></div>';
     }
     render();show();
     sh.onclick=function(e){
@@ -10607,8 +10730,8 @@ kind==='washer'?'- 체크리스트에서 정상인 결과를 한 줄로. 마지�
       var p=e.target.closest('.m34-pi');if(p){cur=p.getAttribute('data-id');var ck=sh.querySelector('#m34-now').checked;render();sh.querySelector('#m34-now').checked=ck;return;}
       if(e.target.closest('[data-ok]')){
         var now=sh.querySelector('#m34-now').checked;makeActive(cur);close();
-        if(now){if(document.querySelector('#result-rows .rcard')&&!confirm('지금 담긴 점검 항목을 지우고 「'+active().name+'」 묶음으로 바꿀까요?'))return;inspPresetApply(true);if(window.__scheduleDraft)window.__scheduleDraft();}
-        toast('⭐ 새 보고서 기본 항목: '+active().name);
+        if(now){if(document.querySelector('#result-rows .rcard')&&!confirm('지금 담긴 점검 항목을 지우고 「'+active().name+'」 틀로 바꿀까요?'))return;PICK=null;inspPresetApply(true);if(window.__scheduleDraft)window.__scheduleDraft();paintStrip();}
+        toast('⭐ 기본 보고서 틀: '+active().name);
       }
     };
   }
@@ -10628,10 +10751,12 @@ kind==='washer'?'- 체크리스트에서 정상인 결과를 한 줄로. 마지�
       var s=S(),cat=catalog();
       s.items.forEach(function(i){if(!cat[i.cat])cat[i.cat]=[];if(cat[i.cat].indexOf(i.name)<0)cat[i.cat].push(i.name);});
       var std={};Object.keys(ITEM_CATALOG).forEach(function(c){ITEM_CATALOG[c].forEach(function(n){std[n]=1;});});
-      var h='<div class="m34-hd"><b>새 보고서 기본 항목 고르기</b><button type="button" data-x>✕</button></div>'+
-        '<div class="m34-sets">'+W.sets.map(function(x){return '<button type="button" data-set="'+esc(x.id)+'" class="'+(x.id===cur?'on':'')+'">'+esc(x.name)+(x.id===W.active?'<span class="star">⭐</span>':'')+'</button>';}).join('')+'<button type="button" class="add" data-new>＋ 새 묶음</button></div>'+
-        '<div class="m34-bd"><div class="m34-meta"><input id="m34-name" value="'+esc(s.name)+'" placeholder="묶음 이름 (예: 정기 세척, 출장점검)"><button type="button" data-fill>지금 담긴 항목으로</button>'+(W.sets.length>1?'<button type="button" class="del" data-del>묶음 삭제</button>':'')+'</div>'+
-        '<div class="m34-info">켜 둔 항목 <b>'+s.items.length+'개</b>가 새 보고서에 기본으로 담깁니다. 켜진 항목은 기본 결과와 비고도 정할 수 있어요.</div>';
+      var isDef=s.id===W.active;
+      var h='<div class="m34-hd"><b>보고서 틀 관리</b><button type="button" data-x>✕</button></div>'+
+        '<div class="m34-sets">'+W.sets.map(function(x){return '<button type="button" data-set="'+esc(x.id)+'" class="'+(x.id===cur?'on':'')+'">'+esc(x.name)+(x.id===W.active?'<span class="star">⭐</span>':'')+'</button>';}).join('')+'<button type="button" class="add" data-new>＋ 새 틀</button></div>'+
+        '<div class="m34-bd"><div class="m34-meta"><label for="m34-name">틀 이름 (눌러서 바꾸기)</label><input id="m34-name" value="'+esc(s.name)+'" placeholder="틀 이름 (예: 정기 청소 점검, 냉방 불량 출장)">'+
+        '<button type="button" class="def'+(isDef?' on':'')+'" data-def'+(isDef?' disabled':'')+'>'+(isDef?'⭐ 기본 틀':'⭐ 기본 틀로 지정')+'</button><button type="button" data-fill>지금 담긴 항목으로</button>'+(W.sets.length>1?'<button type="button" class="del" data-del>틀 삭제</button>':'')+'</div>'+
+        '<div class="m34-info">켜 둔 항목 <b>'+s.items.length+'개</b>가 이 틀로 담깁니다. 켜진 항목은 기본 결과와 비고도 정할 수 있어요.'+(isDef?' <b>⭐ 기본 틀</b> — 새 보고서에 처음 담기는 틀입니다.':'')+'</div>';
       CAT.forEach(function(c){
         var list=cat[c]||[];if(!list.length&&c!=='기타')return;
         var col=(CAT_COLORS[c]||{bar:'#6b7280',txt:'#6b7280'});
@@ -10643,7 +10768,7 @@ kind==='washer'?'- 체크리스트에서 정상인 결과를 한 줄로. 마지�
             '<input type="text" data-note placeholder="기본 비고 (예: 이상 없음)" value="'+esc(on?it.note:'')+'"></div></div>';});
         h+='<div class="m34-addit"><input type="text" placeholder="'+esc(c)+'에 항목 직접 추가" data-newit="'+esc(c)+'"><button type="button" data-addit="'+esc(c)+'">＋ 추가</button></div></div>';
       });
-      h+='</div><div class="m34-ft"><button type="button" class="cancel" data-x>취소</button><button type="button" class="save" data-ok>저장하고 이 묶음을 기본으로</button></div>';
+      h+='</div><div class="m34-ft"><button type="button" class="cancel" data-x>취소</button><button type="button" class="save" data-ok>저장</button></div>';
       sh.innerHTML=h;if(sc)sh.querySelector('.m34-bd').scrollTop=sc;
     }
     function order(){   // 화면 순서(구분 → 항목)대로 정렬
@@ -10652,7 +10777,7 @@ kind==='washer'?'- 체크리스트에서 정상인 결과를 한 줄로. 마지�
     }
     render();show();
     sh.oninput=function(e){
-      if(e.target.id==='m34-name'){S().name=e.target.value.trim()||'묶음';return;}
+      if(e.target.id==='m34-name'){S().name=e.target.value.trim()||'이름 없는 틀';var sb=sh.querySelector('.m34-sets [data-set="'+cur.replace(/"/g,'\\"')+'"]');if(sb&&sb.firstChild)sb.firstChild.nodeValue=S().name;return;}
       if(e.target.hasAttribute('data-note')){var w=e.target.closest('.m34-it'),it=find(w.getAttribute('data-nm'));if(it)it.note=e.target.value;}
     };
     sh.onclick=function(e){
@@ -10660,9 +10785,10 @@ kind==='washer'?'- 체크리스트에서 정상인 결과를 한 줄로. 마지�
       if(t.closest('[data-x]')){if(JSON.stringify(W)!==JSON.stringify(ST)&&!confirm('바꾼 내용을 저장하지 않고 닫을까요?'))return;return close();}
       var b;
       if((b=t.closest('[data-set]'))){cur=b.getAttribute('data-set');return render();}
-      if(t.closest('[data-new]')){var nm=prompt('새 묶음 이름 (예: 출장점검, 실외기 포함)','');if(nm===null)return;var id='s'+Date.now().toString(36);W.sets.push({id:id,name:nm.trim()||'새 묶음',items:clone(S().items)});cur=id;toast('지금 묶음을 복사해 새 묶음을 만들었습니다');return render();}
-      if(t.closest('[data-del]')){if(!confirm('「'+S().name+'」 묶음을 삭제할까요?'))return;W.sets=W.sets.filter(function(x){return x.id!==cur;});if(W.active===cur)W.active=W.sets[0].id;cur=W.active;return render();}
-      if(t.closest('[data-fill]')){var r=inspRowsNow();if(!r.length){toast('담긴 점검 항목이 없습니다');return;}if(!confirm('지금 보고서에 담긴 항목 '+r.length+'개(결과 · 비고 포함)로 이 묶음을 채울까요?'))return;S().items=inspPresetNorm(r);return render(true);}
+      if(t.closest('[data-new]')){var nm=prompt('새 틀 이름 (예: 정기 청소 점검, 냉방 불량 출장, 입주 전 점검)','');if(nm===null)return;var id='s'+Date.now().toString(36);W.sets.push({id:id,name:nm.trim()||'새 틀',items:clone(S().items)});cur=id;toast('지금 틀을 복사해 새 틀을 만들었습니다 · 항목을 켜고 끈 뒤 저장하세요');return render();}
+      if(t.closest('[data-def]')){W.active=cur;toast('⭐ 「'+S().name+'」 — 아래 「저장」을 누르면 기본 틀이 됩니다');return render(true);}
+      if(t.closest('[data-del]')){var wasDef=W.active===cur;if(!confirm('「'+S().name+'」 틀을 삭제할까요?'+(wasDef?'\n기본 틀이므로 「'+W.sets.filter(function(x){return x.id!==cur;})[0].name+'」 틀이 기본이 됩니다.':'')+'\n(아래 「저장」을 눌러야 실제로 지워집니다)'))return;W.sets=W.sets.filter(function(x){return x.id!==cur;});if(W.active===cur)W.active=W.sets[0].id;cur=W.active;return render();}
+      if(t.closest('[data-fill]')){var r=inspRowsNow();if(!r.length){toast('담긴 점검 항목이 없습니다');return;}if(!confirm('지금 보고서에 담긴 항목 '+r.length+'개(결과 · 비고 포함)로 이 틀을 채울까요?'))return;S().items=inspPresetNorm(r);return render(true);}
       if((b=t.closest('[data-addit]'))){var c=b.getAttribute('data-addit'),inp=sh.querySelector('[data-newit="'+c.replace(/"/g,'\\"')+'"]'),v=(inp&&inp.value||'').trim();if(!v)return;
         if(!find(v))S().items.push({cat:c,name:v,status:'ok',note:''});order();return render(true);}
       if((b=t.closest('[data-st]'))){var w=b.closest('.m34-it'),it=find(w.getAttribute('data-nm'));if(it){it.status=b.getAttribute('data-st');render(true);}return;}
@@ -10670,8 +10796,8 @@ kind==='washer'?'- 체크리스트에서 정상인 결과를 한 줄로. 마지�
         if(i2>=0)s.items.splice(i2,1);else{s.items.push({cat:w2.getAttribute('data-cat'),name:nm2,status:'ok',note:''});order();}
         return render(true);}
       if(t.closest('[data-ok]')){
-        if(!S().items.length){toast('켜 둔 항목이 없습니다');return;}
-        ST=W;ST.active=cur;makeActive(cur);close();toast('⭐ 「'+active().name+'」 '+active().items.length+'개를 새 보고서 기본 항목으로 저장했습니다');
+        var empty=W.sets.filter(function(x){return !x.items.length;})[0];if(empty){cur=empty.id;render();toast('「'+empty.name+'」 틀에 켜 둔 항목이 없습니다');return;}
+        ST=W;makeActive(ST.active);close();paintStrip();toast('✓ 보고서 틀 '+ST.sets.length+'개 저장 · ⭐ 기본 틀: '+active().name+' ('+active().items.length+'개)');
       }
     };
     sh.addEventListener('keydown',function(e){if(e.key==='Enter'&&e.target.hasAttribute('data-newit')){e.preventDefault();var bb=e.target.nextElementSibling;if(bb)bb.click();}});
@@ -10679,7 +10805,11 @@ kind==='washer'?'- 체크리스트에서 정상인 결과를 한 줄로. 마지�
   paintBar();
   /* 보고서 종류를 바꾸면 안내 줄 표시도 따라가게 */
   document.addEventListener('click',function(){setTimeout(paintBar,50);},true);
-  window.__m34={openEdit:openEdit,openPick:openPick};
+  window.__m34={openEdit:openEdit,openPick:openPick,
+    /* 간편 작성 시작 카드(m45)에 넣는 틀 고르기 줄 · 다시 그릴 때 비교용 */
+    strip:function(){return ((typeof reportType==='undefined'||reportType==='inspect')&&isNew())?'<div class="m34-strip" data-m34s="1">'+stripHTML()+'</div>':'';},
+    sig:function(){try{return ((typeof reportType==='undefined'||reportType==='inspect')&&isNew())?stripHTML():'';}catch(e){return '';}},
+    cur:function(){return curId();}};
 })();
 </script>
 
@@ -11452,10 +11582,10 @@ body.m36 #m36-next:active,.m36-ft .nx:active,#view-form #btn-save:active{transfo
       '<div class="vh">이 보고서</div>'+
       mi('ok','✓','전체 「정상」으로','담긴 '+cnt+'개 항목을 모두 정상으로 바꿉니다. 주의 · 정비로 고른 항목이 있으면 먼저 확인합니다.')+
       mi('sort','⇅','구분별로 정렬','오염상태 · 열교환 · 배수 · 운전 순서로 모읍니다.')+
-      mi('reload','↺','기본 항목으로 다시 채우기','지금 담긴 항목을 지우고 새 보고서 기본 항목으로 바꿉니다.',true)+
-      (isI?'<div class="vh">새 보고서 기본값 (모든 기기 공통)</div>'+
-      mi('pack','📦','기본 항목 묶음 바꾸기','새 보고서를 열 때 담기는 묶음을 고릅니다.')+
-      mi('pick','⚙','기본 항목 고르기','묶음 안의 항목을 켜고 끕니다.')+
+      mi('reload','↺','틀 항목으로 다시 채우기','지금 담긴 항목을 지우고 이 보고서의 틀(없으면 기본 틀) 항목으로 바꿉니다.',true)+
+      (isI?'<div class="vh">보고서 틀 (모든 기기 공통)</div>'+
+      mi('pack','📦','기본 틀 바꾸기','새 보고서를 열 때 담기는 틀을 고릅니다.')+
+      mi('pick','⚙','보고서 틀 관리','틀 만들기 · 이름 바꾸기 · 삭제 · 기본 지정 · 항목 켜고 끄기.')+
       mi('save','⭐','지금 항목을 기본값으로','지금 담긴 항목 · 결과 · 비고를 새 보고서의 기본으로 저장합니다.',true):''));
   });
 
@@ -14385,7 +14515,7 @@ body.m45f #m45-back{display:flex}
     var eq=[].slice.call(document.querySelectorAll('#equip-rows .unit-item')).map(function(w){return w._getEquipData?w._getEquipData():{};}).filter(function(d){return d.unit||d.type;});
     var nT=cnt('#cool-units .ph-item'),nB=cnt('#clean-before-photos .ph-item'),nA=cnt('#clean-after-photos .ph-item'),nW=cnt('#work-photos .ph-item'),nP=cnt('#problem-rows .ph-item');
     var op=(($('f-opinion')||{}).value||'').trim(),ev=evalTxt();
-    var sig=[PH,c,ph,dt,mc.photos,mc.all,prev,usePrev,rtOpen,JSON.stringify(eq),nT,nB,nA,nW,nP,op.length,ev,m44().busy,window.__m51?window.__m51.sig():'',window.__m38site&&window.__m38site.sig?window.__m38site.sig():'',cuList().filter(function(w){return w.querySelector('.ph-item');}).length].join('|');
+    var sig=[PH,c,ph,dt,mc.photos,mc.all,prev,usePrev,rtOpen,JSON.stringify(eq),nT,nB,nA,nW,nP,op.length,ev,m44().busy,window.__m51?window.__m51.sig():'',window.__m38site&&window.__m38site.sig?window.__m38site.sig():'',window.__m34&&window.__m34.sig?window.__m34.sig():'',cuList().filter(function(w){return w.querySelector('.ph-item');}).length].join('|');
     if(!force&&sig===lastSig){putBoard();drawBar();return;}lastSig=sig;
     var typ=RT()==='dispatch'?'🚐 출장점검/수리':'📋 점검보고서';
     var h='<div class="ctx"><button type="button" class="chip" data-a="rt">'+typ+' '+(rtOpen?'▴':'▾')+'</button>'+(dt?'<span class="chip" style="cursor:default">📅 '+esc(dt)+'</span>':'')+(PH==='review'||PH==='start'?'<button type="button" class="chip mid" data-a="mid">💾 중간 저장</button>':'')+
@@ -14393,6 +14523,7 @@ body.m45f #m45-back{display:flex}
     if(PH==='start'){
       var cat=mc.cat||{},catTxt=['temp','before','after','etc'].filter(function(k){return cat[k];}).map(function(k){return {temp:'🌡️',before:'🧽',after:'✨',etc:'🧾'}[k]+' '+cat[k];}).join(' · ');
       h+='<div class="card5 start"><h3>어떻게 시작할까요?</h3><p>고르면 바로 다음 화면으로 넘어갑니다 · 초안 전에 본 문제는 아래 <b>📸 문제</b>(사진 · 설명)나 <b>📝 메모</b>로 먼저 넣고 위 <b>💾 중간 저장</b> → 나중에 이어서</p>'+
+        (window.__m34&&window.__m34.strip?window.__m34.strip():'')+   /* 4단계 ⑧ 이번 보고서에 쓸 점검 항목 틀 */
         '<button type="button" class="opt pri" data-a="draft"><i>⚡</i><div><b>직원 사진으로 초안</b><small>'+(mc.photos&&mc.sites&&mc.sites.length>1?'<b style="display:inline;color:inherit">📍 이 고객 장소 '+mc.sites.length+'곳 · 사진 '+mc.photos+'장 — 장소를 골라 하나씩 따로</b><br>'+esc(mc.sites.join(' · ')):mc.photos?'이 고객 직원 사진 '+mc.photos+'장 — '+esc(catTxt):(mc.all?'직원 사진이 있는 일정 '+mc.all+'건 — 골라서 시작':'오늘 전후 직원 사진 없음 — 최근 7일에서 고르기'))+'<br>고객 정보 · 온도 · 세척 사진까지 한 번에</small></div>'+(mc.photos?'<em>'+(mc.sites&&mc.sites.length>1?mc.sites.length+'곳':'이 고객')+'</em>':'')+'</button>'+
         (prev?'<button type="button" class="tg '+(usePrev?'on':'')+'" data-a="tgprev"><div><b>지난 점검도 이어 쓰기</b><small>'+(usePrev?'켜짐 — '+esc(prev):'꺼짐 — 지난 보고서 없이 온도 사진 수대로 새로 만듦')+'</small></div><span class="sw" aria-hidden="true"></span></button>':'')+
         '<button type="button" class="opt" data-a="later"><i>🕒</i><div><b>사진은 나중에 · 먼저 작성</b><small>고객 정보'+(prev&&usePrev?' · 지난 점검':'')+'만 먼저 채우고 판정 · 메모부터 — 직원이 사진을 올리면 온도 · 세척 전·후 · 작업과정 사진을 따로 불러옵니다</small></div></button>'+
