@@ -7579,6 +7579,8 @@ function saveDraft(){
   }catch(e){/* 용량초과 등 무시 */}
 }
 window.__scheduleDraft=function(){_draftDirty=true;clearTimeout(draftTimer);draftTimer=setTimeout(saveDraft,1500);};
+/* 2026-12-15 m55 아래 바 「💾 임시저장」 — 기다리지 않고 바로 이 기기(localStorage)에 임시저장. 'edit' = 기존 보고서 수정 중(임시저장 안 함) · 'ok' · 'none' */
+window.__saveDraftNow=function(){if(currentEditId)return 'edit';_draftDirty=true;clearTimeout(draftTimer);saveDraft();try{var r=JSON.parse(localStorage.getItem(DRAFT_KEY)||'null');if(r&&Date.now()-(r.t||0)<3000)return 'ok';}catch(e){}return 'none';};
 window.__clearDraft=function(){_draftDirty=false;try{localStorage.removeItem(DRAFT_KEY);}catch(e){}var tag=document.getElementById('autosave-ind');if(tag)tag.textContent='';};
 document.addEventListener('input',function(e){if(e.target.closest&&e.target.closest('#view-form'))window.__scheduleDraft();});
 document.addEventListener('change',function(e){if(e.target.closest&&e.target.closest('#view-form'))window.__scheduleDraft();});
@@ -9065,11 +9067,12 @@ body .ph-chip.ph-chip-delb.on,#view-form .ph-chip.ph-chip-delb.on{border-color:#
   #view-form .defect-status-row{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}
 }
 /* ── 판정 추천 ── */
-#m28-evs{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:10px 0 2px;padding:10px 12px;border-radius:12px;background:linear-gradient(135deg,#FFFBEF,#F5F8FF);border:1px solid #F1E2B4;font-size:13px;color:#5A6478;line-height:1.45}
+#m28-evs{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:0 0 12px;padding:10px 12px;border-radius:12px;background:linear-gradient(135deg,#FFFBEF,#F5F8FF);border:1px solid #F1E2B4;font-size:13px;color:#5A6478;line-height:1.45}
 #m28-evs b{color:#14192A}
 #m28-evs .why{flex:1 1 180px;min-width:0}
 #m28-evs button{height:34px;padding:0 14px;border-radius:999px;border:0;background:#0E2350;color:#fff;font-family:inherit;font-size:12.5px;font-weight:800;cursor:pointer;white-space:nowrap}
 #m28-evs .same{font-weight:800;color:#0E7A4E;white-space:nowrap}
+#m28-evs .ref{font-size:12px;font-weight:700;color:#5A6478;white-space:nowrap}
 #view-form .ev-btn.m28-sug{box-shadow:0 0 0 3px #E2B43C;position:relative}
 #view-form .ev-btn.m28-sug::after{content:"추천";position:absolute;top:-9px;left:50%;transform:translateX(-50%);padding:1px 7px;border-radius:999px;background:#C9A44C;color:#fff;font-size:10px;font-weight:800;white-space:nowrap}
 /* ── 입력한 내용으로 자동 작성 ── */
@@ -9116,31 +9119,56 @@ body .ph-chip.ph-chip-delb.on,#view-form .ph-chip.ph-chip-delb.on{border-color:#
     return g;
   }
 
-  /* ── 판정 추천 ── */
+  /* ── 판정 추천 ──
+     2026-12-15 (m55 · 대표님 지시) 기준 정리 · 출장점검/수리에도 표시 · 판정 버튼 줄 위로
+       🔴 즉시수리 : 누설 발견 · 위험도 「상」 결함 조치 전
+       🟠 수리 권장 : 정비 필요 항목 1개 이상 · 냉방 ΔT 12°C 미만(calcCuDiff 기준 「저하」) · 위험도 「중」 결함 조치 전 · 실외기 저압 미달
+       🟡 예방정비 : 주의 항목 · 측정불가 · 조치 전/관찰 결함 등
+       🟢 정상 : 모두 양호
+     · 화면에서만 계산(저장 자료에 새 필드 없음) · 기사가 고른 판정은 바꾸지 않음(「적용」을 눌러야 바뀜)
+     · 출장의 「🛠️ 수리 완료」를 골랐으면 「적용」 버튼 없이 참고로만 보여 줌 */
+  var EVE={normal:'🟢',preventive:'🟡',repair:'🟠',urgent:'🔴',repaired:'🛠️'};
   function suggestEval(){
     var g=gather(),bad=0,warn=0;g.res.forEach(function(r){if(r.st==='bad')bad++;else if(r.st==='warn')warn++;});
-    var low=g.cu.filter(function(c){return c.v!=null&&c.v<12;}).length;
+    var low=g.cu.filter(function(c){return c.v!=null&&c.v<12;});
     var msrLow=g.msr.filter(function(m){return m.spec_lp==='under'&&!(m.fix&&m.fix.on);}).length;
     var open=g.def.filter(function(f){return f.status!=='done'&&f.status!=='watch';});
     var vh=open.filter(function(f){return f.risk==='vh';}).length,hi=open.filter(function(f){return f.risk==='h';}).length;
     var watch=g.def.filter(function(f){return f.status==='watch';}).length,done=g.def.filter(function(f){return f.status==='done';}).length;
+    var leak=[];try{[].forEach.call(m30Rows('leak'),function(w){if(!w._getLeakData)return;var d=w._getLeakData();if(d.status==='bad')leak.push(String(d.label||d.loc||'').trim());});}catch(e){}
     var why=[];
-    if(vh){return {k:'urgent',why:'위험도 「상」 결함 '+vh+'건이 아직 조치 전입니다'};}
-    if(hi||bad>=2||msrLow){if(hi)why.push('위험도 「중」 이상 결함 '+hi+'건 조치 전');if(bad)why.push('정비 필요 '+bad+'개');if(msrLow)why.push('실외기 저압 기준 미달 '+msrLow+'대');return {k:'repair',why:why.join(' · ')};}
-    if(bad)why.push('정비 필요 '+bad+'개');if(warn)why.push('주의 '+warn+'개');if(low)why.push('냉방 저하 '+low+'대');var nNa=g.cu.filter(function(c){return c.na;}).length;if(nNa)why.push('온도 측정불가 '+nNa+'대');if(open.length)why.push('조치 전 결함 '+open.length+'건');if(watch)why.push('관찰요망 '+watch+'건');if(done)why.push('현장 조치한 결함 '+done+'건');
-    if(why.length)return {k:'preventive',why:why.join(' · ')};
+    if(leak.length||vh){
+      if(leak.length){var ln=leak.filter(Boolean);why.push('누설 발견 '+leak.length+'곳'+(ln.length?' ('+ln.slice(0,2).join('·')+(ln.length>2?' 외':'')+')':''));}
+      if(vh)why.push('위험도 「상」 결함 '+vh+'건 조치 전');
+      return {k:'urgent',why:why.join(', ')};}
+    if(bad||low.length||hi||msrLow){
+      if(bad)why.push('정비 필요 '+bad+'건');
+      low.slice(0,2).forEach(function(c){why.push((c.loc||c.label||'에어컨')+' ΔT '+c.v.toFixed(1)+'°C');});
+      if(low.length>2)why.push('냉방 저하 외 '+(low.length-2)+'대');
+      if(hi)why.push('위험도 「중」 결함 '+hi+'건 조치 전');
+      if(msrLow)why.push('실외기 저압 기준 미달 '+msrLow+'대');
+      return {k:'repair',why:why.join(', ')};}
+    if(warn)why.push('주의 '+warn+'건');var nNa=g.cu.filter(function(c){return c.na;}).length;if(nNa)why.push('온도 측정불가 '+nNa+'대');if(open.length)why.push('조치 전 결함 '+open.length+'건');if(watch)why.push('관찰요망 '+watch+'건');if(done)why.push('현장 조치한 결함 '+done+'건');
+    if(why.length)return {k:'preventive',why:why.join(', ')};
     return {k:'normal',why:g.res.length||g.cu.length?'입력한 항목이 모두 양호합니다':'아직 입력된 점검 내용이 없습니다'};
   }
   var evBox=null;
   function drawEval(){
     var row=$('ev-row');if(!row)return;
-    if(RT()!=='inspect'){if(evBox)evBox.style.display='none';[].forEach.call(row.querySelectorAll('.m28-sug'),function(b){b.classList.remove('m28-sug');});return;}
-    if(!evBox){evBox=document.createElement('div');evBox.id='m28-evs';row.parentNode.insertBefore(evBox,row.nextSibling);
+    var rt=RT();
+    if(rt!=='inspect'&&rt!=='dispatch'){if(evBox)evBox.style.display='none';[].forEach.call(row.querySelectorAll('.m28-sug'),function(b){b.classList.remove('m28-sug');});return;}
+    if(!evBox){evBox=document.createElement('div');evBox.id='m28-evs';
       evBox.addEventListener('click',function(e){var b=e.target.closest('[data-ev]');if(!b)return;var t=row.querySelector('.ev-btn[data-val="'+b.getAttribute('data-ev')+'"]');if(t&&typeof setEval==='function'){setEval(t);if(typeof toast==='function')toast('✓ 추천 판정으로 정했습니다');}});}
+    if(evBox.nextSibling!==row)row.parentNode.insertBefore(evBox,row);   /* 판정 버튼 줄 위 */
     evBox.style.display='';
     var s=suggestEval(),cur='';try{cur=evalVal;}catch(e){}
-    [].forEach.call(row.querySelectorAll('.ev-btn'),function(b){b.classList.toggle('m28-sug',b.dataset.val===s.k);});
-    var h='<span class="why">💡 추천: <b>'+EVN[s.k]+'</b> — '+esc(s.why)+'</span>'+(cur===s.k?'<span class="same">✓ 추천과 같음</span>':'<button type="button" data-ev="'+s.k+'">추천대로</button>');
+    /* 아무것도 안 골랐거나 추천과 같으면 그 버튼에 「추천」 표시 · 기사가 다른 판정을 골랐으면 표시 없이 위 줄만 */
+    [].forEach.call(row.querySelectorAll('.ev-btn'),function(b){b.classList.toggle('m28-sug',b.dataset.val===s.k&&(!cur||cur===s.k));});
+    var lbl=EVE[s.k]+' '+EVN[s.k];
+    var h='<span class="why">추천: <b>'+lbl+'</b> — '+esc(s.why)+'</span>'+
+      (cur===s.k?'<span class="same">✓ 적용됨</span>':
+       cur==='repaired'?'<span class="ref">🛠️ 수리 완료 선택됨 · 참고용</span>':
+       '<button type="button" data-ev="'+s.k+'">적용</button>');
     if(evBox.innerHTML!==h)evBox.innerHTML=h;
   }
 
@@ -15883,6 +15911,246 @@ body:has(.m51-ov.on) #hhcAuthChip{display:none!important}
     var k=((window.curInvLink||{}).invoice_id||'')+'|'+(($('f-date')||{}).value||'')+'|'+(($('f-client')||{}).value||'')+'|'+(($('f-addr')||{}).value||'')+'|'+(jn0?jn0.map(function(x){return x.job;}).join(','):'');if(k!==lastKey){lastKey=k;if(!S.touched)autoFill(false,true);}},2500);
   function draw0(){if(!box.isConnected)draw();var on=/^(inspect|dispatch)$/.test(RT());if((box.style.display==='none')===on)draw();}
   draw();
+})();
+</script>
+<!-- ════ m55 · 작성 화면 개선 1단계 (2026-12-15 대표님 지시) — 점검보고서 · 출장점검/수리
+   ② 남은 일 목록 : 「작성 진행률」(updateInspProgress) 아래에 빠진 것 목록. 필수(빨강) = validateBeforeSave · updateInspProgress 기준
+      (고객명 · 점검일 · 설비 · 냉방 측정 · 항목별 결과 · 종합 판정 · 최종 의견), 권장(주황) = 에어컨별 흡입·토출 온도 · 사진.
+      누르면 그 칸으로 이동 + 깜빡 강조(m27 · m36 과 같은 방식). 지금 화면에서 숨겨진 칸(빠른 보고서 등)은 세지 않음.
+   ③ 아래 고정 바 : ◀ 이전 · 다음 ▶ · 💾 임시저장(이 기기 · saveDraft) · 👁 미리보기(m29 고객 화면 미리보기) · 저장
+      이전/다음 = 단계별 작성(m36)이면 단계, 아니면 섹션(카드) 순서. 작성 화면에서만(목록 · 고객 · 간편 작성 시작/검토 화면에서는 숨김).
+      휴대폰의 예전 아래 바(m26)는 이 바가 보일 때만 숨김. 다른 보고서 종류(설치 · 세탁기 등)도 같은 바(섹션 이동).
+   ※ 저장 자료 · Firestore 쓰기 없음(임시저장은 이 기기 localStorage 만). 되돌리기: 이 블록(m55-css · m55-js) + 모듈의 __saveDraftNow 한 줄 -->
+<style id="m55-css">
+#m55-todo,#m55-bar{display:none}
+body.m55-on #m55-bar{display:block}
+body.m55-on #m55-todo.on{display:block}
+body.m55-on .m26-bar{display:none!important}
+body.m55-on #view-form{padding-bottom:calc(96px + env(safe-area-inset-bottom,0px))}
+body.m55-on .toast{bottom:calc(96px + env(safe-area-inset-bottom,0px))}
+body.m55-on #hhcAuthChip{bottom:calc(90px + env(safe-area-inset-bottom,0px))!important}
+body.m55-on #insp-progress-box{display:none!important}   /* 진행률은 아래 「남은 일」 머리에 같은 값(updateInspProgress)으로 */
+/* ── ② 남은 일 ── */
+#m55-todo{margin:0 0 12px;background:#fff;border-radius:14px;box-shadow:0 1px 2px rgba(11,24,51,.07),0 6px 14px -6px rgba(11,24,51,.16);overflow:hidden}
+#m55-todo .hd{display:flex;align-items:center;gap:10px;width:100%;padding:12px 14px;border:0;background:none;font-family:inherit;text-align:left;cursor:pointer}
+#m55-todo .hd .tt{flex:1;min-width:0}
+#m55-todo .hd .tt span{display:flex;justify-content:space-between;gap:8px;font-size:12.5px;font-weight:700;color:#5A6478}
+#m55-todo .hd .tt span b{color:#4F6EF7;font-weight:800;font-variant-numeric:tabular-nums}
+#m55-todo .pg{display:block;height:5px;margin-top:6px;border-radius:3px;background:#E4E9F2;overflow:hidden}
+#m55-todo .pg i{display:block;height:100%;width:0;background:#4F6EF7;transition:width .2s}
+#m55-todo .hd em{flex:0 0 auto;font-style:normal;font-size:12px;font-weight:800;padding:4px 9px;border-radius:999px;background:#F6F8FC;color:#5A6478;white-space:nowrap}
+#m55-todo .hd em.r{background:#FDECEC;color:#B42318}#m55-todo .hd em.o{background:#FFE8D6;color:#C2410C}#m55-todo .hd em.ok{background:#E7F6EF;color:#0E7A4E}
+#m55-todo .hd .ar{flex:0 0 auto;font-size:12px;color:#98A1B4;transition:transform .15s}
+#m55-todo.cl .hd .ar{transform:rotate(-90deg)}
+#m55-todo .ls{padding:0 10px 10px;display:flex;flex-direction:column;gap:5px}
+#m55-todo.cl .ls{display:none}
+#m55-todo .it{display:flex;align-items:center;gap:8px;width:100%;min-height:40px;padding:8px 10px;border:0;border-radius:10px;background:#F6F8FC;font-family:inherit;text-align:left;cursor:pointer}
+#m55-todo .it.r{background:#FDF0F0}#m55-todo .it.o{background:#FFF4EA}
+#m55-todo .it i{flex:0 0 auto;font-style:normal;font-size:13px;line-height:1}
+#m55-todo .it span{flex:1;min-width:0;font-size:13px;font-weight:700;line-height:1.4;color:#14192A}
+#m55-todo .it.r span{color:#B42318}#m55-todo .it.o span{color:#9A3412}
+#m55-todo .it small{flex:0 0 auto;font-size:10.5px;font-weight:800;padding:2px 7px;border-radius:999px;background:#fff;color:#98A1B4}
+#m55-todo .it.r small{color:#B42318}#m55-todo .it.o small{color:#C2410C}
+#m55-todo .it b{flex:0 0 auto;font-size:12px;font-weight:800;color:#2563EB}
+#m55-todo .it:active{transform:scale(.985)}
+#m55-todo .done{padding:10px 12px;border-radius:10px;background:#E7F6EF;font-size:13.5px;font-weight:800;color:#0E7A4E}
+#m55-todo .sub{font-size:11.5px;font-weight:700;color:#98A1B4;margin:4px 2px 0}
+#m55-todo .more{align-self:flex-start;border:0;background:none;padding:4px 2px;font-family:inherit;font-size:12px;font-weight:700;color:#2563EB;cursor:pointer}
+/* ── ③ 아래 고정 바 ── */
+#m55-bar{position:fixed;left:0;right:0;bottom:0;z-index:60;padding:8px 10px calc(8px + env(safe-area-inset-bottom,0px));background:rgba(255,255,255,.96);-webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px);border-top:1px solid #E4E9F2;box-shadow:0 -6px 20px -12px rgba(11,24,51,.25)}
+#m55-bar .in{max-width:760px;margin:0 auto;display:flex;gap:6px}
+#m55-bar button{flex:1 1 0;min-width:0;height:52px;border:0;border-radius:13px;background:#F6F8FC;color:#0E2350;font-family:inherit;cursor:pointer;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;padding:0 4px;-webkit-tap-highlight-color:transparent}
+#m55-bar button i{font-style:normal;font-size:17px;line-height:1}
+#m55-bar button span{font-size:11px;font-weight:800;color:#5A6478;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
+#m55-bar button:disabled{opacity:.35;cursor:default}
+#m55-bar button:not(:disabled):active{transform:scale(.96)}
+#m55-bar #m55-sv{flex:1.4 1 0;flex-direction:row;gap:6px;background:#0E2350;color:#fff;font-size:15px;font-weight:800}
+#m55-bar #m55-sv span{font-size:15px;color:#fff}
+/* 단계별 작성(m36): 마지막 단계에서만 저장 · 그 전에는 「다음」이 큰 버튼 */
+body.m36:not(.m36-last) #m55-sv{display:none}
+body.m36:not(.m36-last) #m55-nx{flex:1.4 1 0;flex-direction:row;gap:6px;background:#0E2350}
+body.m36:not(.m36-last) #m55-nx span{color:#fff;font-size:14px}
+body.m36:not(.m36-last) #m55-nx i{color:#fff;font-size:14px}
+body.m29-dock #m55-bar{right:430px}
+@media (min-width:768px){#m55-bar button{height:48px;flex-direction:row;gap:6px}#m55-bar button span{font-size:13px}}
+@media (prefers-reduced-motion:reduce){#m55-todo .pg i,#m55-todo .hd .ar{transition:none}}
+</style>
+<script id="m55-js">
+(function(){
+  'use strict';
+  function $(id){return document.getElementById(id);}
+  function esc(s){return String(s==null?'':s).replace(/[&<>"]/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c];});}
+  function RT(){try{return reportType;}catch(e){return 'inspect';}}
+  function val(id){var e=$(id);return e?String(e.value||'').trim():'';}
+  function toastM(t){try{toast(t);}catch(e){}}
+  function AC(){var t=RT();return t==='inspect'||t==='dispatch';}
+  var B=document.body;
+
+  /* 지금 화면에서 그 칸을 볼 수 있는지 — 단계별 작성(m36)에서 다른 단계에 있어 잠시 숨은 칸은 「보이는 칸」 */
+  function vis(el){
+    if(!el)return false;if(el.getClientRects().length)return true;
+    var c=B.classList.contains('m36')&&el.closest&&el.closest('[data-m36]');if(!c)return false;
+    for(var e=el;e&&e!==c;e=e.parentElement){if(getComputedStyle(e).display==='none')return false;}
+    return c.style.display!=='none';
+  }
+  function ph(id){var e=$(id);return e?e.querySelectorAll('.ph-item').length:0;}
+  function nPhotos(){try{return Object.keys(photoData).length;}catch(e){return 0;}}
+
+  /* ── ② 빠진 것 모으기 ── */
+  function items(){
+    var t=RT(),L=[];
+    function add(lv,msg,el,at){L.push({lv:lv,msg:msg,el:el,at:at||el});}
+    var cl=$('f-client'),dt=$('f-date');
+    if(!val('f-client'))add('r','고객명 없음',cl);
+    if(dt&&!val('f-date'))add('r','점검일 없음',dt);
+    if(t==='inspect'){
+      var eq=$('equip-rows');if(eq&&!eq.children.length&&vis(eq))add('r','점검 대상 설비 없음',eq);
+      var cu=$('cool-units'),os=$('outdoor-sets');
+      if(cu&&!cu.children.length&&!(os&&os.children.length)&&vis(cu))add('r','냉방 측정(에어컨) 없음',cu);
+    }
+    var rr=$('result-rows');if(rr&&!rr.querySelector('.rcard')&&vis(rr))add('r','항목별 점검 결과 없음',rr);
+    var ev=$('ev-row'),evv='';try{evv=evalVal;}catch(e){}
+    if(ev&&!evv&&vis(ev))add('r','종합 판정 미선택',ev);
+    var op=$('f-opinion');if(op&&!val('f-opinion')&&vis(op))add('r','최종 의견 비어 있음',op);
+    /* 권장: 에어컨별 흡입(입구) · 토출(출구) 온도 */
+    [].forEach.call(document.querySelectorAll('#cool-units .cu-item'),function(w){
+      if(!vis(w))return;try{if(w._cuNa&&w._cuNa())return;}catch(e){}
+      var ta=w.querySelector('.cu-ta'),tb=w.querySelector('.cu-tb');if(!ta||!tb)return;
+      var a=String(ta.value||'').trim(),b=String(tb.value||'').trim();if(a&&b)return;
+      var nm='';try{nm=(w._cuLbl&&w._cuLbl())||'';}catch(e){}nm=nm||'냉방 유닛';
+      add('o',nm+' — '+(!a&&!b?'흡입·토출 온도 없음':!a?'흡입(입구) 온도 없음':'토출(출구) 온도 없음'),!a?ta:tb,w);
+    });
+    /* 권장: 사진 */
+    if(t==='inspect'){
+      var cb=$('clean-before-photos');
+      if(ph('work-photos')+ph('clean-before-photos')+ph('clean-after-photos')===0&&vis(cb))add('o','작업 · 청소 사진 없음',cb);
+    }else if(nPhotos()===0){var cb2=$('clean-before-photos');if(vis(cb2))add('o','사진 없음 (수리 전 · 후)',cb2);}
+    return L;
+  }
+
+  /* ── ② 그리기 ── */
+  var KEY='hhc_m55_todo';
+  var box=document.createElement('div');box.id='m55-todo';
+  var body=$('inspect-form-body');
+  function place(){if(!body)return;var pv=$('insp-progress-val'),pb=pv&&pv.parentNode&&pv.parentNode.parentNode;
+    if(pb&&pb.parentNode===body){if(!pb.id)pb.id='insp-progress-box';if(pb.nextSibling!==box)body.insertBefore(box,pb.nextSibling);}
+    else if(!box.isConnected)body.insertBefore(box,body.firstChild);}
+  var closed=false;try{closed=localStorage.getItem(KEY)==='0';}catch(e){}
+  var more=false,CUR=[];
+  function prog(t,L){
+    /* 점검보고서: updateInspProgress 와 같은 5가지 기준(읽기만 — 그 함수를 부르면 글자가 다시 써져 화면이 계속 바뀜) */
+    if(t==='inspect'){var ev0='';try{ev0=evalVal;}catch(e){}var eq=$('equip-rows'),cu=$('cool-units'),os=$('outdoor-sets');
+      var k=[!!val('f-client'),!!(eq&&eq.children.length),!!ev0,!!((cu&&cu.children.length)||(os&&os.children.length)),!!val('f-opinion')];
+      return [k.filter(Boolean).length,5];}
+    /* 출장점검: 필수 칸 기준 */
+    var all=['f-client','f-date','result-rows','ev-row','f-opinion'].filter(function(id){return vis($(id));}).length||1;
+    var miss=L.filter(function(x){return x.lv==='r';}).length;return [Math.max(0,all-miss),all];
+  }
+  function draw(){
+    var on=AC()&&!!body;box.classList.toggle('on',on);if(!on)return;
+    place();
+    var t=RT(),L=items(),R=L.filter(function(x){return x.lv==='r';}),O=L.filter(function(x){return x.lv==='o';});CUR=L;
+    var p=prog(t,L),pc=p[1]?Math.round(p[0]/p[1]*100):0;
+    var badge=R.length?'<em class="r">필수 '+R.length+(O.length?' · 권장 '+O.length:'')+'</em>':O.length?'<em class="o">권장 '+O.length+'</em>':'<em class="ok">✅ 완료</em>';
+    var it=function(x){return '<button type="button" class="it '+x.lv+'" data-i="'+L.indexOf(x)+'"><i>'+(x.lv==='r'?'❗':'⚠️')+'</i><span>'+esc(x.msg)+'</span><small>'+(x.lv==='r'?'필수':'권장')+'</small><b>›</b></button>';};
+    var OMAX=4,oShow=more?O:O.slice(0,OMAX);
+    var ls=!L.length?'<div class="done">✅ 빠진 항목 없음</div>':
+      R.map(it).join('')+(R.length?'':'<div class="sub">필수 항목은 모두 채웠습니다 — 아래는 넣으면 좋은 것</div>')+oShow.map(it).join('')+
+      (O.length>OMAX?'<button type="button" class="more" data-more="1">'+(more?'접기':'권장 '+(O.length-OMAX)+'개 더 보기')+'</button>':'');
+    var h='<button type="button" class="hd" data-tg="1" aria-expanded="'+(!closed)+'"><div class="tt"><span>'+(t==='dispatch'?'출장 보고서':'점검보고서')+' 작성 진행률 · 남은 일<b>'+p[0]+'/'+p[1]+'</b></span><span class="pg"><i style="width:'+pc+'%"></i></span></div>'+badge+'<span class="ar">▾</span></button>'+
+      '<div class="ls">'+ls+'</div>';
+    box.classList.toggle('cl',closed);
+    if(box._h!==h){box._h=h;box.innerHTML=h;}
+  }
+  /* 그 칸으로 이동 + 강조 (m27 go · m36 focusEl 과 같은 방식) */
+  function offTop(){var y=0;['.hdr','#m45-back','.m36-bar','#section-nav'].forEach(function(s){var e=document.querySelector(s);if(!e||!e.getClientRects().length)return;var ps=getComputedStyle(e).position;if(ps==='sticky'||ps==='fixed')y+=e.offsetHeight;});return y;}
+  function go(el,at){
+    if(!el)return;
+    try{if(window.__m36reveal)window.__m36reveal(at||el);}catch(e){}
+    var cb=el.closest&&el.closest('.cu-body');if(cb&&cb.style.display==='none'&&cb.previousElementSibling)cb.previousElementSibling.click();   /* 접힌 에어컨 카드 펼치기 */
+    setTimeout(function(){
+      var tg=el.getClientRects().length?el:(at||el);
+      window.scrollTo({top:Math.max(0,tg.getBoundingClientRect().top+window.pageYOffset-offTop()-16),behavior:'smooth'});
+      var fl=(el.id==='f-client'||el.id==='f-date')?el:(at||el);
+      fl.classList.remove('m27-flash');void fl.offsetWidth;fl.classList.add('m27-flash');
+      if(el.matches&&el.matches('input,textarea'))setTimeout(function(){try{el.focus({preventScroll:true});}catch(_){}},450);
+    },60);
+  }
+  box.addEventListener('click',function(e){
+    if(e.target.closest('[data-tg]')){closed=!closed;try{localStorage.setItem(KEY,closed?'0':'1');}catch(_){}box._h='';draw();return;}
+    if(e.target.closest('[data-more]')){more=!more;box._h='';draw();return;}
+    var b=e.target.closest('[data-i]');if(b){var x=CUR[+b.getAttribute('data-i')];if(x)go(x.el,x.at);}
+  });
+
+  /* ── ③ 아래 고정 바 ── */
+  var bar=document.createElement('div');bar.id='m55-bar';bar.setAttribute('role','toolbar');bar.setAttribute('aria-label','작성 도구');
+  bar.innerHTML='<div class="in">'+
+    '<button type="button" id="m55-pv" aria-label="이전"><i>◀</i><span>이전</span></button>'+
+    '<button type="button" id="m55-nx" aria-label="다음"><span>다음</span><i>▶</i></button>'+
+    '<button type="button" id="m55-dr" aria-label="임시저장"><i>💾</i><span>임시저장</span></button>'+
+    '<button type="button" id="m55-ey" aria-label="미리보기"><i>👁</i><span>미리보기</span></button>'+
+    '<button type="button" id="m55-sv"><span>저장</span></button>'+
+  '</div>';
+  B.appendChild(bar);
+  function bodyId(){var t=RT();return t==='install'?'install-form-body':((typeof isWFam==='function'&&isWFam(t))?'washer-form-body':(t==='fabric'?'fabric-form-body':'inspect-form-body'));}
+  function secs(){var b=$(bodyId());if(!b)return [];return [].slice.call(b.children).filter(function(c){return c.classList&&c.classList.contains('card')&&c.getClientRects().length&&c.querySelector('.card-title');});}
+  function curIdx(S){var y=offTop()+24,k=-1;for(var i=0;i<S.length;i++){if(S[i].getBoundingClientRect().top<=y)k=i;else break;}return k;}
+  function toSec(c){if(!c)return;window.scrollTo({top:Math.max(0,c.getBoundingClientRect().top+window.pageYOffset-offTop()-10),behavior:'smooth'});
+    [].forEach.call(document.querySelectorAll('#section-nav .section-nav-pill'),function(p){p.classList.toggle('on',p.dataset.target===c.id);});}
+  function step(dir){
+    if(B.classList.contains('m36')){   /* 단계별 작성: 단계 이동은 m36 이 맡음 (다음 = 그 단계에 빠진 곳이 있으면 먼저 보여 줌) */
+      var mb=$(dir<0?'m36-prev':'m36-next');
+      if(dir>0&&B.classList.contains('m36-last')){var s0=$('btn-save');if(s0)s0.scrollIntoView({behavior:'smooth',block:'center'});return;}
+      if(mb&&!mb.disabled)mb.click();return;
+    }
+    var S=secs();if(!S.length)return;var k=curIdx(S);
+    if(dir>0){if(k+1<S.length)toSec(S[k+1]);else{var s1=$('btn-save');if(s1)s1.scrollIntoView({behavior:'smooth',block:'center'});}}
+    else{if(k<0){window.scrollTo({top:0,behavior:'smooth'});return;}
+      var top=S[k].getBoundingClientRect().top-offTop();
+      if(top<-40)toSec(S[k]);else if(k>0)toSec(S[k-1]);else window.scrollTo({top:0,behavior:'smooth'});}
+  }
+  $('m55-pv').addEventListener('click',function(){step(-1);});
+  $('m55-nx').addEventListener('click',function(){step(1);});
+  $('m55-dr').addEventListener('click',function(){
+    var r=typeof window.__saveDraftNow==='function'?window.__saveDraftNow():'none';
+    if(r==='edit')toastM('저장된 보고서를 고치는 중에는 임시저장이 없습니다 — 「저장」을 눌러 주세요');
+    else if(r==='ok')toastM('💾 이 기기에 임시저장했습니다 · '+new Date().toLocaleTimeString('ko-KR',{hour:'2-digit',minute:'2-digit'})+' (사진 제외)');
+    else toastM('임시저장할 내용이 아직 없습니다');
+  });
+  $('m55-ey').addEventListener('click',function(){if(typeof window.__m29preview==='function')window.__m29preview();else{var pb=document.querySelector('.m29-pvbtn');if(pb)pb.click();}});
+  $('m55-sv').addEventListener('click',function(){var s=$('btn-save');if(s&&!s.disabled)s.click();});
+  function barState(){
+    var pvd=false;
+    if(B.classList.contains('m36')){var mp=$('m36-prev');pvd=!!(mp&&mp.disabled);}
+    else pvd=window.pageYOffset<8;
+    if($('m55-pv').disabled!==pvd)$('m55-pv').disabled=pvd;
+    var s=$('btn-save'),sv=$('m55-sv'),sl=sv.querySelector('span');var dis=!!(s&&s.disabled);if(sv.disabled!==dis)sv.disabled=dis;
+    var st=dis?'저장 중…':'저장';if(sl.textContent!==st)sl.textContent=st;
+    /* 단계별 작성: 「다음 · 조치」처럼 다음 단계 이름 (m36 버튼 글자 그대로) */
+    var mn=$('m36-next'),nl=$('m55-nx').querySelector('span'),nt='다음';
+    if(B.classList.contains('m36')&&!B.classList.contains('m36-last')&&mn)nt=String(mn.textContent||'').replace(/\s*▶\s*$/,'')||'다음';
+    if(nl.textContent!==nt)nl.textContent=nt;
+  }
+
+  /* ── 언제 보이나: 작성 화면(m26-onform) · 간편 작성 시작/검토 화면(m45s · m45r)이 아닐 때 ── */
+  function sync(){
+    var on=B.classList.contains('m26-onform')&&!B.classList.contains('m45s')&&!B.classList.contains('m45r');
+    if(B.classList.contains('m55-on')!==on)B.classList.toggle('m55-on',on);
+    if(on)barState();
+  }
+  new MutationObserver(sync).observe(B,{attributes:true,attributeFilter:['class']});
+  window.addEventListener('scroll',function(){if(B.classList.contains('m55-on'))barState();},{passive:true});
+
+  /* ── 다시 그리기 ── */
+  var tm=null;function schedule(){if(tm)return;tm=setTimeout(function(){tm=null;try{draw();sync();}catch(e){console.warn('m55',e);}},300);}
+  var vf=$('view-form');
+  if(vf){['input','change','click'].forEach(function(ev){vf.addEventListener(ev,function(e){if(e.target.closest&&e.target.closest('#m55-todo'))return;schedule();});});
+    new MutationObserver(function(ms){for(var i=0;i<ms.length;i++){var t=ms[i].target;t=t.nodeType===1?t:t.parentElement;
+      if(t&&t.closest&&t.closest('#m55-todo,#insp-progress-box,#m27-ov,#m28-evs,.m36-hd,.m36-bar,#m27-rec,#m27-dsum,.m27-tw,#autosave-ind'))continue;schedule();return;}}).observe(vf,{childList:true,subtree:true,characterData:true,attributes:true,attributeFilter:['disabled']});}
+  ['switchReportType','setDispatchKind','newReport','editReport','switchView','setEval'].forEach(function(f){var o=window[f];if(typeof o!=='function')return;
+    window[f]=function(){var r=o.apply(this,arguments);schedule();setTimeout(schedule,800);return r;};
+    try{if(f==='switchView')switchView=window[f];if(f==='setEval')setEval=window[f];}catch(e){}});
+  place();draw();sync();setTimeout(schedule,1600);
 })();
 </script>
 <script src="date-quick.js"></script>
