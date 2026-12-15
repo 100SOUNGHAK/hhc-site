@@ -2386,6 +2386,7 @@ async function connectFirebase(){
       updateStats();
       updateSendSelects();
       if(window._bkOpenId)setTimeout(bkTryOpen,150);   // 「열기·수정」으로 들어온 예약으로 이동
+      setTimeout(()=>{try{bkMvAgreedAsk();}catch(_e){}},window._bkOpenId?1500:400);   // 📆 고객이 일정 변경에 동의 → 변경 안내 보낼지 묻기 (2026-12-15)
       try{nbxDupRender();nbTimeUI();nbxDay();}catch(_e){}   // 예약 목록이 바뀌면 중복·확정 시간 표시도 새로 (2026-11-26)
       if(typeof renderCalendar==='function'&&document.getElementById('cal-grid'))renderCalendar();
     });
@@ -2514,7 +2515,7 @@ window._bkOpenId=(function(){try{return new URLSearchParams(location.search).get
 window._bkOpenEdit=(function(){try{return new URLSearchParams(location.search).get('edit')==='1';}catch(e){return false;}})();
 // 고객 상세 「의뢰 · 예약」 칸 → ?open=ID&act=… : 그 예약 카드에서 해당 버튼을 바로 누른 것처럼 엽니다 (2026-12-09)
 //   move 일정 변경 동의 요청(2026-12-15) · edit 일정·품목·수량 수정 · resched 일정 취소+새 일정 · confirm 확정 · unconfirm 확정 취소(확정 전으로) · del 취소(변경·취소 안내장) · chg 변경·취소 안내장 · itm 품목·수량 변경 안내 · remind 날짜 선택 다시 안내
-window._bkOpenAct=(function(){try{const a=new URLSearchParams(location.search).get('act')||'';return /^(edit|resched|confirm|unconfirm|del|chg|itm|remind|move|dep|deppaid)$/.test(a)?a:'';}catch(e){return '';}})();
+window._bkOpenAct=(function(){try{const a=new URLSearchParams(location.search).get('act')||'';return /^(edit|resched|confirm|unconfirm|del|chg|itm|remind|move|dep|deppaid|mvchg)$/.test(a)?a:'';}catch(e){return '';}})();
 if(window._bkOpenAct==='edit')window._bkOpenEdit=true;
 function bkTryOpen(){
   const k=window._bkOpenId;if(!k)return;
@@ -2540,6 +2541,7 @@ function bkTryOpen(){
         else if(_act==='itm')window.bkItmSend(k);
         else if(_act==='remind')window.bkrOpen(k);
         else if(_act==='move'){if(_b&&_b.status==='confirmed')window.bkMvOpen(k);}
+        else if(_act==='mvchg')window.bkChgOpen(k,{mv:true});
         else if(_act==='dep')window.bkDepOpen(k);
         else if(_act==='deppaid')window.bkDepPaid(k);
       }catch(e){console.warn('act',_act,e);}
@@ -5112,6 +5114,9 @@ window.bkChgOpen=function(id,opt){
   Object.keys(BKCHG).forEach(k=>delete BKCHG[k]);
   Object.assign(BKCHG,{id,k:'g',w:'c',od:useRf?rf.date:ps?ps.date:(b.booking_date||''),ot:useRf?(rf.time||''):ps?(ps.time||''):(b.booking_time||''),dp:'0',amt:320,del:!!(opt&&opt.del)});
   if(BKCHG.del)BKCHG.k='x';   // 🗑 삭제에서 열면 취소 안내로 고정
+  // 📆 고객이 일정 변경 동의 → 변경 완료 안내 (2026-12-15): 회사 요청으로 옮긴 것이므로 「회사 사정(사과 문구)」 기본, 기존 일정 = 동의 전 일정
+  const _mv=!!(opt&&opt.mv)&&b.move_offer&&b.move_offer.state==='agreed';
+  if(_mv){BKCHG.w='o';const f=b.move_offer.from||{};if(f.date){BKCHG.od=f.date;BKCHG.ot=f.time||'';}}
   // 📤 마이페이지 발송과 같은 창 (2026-12-07) — WhatsApp 고객 번호 바로 연결 · 카카오톡 복사(+그림 카드) · 앱 알림 · 복사 · 고객화면
   const getCust=bkCustP(b),getCid=async()=>{const m=await getCust();return m&&m._docId||'';};
   const st=String(b.status||'');
@@ -5135,7 +5140,10 @@ window.bkChgOpen=function(id,opt){
       img:(x?'og-cancel':'og-change')+(en?'-en':'')+'.jpg',btn:en?'View notice':'안내 보기'};},
     push:clsPush(getCid,b.customer_name||'','chg'),ch:clsCh(getCust),
     del:BKCHG.del?()=>bkDoDelete(b.__id,b,{reason:'cancel'}):null,noun:'예약',
-    onSent:async(via)=>{if(BKCHG.del)await bkDoDelete(b.__id,b,{reason:'cancel',via:via||'sent'});},toast:showToast
+    onSent:async(via)=>{if(BKCHG.del)await bkDoDelete(b.__id,b,{reason:'cancel',via:via||'sent'});
+      // 📆 일정 변경 동의 후 안내 보낸 날 기록 → 카드 「변경 안내 보냄」 · 다시 묻지 않음
+      if(b.move_offer&&b.move_offer.state==='agreed'&&BKCHG.k==='g'){const u=Object.assign({},b.move_offer,{notice_at:new Date().toISOString(),notice_n:(+b.move_offer.notice_n||0)+1});
+        b.move_offer=u;updateDoc(doc(db,'bookings',b.__id),{move_offer:u}).then(()=>{try{renderList();}catch(e){}}).catch(e=>console.warn('mv notice',e));}},toast:showToast
   });
 };
 // 변경 · 취소 안내장 선택 칸 (발송 창 ② 자리)
@@ -5238,11 +5246,21 @@ function bkMvLine(b){
     return o.sent_at
       ?`<div class="nx-bq mv">📆 일정 변경 동의 요청 · 보냄 ${md(o.sent_at)}${+o.sent_n>1?' ('+o.sent_n+'회)':''} · 후보 ${o.slots.map(s=>sd(s.d)+' '+bkMvTm(s.t)).join(', ')} · <b>고객 답 기다리는 중</b> (답 없으면 기존 일정)${bt}</div>`
       :`<div class="nx-bq mv">📝 일정 변경 동의서 저장됨 ${md(o.at)} · 후보 ${o.slots.map(s=>sd(s.d)+' '+bkMvTm(s.t)).join(', ')} · <b class="ns">아직 안 보냄</b>${bt}</div>`;}
-  if(o.state==='agreed'&&o.picked)return `<div class="nx-bq mv ok">✅ 고객 동의 ${md(o.answered_at)} → 일정 변경됨 (${o.from&&o.from.date?sd(o.from.date)+' '+bkMvTm(o.from.time)+' → ':''}${sd(o.picked.d)} ${bkMvTm(o.picked.t)})</div>`;
+  if(o.state==='agreed'&&o.picked)return `<div class="nx-bq mv ok">✅ 고객 동의 ${md(o.answered_at)} → 일정 변경됨 (${o.from&&o.from.date?sd(o.from.date)+' '+bkMvTm(o.from.time)+' → ':''}${sd(o.picked.d)} ${bkMvTm(o.picked.t)})${o.notice_at?` · 📨 변경 안내 보냄 ${md(o.notice_at)}`:' · <b class="ns">변경 안내 아직 안 보냄</b>'}<span class="mv-bt"><button type="button" onclick="event.stopPropagation();bkChgOpen('${b.__id}',{mv:true})">📨 ${o.notice_at?'변경 안내 다시 보내기':'변경 안내 보내기'}</button></span></div>`;
   if(o.state==='kept')return `<div class="nx-bq mv">↩ 고객 답 ${md(o.answered_at)} · <b>기존 일정 유지</b> (변경 안 함)</div>`;
   return '';
 }
 let BKMV=null;
+// 📆 고객이 동의했는데 아직 변경 안내를 안 보낸 예약 → 한 번 묻습니다 (이 화면을 연 동안 예약마다 1번 · 동의 후 3일 안)
+const BKMV_ASKED={};
+function bkMvAgreedAsk(){
+  if(document.getElementById('cls-ov')||document.getElementById('bkmv-ov'))return;
+  const mo=document.getElementById('modal-ov');if(mo&&getComputedStyle(mo).display!=='none')return;
+  const b=allBookings.find(x=>{const o=x.move_offer;return o&&o.state==='agreed'&&!o.notice_at&&!BKMV_ASKED[x.__id]&&x.status==='confirmed'&&Date.now()-Date.parse(o.answered_at||0)<3*864e5;});
+  if(!b)return;BKMV_ASKED[b.__id]=1;
+  const o=b.move_offer,f=o.from||{};
+  showModal('📆 고객이 일정 변경에 동의했습니다',`${b.customer_name||'고객'}\n${f.date?bkMvMd(f.date)+' '+bkMvTm(f.time)+' → ':''}${bkMvMd(b.booking_date)} ${bkMvTm(b.booking_time)}\n\n예약 일정과 캘린더는 이미 바뀌었습니다.\n지금 고객에게 「🔁 예약 일정 변경 안내」를 보낼까요?\n(나중에 보내려면 취소 → 예약 카드의 「📨 변경 안내 보내기」)`,true,()=>window.bkChgOpen(b.__id,{mv:true}));
+}
 window.bkMvOpen=function(id){
   const b=allBookings.find(x=>x.__id===id);if(!b)return;
   document.querySelectorAll('details.rmore[open]').forEach(d=>d.removeAttribute('open'));
