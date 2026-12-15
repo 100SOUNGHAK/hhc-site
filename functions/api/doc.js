@@ -42,6 +42,70 @@ function invDue(x){
 //   share_ok=true: 관리자가 「결제 전에도 공유·인쇄 허용」을 고른 인보이스 → 잠그지 않음
 function invUnpaid(x){ return !!x && x.share_ok !== true && (x.status === 'billing' || x.status === 'overdue') && invDue(x) > 0.005; }
 
+// 📈 지난번과 비교 (2026-12-15) — 에어컨 점검보고서(type inspect) 1건을 열 때, 같은 고객·같은 장소의 「직전」 에어컨 점검 요약만 덧붙임.
+//   같은 고객 판단(마이페이지 규칙보다 더 엄격하게 — 확실할 때만):
+//     · 두 보고서 중 하나라도 소속 연결(ca_link)이 있으면 → 둘 다 같은 ca_link 일 때만
+//     · 연결이 없으면 → 전화번호(숫자 7자리 이상) 「그리고」 고객명이 모두 같을 때만 (my.js 는 둘 중 하나 — 여기서는 둘 다)
+//     · 떼어낸 표시(ca_off)가 있는 보고서 · 확정 전(cust_hidden) · 에어컨 점검이 아닌 보고서 · 같은 날이나 이후 보고서는 제외
+//     · 두 보고서 모두 주소가 적혀 있는데 다르면 다른 장소로 보고 제외
+//   돌려주는 것: 날짜 · 종합 판정 값 · 에어컨별 { 라벨, ΔT, 측정불가 } 뿐 (이름·전화·주소·사진·의견·문서번호 등은 보내지 않음)
+//   에어컨은 지금 보고서에 같은 라벨이 있고, 두 보고서 모두 위치(loc)가 적혀 있으면 위치도 같을 때만 짝지음.
+const EVS = ['repaired', 'normal', 'preventive', 'repair', 'urgent'];
+const isAc = x => !x.type || x.type === 'inspect';
+const ymd = x => { const v = String((x && x.date) || '').slice(0, 10); return /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : ''; };
+const na_ = s => nn(String(s || '').replace(/[.,·\-\/#()]/g, ''));
+const offs = x => Array.isArray(x && x.ca_off) && x.ca_off.length > 0;
+function acLocs(x){   // 라벨 → 위치 (coolUnits · 설비 acs)
+  const m = {};
+  for (const e of (Array.isArray(x.equipments) ? x.equipments : [])) for (const a of (Array.isArray(e && e.acs) ? e.acs : [])) if (a && a.label) m[a.label] = m[a.label] || String(a.loc || '');
+  for (const c of (Array.isArray(x.coolUnits) ? x.coolUnits : [])) if (c && c.label && String(c.loc || '').trim()) m[c.label] = String(c.loc);
+  return m;
+}
+const n1 = v => { const n = parseFloat(String(v == null ? '' : v).replace(/[^\d.\-]/g, '')); return isNaN(n) ? null : n; };
+function acDt(c){
+  const f = c && c.fix && c.fix.on ? c.fix : null;
+  if (f && n1(f.a) != null && n1(f.b) != null) return { dt: Math.round((n1(f.a) - n1(f.b)) * 10) / 10 };
+  if (c && c.result === 'na') return { na: true };
+  if (c && n1(c.a) != null && n1(c.b) != null) return { dt: Math.round((n1(c.a) - n1(c.b)) * 10) / 10 };
+  return null;
+}
+export function pickPrev(d, rows){
+  if (!d || !isAc(d) || offs(d)) return null;
+  const wd = ymd(d); if (!wd) return null;
+  const link = String(d.ca_link || ''), cp = pn(d.phone), cn = nn(d.client), ad = na_(d.addr);
+  if (!link && !(cp.length >= 7 && cn)) return null;
+  const seen = new Set();
+  const c = (rows || []).filter(x => {
+    if (!x || !x.__id || seen.has(x.__id) || x.__id === d.__id) return false; seen.add(x.__id);
+    if (!isAc(x) || x.cust_hidden === true || offs(x)) return false;
+    const xd = ymd(x); if (!xd || xd >= wd) return false;
+    if (link || x.ca_link) { if (String(x.ca_link || '') !== link) return false; }
+    else if (!(pn(x.phone) === cp && nn(x.client) === cn)) return false;
+    const xa = na_(x.addr); if (ad && xa && ad !== xa) return false;
+    return true;
+  }).sort((a, z) => ymd(z).localeCompare(ymd(a)) || String(z.createdAt || '').localeCompare(String(a.createdAt || '')));
+  const p = c[0]; if (!p) return null;
+  const cur = acLocs(d), old = acLocs(p), u = [];
+  for (const cu of (Array.isArray(p.coolUnits) ? p.coolUnits : [])) {
+    const l = cu && String(cu.label || ''); if (!l || !(l in cur) || u.some(x => x.l === l)) continue;
+    const a = na_(cur[l]), b = na_(old[l]); if (a && b && a !== b) continue;
+    const r = acDt(cu); if (!r) continue;
+    u.push(r.na ? { l, na: true } : { l, dt: r.dt });
+  }
+  const ev = EVS.indexOf(p.eval) >= 0 ? p.eval : '';
+  if (!u.length && !ev) return null;
+  return { date: ymd(p), ev, u };
+}
+async function prevInsp(env, d){
+  if (!d || !isAc(d) || !ymd(d) || offs(d)) return null;
+  const link = String(d.ca_link || '');
+  const qs = link ? [queryEq(env, 'inspections', 'ca_link', link, 60)]
+    : (pn(d.phone).length >= 7 && nn(d.client) ? [queryEq(env, 'inspections', 'phone', d.phone, 60), queryEq(env, 'inspections', 'client', d.client, 60)] : []);
+  if (!qs.length) return null;
+  const rows = (await Promise.all(qs.map(q => q.catch(() => [])))).flat();
+  return pickPrev(d, rows);
+}
+
 export async function loadDoc(env, t, id){
   const T = TYPES[t]; if (!T) return { error: 'bad-type', status: 400 };
   if (!id || id.length > 200) return { error: 'no-id', status: 400 };
@@ -140,6 +204,7 @@ export async function loadDoc(env, t, id){
       // unpaid: 결제 전 워터마크(증빙자료 사용 불가) — 관리자 예외(share_ok)여도 결제 전이면 true
       out.pay = { locked: un.length > 0, unpaid: invs.some(x => invUnpaid({ ...x, share_ok: false })) };
     } catch (e) {}
+    try { const pv = await prevInsp(env, d); if (pv) out.prev = pv; } catch (e) {}   // 📈 지난번과 비교 (위 pickPrev 규칙)
   }
   if (t === 'contract') {
     // 계약서 화면: 이용내역의 인보이스에 연결된 점검보고서 → 「점검보고서 보기」 버튼용 (inv_id → [{id,type,date}])
