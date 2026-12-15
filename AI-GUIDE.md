@@ -98,7 +98,12 @@
 - `firestore.rules` / `storage.rules` — **Firestore·Storage 보안 규칙의 원본(2026-11-09 3단계).** 저장소에 두는 것은 기록용이고,
   실제 적용은 Firebase 콘솔 규칙 탭에 붙여 넣어 게시해야 한다. 관리자 이메일 목록(ADMINS)은 hhc-auth.js 의 ALLOWED 와 항상 같게.
   공개 읽기는 promos·services·reviews 뿐. 새 컬렉션을 고객 화면이 직접 읽어야 한다면 규칙에 추가하지 말고 functions/api 에 창구를 만든다.
-- `worker.js` — 구글 캘린더 → Firestore 동기화 Worker (웹사이트 아님)
+- `worker.js` — 구글 캘린더 → Firestore 동기화 Worker (웹사이트 아님, 주소 `https://hhc-site.kopeco100.workers.dev`).
+  **(2026-12-15) 반대 방향도 함:** 확정 예약(bookings confirmed) + 직접 만든 일정(schedules, 미러·휴일·구글 제외)을
+  구글 캘린더 「HHC 예약」 전용 캘린더로 내보냄(지난 7일~앞으로 60일, 15분마다 + `/push-now`). 전화번호·금액 줄은 넣지 않음.
+  폰 홈 화면 위젯이 이 캘린더를 읽는다. 권한 `calendar.app.created` 가 필요해 권한을 바꾸면 `/auth` 로 다시 로그인해야 함
+- `hhc-calpush.js` — (2026-12-15) schedule.html · booking-admin.html 의 실시간 구독에서 예약·일정이 바뀌면
+  4초 뒤 Worker `/push-now` 에 「바뀌었다」 신호만 보냄(내용은 안 보냄). Worker 는 우리 도메인 출처만 받고 10초에 한 번만 처리
 - 작업용 미리보기·백업 파일(`*-preview.html`, `my (30).html` 같은 것)은 저장소에 올리지 말 것 — 공개 주소로 그대로 서빙된다 (2026-11-09 정리)
 
 ## 3. ⚠️ 미러 스텁 파일 — 절대 덮어쓰지 말 것
