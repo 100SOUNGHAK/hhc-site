@@ -311,6 +311,14 @@ function visitMsg0(k,name,lang,dateStr,timeS,x){
     if(en)return 'Hello, '+name+' 😊\n\n⏰ *Early visit request*\nYour visit is booked for '+[dy,o].filter(Boolean).join(' ')+'.\nWould it be okay if we come a little earlier,\n*'+nw+'*?\n\n👉 Just reply to let us know.\n      If it doesn\'t suit you, we\'ll come at your original time. 🙏';
     return '안녕하세요, '+name+' 고객님 😊\n\n⏰ *이른 방문 문의*\n'+[dy,o].filter(Boolean).join(' ')+' 예약보다 조금 이른\n*'+nw+'*에 방문드려도 괜찮으실까요?\n\n👉 가능하시면 답장 한 번만 부탁드립니다.\n      어려우시면 원래 예약 시간에 맞춰 방문드리겠습니다. 🙏';
   }
+  // 📝 x.at = 'HH:MM' (2026-12-15) — 가드하우스에서 정해진 시각에만 출입 수속이 될 때 「9시 출입 수속 후 방문드리겠습니다」
+  //    시간을 안 넣으면 예전 문구 그대로
+  if(k==='arrive'&&x.at&&/^\d{1,2}:\d{2}/.test(x.at)){
+    var am=String(x.at).match(/^(\d{1,2}):(\d{2})/),ah=parseInt(am[1],10),ami=parseInt(am[2],10),ah12=ah%12||12;
+    var aKo=ah12+'시'+(ami?' '+ami+'분':''),aEn=ah12+':'+String(ami).padStart(2,'0')+(ah<12?' AM':' PM');
+    if(en)return 'Hello, '+name+' 😊\n\n🏢 *We\'ve arrived at the guardhouse*\n📝 We\'ll come up after the '+aEn+' entry check-in.\n\n🙏 Thank you for waiting a moment.';
+    return '안녕하세요, '+name+' 고객님 😊\n\n🏢 *가드하우스에 도착했습니다*\n📝 '+aKo+' 출입 수속 후 방문드리겠습니다.\n\n🙏 잠시만 기다려 주세요.';
+  }
   if(k==='arrive'){
     if(en)return 'Hello, '+name+' 😊\n\n🏢 *We\'ve arrived at the guardhouse*\n📝 We\'ll come up right after the entry check-in.\n\n🙏 Thank you for waiting a moment.';
     return '안녕하세요, '+name+' 고객님 😊\n\n🏢 *가드하우스에 도착했습니다*\n📝 출입 수속 후 곧 방문드리겠습니다.\n\n🙏 잠시만 기다려 주세요.';
