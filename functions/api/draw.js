@@ -15,7 +15,8 @@
 //   draw_events/{id}   title_ko·title_en·from·to(YYYY-MM-DD)·status(live/draft)·mode(my/link/both)·theme(''/xmas)·per·valid_days
 //                      notes_ko[]·notes_en[]·prizes[]{id,e,ko,en,sk,se,sn,sne,w,q,bk,be,ck[],ce[],nk[],ne[]}
 //                      used{상품ID: 당첨 수}  ← 이 서버만 고친다 (관리자는 q=총수량만 정함)
-//   draw_entries/{이벤트ID}_{p전화|c고객ID}  n(참여 횟수)·wins[]  ← 같은 사람 중복 참여 막기
+//   draw_entries/{이벤트ID}_{p전화|c고객ID|k고객ID|d기기ID}  n(참여 횟수)·wins[]  ← 같은 사람 중복 참여 막기
+//                      (전화·고객·기기 중 하나라도 횟수를 다 쓰면 참여 불가 — 2026-12-16)
 //   draw_wins/{무작위ID}  eid·pid·code·at·exp·cid·name·phone·phone_n·ch·via·lang·used·sent{}
 //                         + 당첨 당시 상품·유의사항 사본(prize·notes_ko·notes_en·ev_ko·ev_en)
 // ─────────────────────────────────────────────────────────────────────────────
@@ -98,9 +99,13 @@ async function drawOnce(env, eid, who){
     if (who.via === 'my' && mode === 'link') return { err: 'mode' };
     if (who.via === 'link' && mode === 'my') return { err: 'mode' };
 
-    const entId = eid + '_' + who.key;
-    const ent = await txGet(env, tx, 'draw_entries', entId);
-    const per = parseInt(ev.per, 10) || 1, n = ent ? (parseInt(ent.n, 10) || 0) : 0;
+    // 참여 횟수는 「전화번호」 + 「고객(k)」 + 「기기(d)」 중 하나라도 다 쓰면 막는다 (2026-12-16)
+    //  → 링크 참여에서 전화번호만 바꿔 다시 돌리는 것 방지
+    const per = parseInt(ev.per, 10) || 1;
+    const keys = [who.key].concat(who.extra || []).filter((k, i, a) => k && a.indexOf(k) === i);
+    const ents = [];
+    for (const k of keys){ const e = await txGet(env, tx, 'draw_entries', eid + '_' + k); ents.push({ k, e, n: e ? (parseInt(e.n, 10) || 0) : 0 }); }
+    const ent = ents[0].e, n = Math.max(...ents.map(x => x.n));
     if (n >= per) return { err: 'limit', wins: ent ? arr(ent.wins) : [] };
 
     // 가중치 추첨 — 남은 수량이 있는 상품만
@@ -128,7 +133,7 @@ async function drawOnce(env, eid, who){
       // 이벤트: 이 상품 당첨 수 +1 (그 사이 이벤트가 바뀌었으면 트랜잭션이 실패하고 다시 시도)
       { update: { name: nameOf('draw_events', eid), fields: { used: { mapValue: { fields: { [pick.id]: toFs(usedN) } } } } },
         updateMask: { fieldPaths: ['used.`' + String(pick.id).replace(/`/g, '') + '`'] }, currentDocument: { exists: true } },
-      { update: { name: nameOf('draw_entries', entId), fields: fields({ eid, key: who.key, n: n + 1, wins: (ent ? arr(ent.wins) : []).concat(wid), last_at: now }) } },
+      ...ents.map(x => ({ update: { name: nameOf('draw_entries', eid + '_' + x.k), fields: fields({ eid, key: x.k, n: x.n + 1, wins: (x.e ? arr(x.e.wins) : []).concat(wid), last_at: now }) } })),
       { update: { name: nameOf('draw_wins', wid), fields: fields(win) }, currentDocument: { exists: false } },
     ];
     const c = await fsCall(env, 'POST', fsBase(env) + ':commit', { writes, transaction: tx });
@@ -172,10 +177,11 @@ export async function onRequestGet(context){
         if (!gate.ok) out.me = { auth: false };
         else {
           const key = pn(m.phone) ? 'p' + pn(m.phone) : 'c' + C;
-          const ent = await getDoc(env, 'draw_entries', ev.__id + '_' + key);
-          const per = parseInt(ev.per, 10) || 1, n = ent ? (parseInt(ent.n, 10) || 0) : 0;
-          const ws = [];
-          for (const id of (ent ? arr(ent.wins) : []).slice(-10)){ const w = await getDoc(env, 'draw_wins', id); if (w && w.void !== true) ws.push(pubWin(w)); }
+          // 전화번호 기준 + 고객 기준(k, 보낸 링크로 참여한 것) 둘 다 보고 남은 기회를 셈 (2026-12-16)
+          const e1 = await getDoc(env, 'draw_entries', ev.__id + '_' + key), e2 = await getDoc(env, 'draw_entries', ev.__id + '_k' + C).catch(() => null);
+          const per = parseInt(ev.per, 10) || 1, n = Math.max(e1 ? (parseInt(e1.n, 10) || 0) : 0, e2 ? (parseInt(e2.n, 10) || 0) : 0);
+          const ws = [], ids = [...new Set((e1 ? arr(e1.wins) : []).concat(e2 ? arr(e2.wins) : []))];
+          for (const id of ids.slice(-10)){ const w = await getDoc(env, 'draw_wins', id); if (w && w.void !== true) ws.push(pubWin(w)); }
           out.me = { auth: true, admin: gate.mode === 'admin', name: m.name || '', left: Math.max(0, per - n), wins: ws };
         }
       }
@@ -209,7 +215,7 @@ export async function onRequestPost(context){
       if (!gate.ok) return json({ ok: false, error: 'auth' }, 401);
       if (gate.mode === 'admin') return fail('admin-preview', 403);   // 관리자 미리보기로는 참여하지 않음
       const p = pn(m.phone);
-      who = { via: 'my', key: p ? 'p' + p : 'c' + C, cid: C, name: m.name || '', phone: m.phone || '', ch: '', lang };
+      who = { via: 'my', key: p ? 'p' + p : 'c' + C, extra: ['k' + C], cid: C, name: m.name || '', phone: m.phone || '', ch: '', lang };
     } else {
       // ② 링크로 들어온 고객 — 이름 + 전화번호
       const name = String(b.name || '').trim().slice(0, 60);
@@ -222,7 +228,12 @@ export async function onRequestPost(context){
       let cid = '';
       const K = String(b.k || '').trim();
       if (K && K.length <= 128 && !K.includes('/')){ const m = await getDoc(env, 'customers', K).catch(() => null); if (m && !m.deleted) cid = K; }
-      who = { via: 'link', key: 'p' + p, cid, name, phone, ch: b.ch === 'kk' ? 'kk' : 'wa', lang };
+      // 같은 고객(k) · 같은 기기(d) 로는 전화번호를 바꿔도 다시 참여할 수 없게 (2026-12-16)
+      const D = String(b.d || '').trim();
+      const extra = [];
+      if (cid) extra.push('k' + cid);
+      if (/^[A-Za-z0-9]{16,40}$/.test(D)) extra.push('d' + D);
+      who = { via: 'link', key: 'p' + p, extra, cid, name, phone, ch: b.ch === 'kk' ? 'kk' : 'wa', lang };
     }
 
     const r = await drawOnce(env, eid, who);
