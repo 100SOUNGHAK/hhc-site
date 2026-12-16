@@ -174,16 +174,18 @@ export async function onRequestGet(context){
       const m = await getDoc(env, 'customers', C);
       if (m){
         const gate = await gateMy(env, request, C, m);
-        if (!gate.ok){
-          out.me = { auth: false };
-          // 고객상세에서 보낸 링크(c=)로 들어왔는데 이 휴대폰은 마이페이지 확인 전 → 고객관리 이름·전화로 바로 참여 (2026-12-16)
-          //  전화번호는 가려서만 보냄 (마이페이지 확인이 뒷자리 4개 방식이라 뒷자리도 가림)
-          const mp = pn(m.phone);
+        // 고객상세에서 보낸 링크(c=) → 고객관리 이름·전화로 바로 참여할 수 있게 정보를 함께 보냄 (2026-12-16)
+        //  마이페이지 확인 전이든 후든, 이벤트가 「링크 참여」 방식이든 같게. 전화번호는 가려서만 보냄 (뒷자리 4개도 가림)
+        let linkInfo = null;
+        { const mp = pn(m.phone);
           if (!m.deleted && mp.length >= 7 && (ev.mode || 'both') !== 'my'){
             const e1 = await getDoc(env, 'draw_entries', ev.__id + '_p' + mp).catch(() => null), e2 = await getDoc(env, 'draw_entries', ev.__id + '_k' + C).catch(() => null);
             const per = parseInt(ev.per, 10) || 1, n = Math.max(e1 ? (parseInt(e1.n, 10) || 0) : 0, e2 ? (parseInt(e2.n, 10) || 0) : 0);
-            out.me.link = { name: m.name || '', ph: maskPin(m.phone), left: Math.max(0, per - n) };
-          }
+            linkInfo = { name: m.name || '', ph: maskPin(m.phone), left: Math.max(0, per - n) };
+          } }
+        if (!gate.ok){
+          out.me = { auth: false };
+          if (linkInfo) out.me.link = linkInfo;
         }
         else {
           const key = pn(m.phone) ? 'p' + pn(m.phone) : 'c' + C;
@@ -193,6 +195,7 @@ export async function onRequestGet(context){
           const ws = [], ids = [...new Set((e1 ? arr(e1.wins) : []).concat(e2 ? arr(e2.wins) : []))];
           for (const id of ids.slice(-10)){ const w = await getDoc(env, 'draw_wins', id); if (w && w.void !== true) ws.push(pubWin(w)); }
           out.me = { auth: true, admin: gate.mode === 'admin', name: m.name || '', left: Math.max(0, per - n), wins: ws };
+          if (linkInfo && gate.mode !== 'admin') out.me.link = linkInfo;
         }
       }
     }
