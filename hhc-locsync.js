@@ -14,6 +14,13 @@
                requests.loc_sync 'pending'|'approved'|'rejected'|'same'|'replaced', loc_sync_at
    · 새 컬렉션 없음 (백업 GROUPS 변경 불필요)
    · (2026-12-01) 예약전환 전 의뢰신청서(requests.loc)도 함께 바뀌는 곳에 넣음 + 선택 창을 「🌐 전체 변경 / 📄 이 화면만」 두 가지로 통일
+   · (2026-12-16) 🩹 의뢰 위치 「전체 변경」이 고객상세에 안 바뀌던 문제
+       - 고객 찾기를 연락처 먼저 → ① 의뢰관리에서 확인한 고객(requests.cust_match) ② 이름·별칭(콘도명+동호수) ③ 연락처 순으로.
+         한 집주인이 여러 호수를 가진 경우(같은 연락처) 다른 호수 고객의 위치가 바뀌거나, 새 고객이 중복으로 생기던 문제.
+       - 같은 연락처라도 이름이 다른 고객의 예약·의뢰는 「함께 바뀌는 곳」에서 뺌
+       - 위치가 없는 의뢰신청서(예약전환 전)도 함께 바뀌는 곳에 넣음 (고객상세·직원 일정표에서 등록한 위치를 그 의뢰에도 반영)
+       - 고객상세 위치 등록도 늘 「🌐 전체 변경 / 📄 고객정보에만」 선택 창을 보여 줌
+       - 직원 일정표: 고객이 연결되지 않은 일정(직접 추가·구글 캘린더)도 콘도명+동호수로 고객을 찾으면 선택 창을 보여 줌 (needCust)
 
    사용:  <script type="module" src="/hhc-locsync.js"></script>
           HHCLS.setDb(db)                       — 화면이 Firestore 를 만든 뒤 한 번
@@ -54,24 +61,42 @@ async function loadCustomers(){
   const s = await getDocs(collection(db(), 'customers'));
   return s.docs.map(d => ({ ...d.data(), __id: d.id }));   // ⚠ 고객 문서 안에 자체 id 필드('c…')가 있으므로 문서 ID 는 __id
 }
-function matchCust(list, phone, names){
+const cNames = c => [c.name].concat(Array.isArray(c.aliases) ? c.aliases : []).map(nn).filter(Boolean);
+// 🩹 (2026-12-16) 찾는 순서: ① 의뢰관리에서 확인한 고객(cust_match = 고객 문서 ID) ② 이름·별칭 ③ 연락처
+//   예전에는 연락처를 먼저 봐서, 같은 연락처의 다른 고객(집주인의 다른 호수 등)이 잡혀 그 고객의 위치가 바뀌었습니다.
+//   opt.noPhone — 의뢰관리에서 「신규 고객」으로 확인한 의뢰: 연락처가 같아도 다른 고객으로 보지 않음
+function matchCust(list, phone, names, opt){
+  opt = opt || {};
+  if (opt.id && opt.id !== 'new'){ const c = list.find(c => c.__id === opt.id); if (c) return c; }
   const p = pn(phone);
-  if (p.length >= 6){ const c = list.find(c => pn(c.phone) === p); if (c) return c; }
   const ks = (names || []).map(nn).filter(Boolean);
-  if (!ks.length) return null;
-  return list.find(c => [c.name].concat(Array.isArray(c.aliases) ? c.aliases : []).some(a => ks.includes(nn(a)))) || null;
+  if (ks.length){
+    const hits = list.filter(c => cNames(c).some(a => ks.includes(a)));
+    if (hits.length) return (p.length >= 6 && hits.find(c => pn(c.phone) === p)) || hits[0];
+  }
+  if (opt.noPhone || opt.id === 'new' || p.length < 6) return null;
+  const ph = list.filter(c => pn(c.phone) === p);
+  if (ph.length === 1) return ph[0];
+  if (ph.length > 1 && !ks.length) return ph[0];
+  return null;   // 같은 연락처 고객이 여럿인데 이름이 맞는 고객이 없음 → 어느 고객인지 모름
 }
-function isMine(o, phone, names, cust){
+// 이 예약·의뢰가 이 고객 것인지 — 이름이 맞으면 그 고객. 연락처만 같으면, 그 이름이 다른 고객 이름이 아닐 때만.
+function isMine(o, phone, names, cust, list){
+  const ks = (names || []).concat(cust ? [cust.name].concat(cust.aliases || []) : []).map(nn).filter(Boolean);
+  const on = nn(o.customer_name);
+  if (on && ks.includes(on)) return true;
+  if (cust && o.cust_match && o.cust_match === cust.__id) return true;
   const p = pn(o.customer_phone);
   const mp = pn(phone);
-  if (p.length >= 6 && mp.length >= 6) return p === mp;
-  if (cust && p.length >= 6 && pn(cust.phone) === p) return true;
-  const ks = (names || []).concat(cust ? [cust.name].concat(cust.aliases || []) : []).map(nn).filter(Boolean);
-  return ks.includes(nn(o.customer_name));
+  const phoneHit = p.length >= 6 && ((mp.length >= 6 && p === mp) || (cust && pn(cust.phone) === p));
+  if (!phoneHit) return false;
+  if (o.cust_match && cust && o.cust_match !== cust.__id) return false;   // 의뢰관리에서 다른 고객(또는 신규)으로 확인됨
+  if (on && list && list.some(c => (!cust || c.__id !== cust.__id) && cNames(c).includes(on))) return false;   // 같은 연락처의 다른 고객 것
+  return true;
 }
 
 // ── 함께 바뀔 곳 모으기 (오늘 이후) ──
-async function collectTargets({ phone, names, cust, oldLoc, newLoc, skip }){
+async function collectTargets({ phone, names, cust, oldLoc, newLoc, skip, list }){
   skip = skip || {};
   const T = today(), out = [], ids = {};
   const RQ_FROM = new Date(Date.now() - 120 * 864e5).toISOString();   // 최근 4개월 접수분
@@ -91,14 +116,14 @@ async function collectTargets({ phone, names, cust, oldLoc, newLoc, skip }){
   if (bs) bs.docs.forEach(d => {
     const b = d.data() || {};
     if (!['waiting', 'booked', 'confirmed'].includes(b.status)) return;
-    if (!isMine(b, phone, names, cust)) return;
+    if (!isMine(b, phone, names, cust, list)) return;
     ids['bk_' + d.id] = 1;
     consider('booking', d.id, b.booking_date, '예약 ' + md(b.booking_date) + (b.booking_time ? ' ' + String(b.booking_time).split('|')[0] : '') + (b.status === 'confirmed' ? '' : ' (확정 전)'), b.customer_loc);
   });
   if (ss) ss.docs.forEach(d => {
     const s = d.data() || {};
     if (s.type !== 'reserve' || s.booking_id) return;
-    if (!isMine(s, phone, names, cust)) return;
+    if (!isMine(s, phone, names, cust, list)) return;
     ids[d.id] = 1;
     consider('schedule', d.id, s.date, '스케쥴 예약 일정 ' + md(s.date) + (s.time_s ? ' ' + s.time_s : ''), s.customer_loc);
   });
@@ -113,13 +138,15 @@ async function collectTargets({ phone, names, cust, oldLoc, newLoc, skip }){
     });
   });
   // 📝 (2026-12-01) 예약전환 전 의뢰신청서 — 여기 위치가 남아 있으면 나중에 예약전환할 때 옛 위치가 다시 들어갑니다
+  //    (2026-12-16) 위치가 없는 의뢰도 넣음 → 관리자가 등록한 위치가 그 의뢰(예약전환 때 예약)에도 들어갑니다
   if (rs) rs.docs.forEach(d => {
     const r = d.data() || {};
     if (r.converted_to_booking || !(r.status === 'pending' || r.status === 'completed')) return;
-    if (!ok(r.loc) || skip.request === d.id || same(r.loc, newLoc)) return;
-    if (!isMine({ customer_phone: r.phone, customer_name: reqCustName(r) }, phone, names, cust) &&
+    if (skip.request === d.id || same(r.loc, newLoc)) return;
+    if (!isMine({ customer_phone: r.phone, customer_name: reqCustName(r), cust_match: r.cust_match }, phone, names, cust, list) &&
         !reqNames(r).some(n => (names || []).concat(cust ? [cust.name].concat(cust.aliases || []) : []).map(nn).includes(nn(n)))) return;
-    out.push({ kind: 'request', id: d.id, date: String(r.submitted_at || '').slice(0, 10), label: '의뢰신청서 ' + md(String(r.submitted_at || '').slice(0, 10)) + ' 접수 (예약전환 전)', cur: r.loc, def: true, own: false, pend: r.loc_sync === 'pending' });
+    const has = ok(r.loc);
+    out.push({ kind: 'request', id: d.id, date: String(r.submitted_at || '').slice(0, 10), label: '의뢰신청서 ' + md(String(r.submitted_at || '').slice(0, 10)) + ' 접수 (예약전환 전' + (has ? '' : ' · 위치 없음') + ')', cur: has ? r.loc : null, def: true, own: false, pend: r.loc_sync === 'pending', sync: r.loc_sync || '' });
   });
   out.sort((a, b) => String(a.date).localeCompare(String(b.date)));
   return out;
@@ -145,6 +172,7 @@ async function apply({ cust, phone, name, newLoc, src, via, targets, custOn }){
     else if (t.kind === 'request'){
       const u = { loc: { ...L, at: now, by: src === 'customer' ? 'customer' : 'admin' } };
       if (t.pend){ u.loc_sync = 'replaced'; u.loc_sync_at = now; }   // 승인 대기 중이던 의뢰 → 이번 변경으로 정리
+      else if (!t.sync){ u.loc_sync = src === 'customer' ? 'approved' : 'admin'; u.loc_sync_at = now; }   // 승인 대기 칸(예전 의뢰 보기)에 다시 뜨지 않도록
       await updateDoc(doc(db(), 'requests', t.id), u);
     }
   }
@@ -235,23 +263,25 @@ function toast(m){
 //   via: 'booking' | 'work' | 'customer'
 //   skip: 방금 저장한 곳 {booking:id} | {schedule:id} | {work:'날짜|일정ID'}
 //   via 'customer' 는 고객 위치 저장도 여기서 합니다 (승인 = 고객관리 저장 + 체크한 곳)
-async function proposeAdmin({ phone, name, names, loc, via, skip, custId }){
+//   needCust: 고객관리에서 고객을 찾았을 때만 묻기 (직원 일정표의 직접 추가·구글 캘린더 일정 — 새 고객을 만들지 않음)
+async function proposeAdmin({ phone, name, names, loc, via, skip, custId, needCust }){
   if (!ok(loc)) return false;
   try{
     const list = await loadCustomers();
     const ns = [name].concat(names || []).filter(Boolean);
     let cust = custId ? list.find(c => c.__id === custId) : matchCust(list, phone, ns);
     if (custId && !cust) cust = { __id: custId, name: name || '', phone: phone || '' };   // 고객관리에서 고른 고객 → 그 문서에만 저장 (새 고객 만들지 않음)
-    if (!cust && !pn(phone) && !ns.length) return false;
+    if (!cust && (needCust || (!pn(phone) && !ns.length))) return false;
     const oldLoc = cust && ok(cust.loc) ? cust.loc : null;
-    const targets = await collectTargets({ phone: phone || (cust && cust.phone), names: ns, cust, oldLoc, newLoc: loc, skip });
+    const targets = await collectTargets({ phone: phone || (cust && cust.phone), names: ns, cust, oldLoc, newLoc: loc, skip, list });
     const nm = (cust && cust.name) || name || '고객';
     if (via === 'customer'){
-      if (!targets.length){ await apply({ cust, phone, name, newLoc: loc, src: 'admin', via, targets: [] }); toast('📍 방문 위치가 저장되었습니다'); return true; }
+      // (2026-12-16) 함께 바꿀 곳이 없어도 늘 선택 창 — 🌐 전체 변경 / 📄 고객정보에만 (취소하면 저장 안 함)
       const r = await modal({ title: '다른 곳에도 함께 반영할까요?', intro: '<b>' + esc(nm) + '</b> 고객 위치를 고객정보에 저장합니다. 이 고객의 예정 일정·의뢰신청서에도 반영할지 고르세요.',
         oldLoc, oldLb: oldLoc ? '지금 고객 위치 (' + srcLabel(oldLoc) + ')' : '지금 고객 위치', newLoc: loc, newLb: '새 위치', newBd: '최신',
         warn: oldLoc && oldLoc.src === 'customer' && !same(oldLoc, loc) ? '⚠ 지금 위치는 고객이 의뢰신청서에서 직접 등록한 것입니다.' : '',
-        targets, custLine: '고객정보 고객 위치', okLb: '전체 변경', noLb: '고객정보에만 저장', noSub: '예정 일정·의뢰신청서 위치는 그대로 둡니다' });
+        targets, custLine: '고객정보 고객 위치', okLb: '전체 변경', noLb: '고객정보에만 저장', noSub: '예정 일정·의뢰신청서 위치는 그대로 둡니다', cancel: true });
+      if (r === undefined){ toast('취소했습니다 — 위치를 저장하지 않았습니다'); return false; }
       await apply({ cust, phone, name, newLoc: loc, src: 'admin', via, targets: r || [] });
       toast(r && r.length ? '🌐 전체 변경 — 고객정보와 ' + r.length + '곳의 위치를 바꿨습니다' : '📄 고객정보에만 저장했습니다');
       return true;
@@ -306,7 +336,7 @@ async function renderNow(){
     all.sort((a, b) => ts(b.loc.at || b.submitted_at) - ts(a.loc.at || a.submitted_at));   // 최근 요청부터
     const autoDone = [];
     for (const r of all){
-      const c = matchCust(cs, r.phone, reqNames(r));
+      const c = matchCust(cs, r.phone, reqNames(r), { id: r.cust_match });
       const old = c && ok(c.loc) ? c.loc : null;
       if (same(old, r.loc)){ dropLeg(r.id); updateDoc(doc(db(), 'requests', r.id), { loc_sync: 'same', loc_sync_at: new Date().toISOString() }).catch(() => {}); continue; }
       // ✅ 고객관리에 있는 고객인데 아직 등록된 위치가 없으면 → 바꿀 위치가 없으므로 승인 없이 바로 반영
@@ -367,7 +397,12 @@ async function onClick(e){
       return;
     }
     const names = reqNames(x.r);
-    const targets = await collectTargets({ phone: x.r.phone, names, cust: x.c, oldLoc: x.old, newLoc: x.r.loc, skip: { request: x.r.id } });
+    // 승인 직전 고객을 다시 찾음 (의뢰관리에서 방금 고객을 확인·연결했을 수 있음)
+    CUSTS = null;
+    const cl = await custs();
+    x.c = matchCust(cl, x.r.phone, names, { id: x.r.cust_match }) || x.c;
+    x.old = x.c && ok(x.c.loc) ? x.c.loc : null;
+    const targets = await collectTargets({ phone: x.r.phone, names, cust: x.c, oldLoc: x.old, newLoc: x.r.loc, skip: { request: x.r.id }, list: cl });
     const nm = (x.c && x.c.name) || reqCustName(x.r) || '고객';
     const r = await modal({ title: '전체에 반영할까요, 이 의뢰서에만 둘까요?', intro: '<b>' + esc(nm) + '</b> 고객이 의뢰신청서에서 직접 등록한 위치입니다.',
       oldLoc: x.old, oldLb: x.old ? '지금 고객 위치 (' + srcLabel(x.old) + ')' : '지금 고객 위치', newLoc: x.r.loc, newLb: '고객이 등록한 위치', newBd: '고객 직접',
