@@ -164,6 +164,11 @@ button,input{font-family:inherit}
 .frm .sub{font-size:13px;color:var(--ink2);line-height:1.5;margin-bottom:12px}
 .frm label{display:block;font-size:12px;font-weight:800;color:var(--ink2);margin-top:12px}
 .frm input[type=text],.frm input[type=tel]{display:block;width:100%;margin-top:6px;font-size:16px;border:1.5px solid var(--line);border-radius:11px;padding:12px;color:var(--ink);background:#fff}
+.jau{margin-top:14px;background:var(--soft);border-radius:12px;padding:4px 14px}
+.jau[hidden],#j-man[hidden]{display:none!important}
+.jau div{display:flex;justify-content:space-between;gap:12px;padding:11px 0;font-size:14px}
+.jau div+div{border-top:1px solid var(--line)}
+.jau span{color:var(--ink2);font-weight:700}.jau b{color:var(--ink);font-weight:800;text-align:right;word-break:break-all}
 .frm input:focus{outline:none;border-color:var(--bl);box-shadow:0 0 0 3px rgba(37,99,235,.15)}
 .chs{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:6px}
 .chs button{font-size:14px;font-weight:800;border:1.5px solid var(--line);background:#fff;color:var(--ink2);border-radius:11px;padding:12px 6px;cursor:pointer}
@@ -307,8 +312,9 @@ body.th-xmas{--xr:#8E1420;--xr2:#5A0A12;--xr3:#B3121F;--xc:#FBF6EE;--xc2:#F3E6CC
   <div class="dgr"></div>
   <div class="dsc frm">
     <h3 data-t="joinH"></h3><p class="sub" data-t="joinS"></p>
-    <label for="j-name" data-t="fName"></label><input type="text" id="j-name" autocomplete="name" maxlength="60">
-    <label for="j-phone" data-t="fPhone"></label><input type="tel" id="j-phone" autocomplete="tel" inputmode="tel" maxlength="20" placeholder="012-345 6789">
+    <div id="j-auto" class="jau" hidden></div>
+    <div id="j-man"><label for="j-name" data-t="fName"></label><input type="text" id="j-name" autocomplete="name" maxlength="60">
+    <label for="j-phone" data-t="fPhone"></label><input type="tel" id="j-phone" autocomplete="tel" inputmode="tel" maxlength="20" placeholder="012-345 6789"></div>
     <label data-t="fCh"></label>
     <div class="chs" id="j-ch"><button type="button" data-c="wa" class="on">💬 WhatsApp</button><button type="button" data-c="kk">💛 KakaoTalk</button></div>
     <label class="agr"><input type="checkbox" id="j-agr"><span data-t="agree"></span></label>
@@ -354,7 +360,7 @@ const T={
   hint:'버튼을 누르면 룰렛이 돌아갑니다. 모든 칸이 당첨입니다!',hintDone:'참여해 주셔서 감사합니다. 아래에서 당첨 내역을 확인하세요.',
   myWins:'내 당첨 내역',more:'자세히 ›',soldOut:'소진',
   st_ok:'사용 가능',st_used:'사용 완료',st_exp:'기간 만료',
-  joinH:'참여 정보를 알려주세요',joinS:'당첨 안내와 쿠폰을 보내드릴 연락처입니다. 1인 1회 기준은 전화번호로 확인합니다.',
+  joinH:'참여 정보를 알려주세요',joinHA:'참여 정보를 확인해 주세요',joinSA:'고객 정보로 참여합니다. 당첨 안내는 아래 번호로 보내 드립니다.',auNm:'이름',auPh:'휴대폰 번호',joinS:'당첨 안내와 쿠폰을 보내드릴 연락처입니다. 1인 1회 기준은 전화번호로 확인합니다.',
   fName:'이름',fPhone:'휴대폰 번호',fCh:'당첨 안내 받을 곳',
   agree:'당첨 안내와 쿠폰 사용 확인을 위해 이름과 전화번호를 해피홈케어가 보관하는 것에 동의합니다.',
   cancel:'취소',joinGo:'참여하고 돌리기',
@@ -380,7 +386,7 @@ const T={
   hint:'Tap the button to spin. Every slot is a prize!',hintDone:'Thank you for joining. See your prizes below.',
   myWins:'My prizes',more:'Details ›',soldOut:'Gone',
   st_ok:'Available',st_used:'Used',st_exp:'Expired',
-  joinH:'Tell us where to reach you',joinS:'We will send your prize and coupon here. One entry per phone number.',
+  joinH:'Tell us where to reach you',joinHA:'Please confirm your details',joinSA:'You will join with your customer details. We will send your prize to this number.',auNm:'Name',auPh:'Mobile',joinS:'We will send your prize and coupon here. One entry per phone number.',
   fName:'Name',fPhone:'Mobile number',fCh:'Send my prize via',
   agree:'I agree that Happy Home Care keeps my name and number to send the prize and confirm coupon use.',
   cancel:'Cancel',joinGo:'Join & spin',
@@ -431,6 +437,7 @@ const leftNow=()=>{
   if(!EV)return 0;
   if(TEST)return EV.per;
   if(ME&&ME.auth)return ME.left;
+  if(ME&&ME.link&&!FORCE0)return ME.link.left;   // 고객상세에서 보낸 링크 — 서버가 센 남은 기회
   if(FORCE0)return 0;   // 서버가 「이미 참여」라고 알려 줌
   // 링크 참여: 이 기기에서 받은 수로 어림 (실제 판정은 서버)
   return Math.max(0,EV.per-evWins().length);};
@@ -596,17 +603,23 @@ $('d-ok').onclick=closeDet;
 $('dr-det').addEventListener('click',e=>{if(e.target.id==='dr-det')closeDet();});
 
 /* ── 참여 ── */
+const autoJoin=()=>!!(ME&&!ME.auth&&ME.link&&CID_FROM_URL);
 function joinOpen(){
   $('j-err').textContent='';
+  // 고객상세에서 보낸 링크 → 이름·전화 입력 없이 고객관리 정보로 참여 (2026-12-16)
+  {const A=autoJoin(),L=t();$('j-auto').hidden=!A;$('j-man').hidden=A;
+   document.querySelector('#dr-join h3').textContent=A?L.joinHA:L.joinH;document.querySelector('#dr-join .sub').textContent=A?L.joinSA:L.joinS;
+   if(A)$('j-auto').innerHTML=`<div><span>${esc(L.auNm)}</span><b>${esc(ME.link.name||'—')}</b></div><div><span>${esc(L.auPh)}</span><b>${esc(ME.link.ph)}</b></div>`;}
   try{const s=JSON.parse(localStorage.getItem('hhc_draw_me')||'null');if(s){if(!$('j-name').value)$('j-name').value=s.n||'';if(!$('j-phone').value)$('j-phone').value=s.p||'';if(s.ch)CH=s.ch;}}catch(e){}
   document.querySelectorAll('#j-ch button').forEach(b=>b.classList.toggle('on',b.dataset.c===CH));
-  $('dr-join').classList.add('on');setTimeout(()=>{if(!$('j-name').value)$('j-name').focus();},250);}
+  $('dr-join').classList.add('on');if(!autoJoin())setTimeout(()=>{if(!$('j-name').value)$('j-name').focus();},250);}
 const joinClose=()=>$('dr-join').classList.remove('on');
 $('j-x').onclick=joinClose;
 $('dr-join').addEventListener('click',e=>{if(e.target.id==='dr-join')joinClose();});
 $('j-ch').onclick=e=>{const b=e.target.closest('[data-c]');if(!b)return;CH=b.dataset.c;document.querySelectorAll('#j-ch button').forEach(x=>x.classList.toggle('on',x===b));};
 $('j-ok').onclick=()=>{
   const L=t(),n=$('j-name').value.trim(),p=$('j-phone').value.trim(),d=p.replace(/[^0-9]/g,'');
+  if(autoJoin()){if(!$('j-agr').checked){$('j-err').textContent=L.eAgree;return;}joinClose();spin({name:'',phone:'',ch:CH,auto:true});return;}
   if(!n){$('j-err').textContent=L.eName;return;}
   if(d.length<9||d.length>14){$('j-err').textContent=L.ePhone;return;}
   if(!$('j-agr').checked){$('j-err').textContent=L.eAgree;return;}
@@ -642,7 +655,7 @@ async function spin(link){
   svg.classList.remove('go');whl.classList.add('spn');spinWait(svg);
   try{whl.scrollIntoView({behavior:'smooth',block:'center'});}catch(e){}   // 돌아가는 룰렛이 화면 가운데 보이게
   // 고객 상세에서 보낸 링크(c=)로 들어와 이름·전화로 참여해도 그 고객에게 당첨이 붙게 k 로 함께 보냄 (2026-12-14)
-  const body=link?{e:EV.id,name:link.name,phone:link.phone,ch:link.ch,lang:LANG,k:CID_FROM_URL?CID:'',d:devId()}:{e:EV.id,c:CID,lang:LANG};
+  const body=link?{e:EV.id,name:link.name,phone:link.phone,ch:link.ch,lang:LANG,k:CID_FROM_URL?CID:'',d:devId(),auto:link.auto===true}:{e:EV.id,c:CID,lang:LANG};
   let r=null,j=null;
   try{r=await fetch('/api/draw',{method:'POST',headers:hdrs(),body:JSON.stringify(body)});j=await r.json().catch(()=>null);}catch(e){}
   // 지금 각도에서 이어서 멈추게
@@ -657,6 +670,7 @@ async function spin(link){
     toast(L[map[er]]||L.err_net);render();return;}
   const w=j.win;saveLocal(w);
   if(ME&&ME.auth){ME.left=j.left;ME.wins=[w].concat(ME.wins||[]);}
+  else if(ME&&ME.link)ME.link.left=j.left;
   const n=EV.prizes.length,seg=360/n,i=j.idx>=0?j.idx:0;
   const jit=(Math.random()-.5)*seg*.6;
   const target=((-i*seg-(ROT%360))%360+360)%360;

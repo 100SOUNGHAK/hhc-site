@@ -21,7 +21,7 @@
 //                         + 당첨 당시 상품·유의사항 사본(prize·notes_ko·notes_en·ev_ko·ev_en)
 // ─────────────────────────────────────────────────────────────────────────────
 import { getDoc, listAll, getToken, fsBase, toFs, docToObj, json, fail, rateLimited, originAllowed, pn } from './_lib/fs.js';
-import { gateMy } from './_lib/myauth.js';
+import { gateMy, maskPin } from './_lib/myauth.js';
 import { sendAdminPush } from './_lib/push.js';
 
 const DOC_PREFIX = 'projects/happywork-packageplan/databases/(default)/documents';
@@ -174,7 +174,17 @@ export async function onRequestGet(context){
       const m = await getDoc(env, 'customers', C);
       if (m){
         const gate = await gateMy(env, request, C, m);
-        if (!gate.ok) out.me = { auth: false };
+        if (!gate.ok){
+          out.me = { auth: false };
+          // 고객상세에서 보낸 링크(c=)로 들어왔는데 이 휴대폰은 마이페이지 확인 전 → 고객관리 이름·전화로 바로 참여 (2026-12-16)
+          //  전화번호는 가려서만 보냄 (마이페이지 확인이 뒷자리 4개 방식이라 뒷자리도 가림)
+          const mp = pn(m.phone);
+          if (!m.deleted && mp.length >= 7 && (ev.mode || 'both') !== 'my'){
+            const e1 = await getDoc(env, 'draw_entries', ev.__id + '_p' + mp).catch(() => null), e2 = await getDoc(env, 'draw_entries', ev.__id + '_k' + C).catch(() => null);
+            const per = parseInt(ev.per, 10) || 1, n = Math.max(e1 ? (parseInt(e1.n, 10) || 0) : 0, e2 ? (parseInt(e2.n, 10) || 0) : 0);
+            out.me.link = { name: m.name || '', ph: maskPin(m.phone), left: Math.max(0, per - n) };
+          }
+        }
         else {
           const key = pn(m.phone) ? 'p' + pn(m.phone) : 'c' + C;
           // 전화번호 기준 + 고객 기준(k, 보낸 링크로 참여한 것) 둘 다 보고 남은 기회를 셈 (2026-12-16)
@@ -218,16 +228,23 @@ export async function onRequestPost(context){
       who = { via: 'my', key: p ? 'p' + p : 'c' + C, extra: ['k' + C], cid: C, name: m.name || '', phone: m.phone || '', ch: '', lang };
     } else {
       // ② 링크로 들어온 고객 — 이름 + 전화번호
-      const name = String(b.name || '').trim().slice(0, 60);
-      const phone = String(b.phone || '').trim().slice(0, 30);
-      const p = pn(phone);
-      if (!name) return fail('need-name', 400);
-      if (p.length < 7 || p.length > 13) return fail('need-phone', 400);
+      let name = String(b.name || '').trim().slice(0, 60);
+      let phone = String(b.phone || '').trim().slice(0, 30);
       // 관리자 앱 고객 상세에서 보낸 링크(c=고객)로 들어와 이름·전화로 참여한 경우 → 그 고객에게 당첨을 붙임 (2026-12-14)
       //  고객관리 번호와 입력한 번호가 달라도 마이페이지·고객 상세에 보이게. 참여 횟수는 그대로 전화번호 기준
       let cid = '';
       const K = String(b.k || '').trim();
-      if (K && K.length <= 128 && !K.includes('/')){ const m = await getDoc(env, 'customers', K).catch(() => null); if (m && !m.deleted) cid = K; }
+      if (K && K.length <= 128 && !K.includes('/')){
+        const m = await getDoc(env, 'customers', K).catch(() => null);
+        if (m && !m.deleted){
+          cid = K;
+          // 이름·전화를 비워 보냄 = 「고객관리 정보로 참여」 (2026-12-16) → 서버가 고객관리 이름·전화를 씀
+          if (b.auto === true && !name && !phone){ name = String(m.name || '').trim().slice(0, 60) || '고객'; phone = String(m.phone || '').trim().slice(0, 30); }
+        }
+      }
+      const p = pn(phone);
+      if (!name) return fail('need-name', 400);
+      if (p.length < 7 || p.length > 13) return fail('need-phone', 400);
       // 같은 고객(k) · 같은 기기(d) 로는 전화번호를 바꿔도 다시 참여할 수 없게 (2026-12-16)
       const D = String(b.d || '').trim();
       const extra = [];
