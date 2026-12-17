@@ -337,6 +337,12 @@ QR이 미리 그려진 SVG(`qrKo`, `qrEn`)로 코드에 박혀 있다. 주소 �
 
 ### 2026-12 (12/01~12/15)
 
+**마이페이지 ↔ 홍보 화면 오가기 (12/17)** — 새 공용 스크립트 `hhc-myback.js`: 마이페이지에서 넘어온 같은 탭에서만
+왼쪽 아래 「← 마이페이지」 버튼(명함으로 버튼과 같은 모양 `.hhcbk`). `my.html` 이 떠날 때(pagehide) 주소를 sessionStorage
+`hhc_my_back` 에 저장하고, 홍보 화면(home·event·membership·guides·refer·review·hp-guide·evoucher·coupon-info·draw·request·namecard)은
+같은 창으로 연다(문서·왓츠앱은 새 탭 그대로). 이 12개 화면에는 `<script src="/hhc-myback.js?v=…" defer>` 한 줄이 들어 있으니
+새 홍보 화면을 만들면 같이 넣을 것. 이달의 혜택 카드는 품목·방식별 행사 가격 줄 + 각 탭 「전체 보기」 단추
+
 **협업 방식** — Claude Code 코드 탭 총괄 체제로 전환. `CLAUDE.md`(총괄 규칙)와
 담당 에이전트 4개(`.claude/agents/` ops·homepage·namecard·accounting) 추가, 10장 협업 흐름 개편
 
