@@ -6663,6 +6663,10 @@ window.saveReport=async function(){
       if(_cur&&_cur.cust_hidden===true)data.cust_hidden=true;else delete data.cust_hidden;
       if(_cur&&_cur.cust_pub_at)data.cust_pub_at=_cur.cust_pub_at;
     }else data.cust_hidden=true;
+    // ✅ 확정·보내기 (2026-12-17 · m57) — 그 버튼으로 저장할 때만 확정 전 → 확정 (cust_hidden:false + cust_pub_at, 고객관리 「✅ 확정」과 같은 모양)
+    //    중간 저장(m50 작성 중)은 확정하지 않음 · 이미 확정된 보고서는 그대로
+    var _pubNow=window.__pubNext===true&&!window.__m50mid;
+    if(_pubNow){window.__pubNext=false;if(data.cust_hidden===true){data.cust_hidden=false;data.cust_pub_at=new Date().toISOString();}}
     if(currentEditId){rid=currentEditId;}
     else{rid=await fsAdd('inspections',data);}   /* 2026-12-05 꼬임 오류 시 서버 직접 저장 */
     // 사진 업로드
@@ -6815,7 +6819,7 @@ window.saveReport=async function(){
     hideSaveProg();
     if(window.__clearDraft)window.__clearDraft(); // 저장 성공 → 임시저장 삭제
     var rbn=document.querySelector('.restore-banner');if(rbn)rbn.remove();
-    toast((wasEdit?'✓ 수정 저장 완료':'✓ 저장 완료')+(data.cust_hidden===true?' · 🔒 확정 전 (고객 상세에서 「확정」 시 마이페이지 공개)':''));
+    toast((wasEdit?'✓ 수정 저장 완료':'✓ 저장 완료')+(data.cust_hidden===true?' · 🔒 확정 전 (고객 상세에서 「확정」 시 마이페이지 공개)':(_pubNow&&data.cust_hidden===false?' · ✅ 확정 — 고객 마이페이지에 공개':'')));
     // 저장 후에도 수정 모드 유지 — 같은 폼에서 다시 저장하면 같은 보고서를
     // 덮어쓴다(목록 중복 생성 방지). 새 보고서는 "🆕 신규 작성" 버튼/유형 전환/복제로 시작.
     currentEditId=rid;
@@ -15465,7 +15469,8 @@ body.m45f #m45-back{display:flex}
     }
     var sent=S.id&&sentAll()[S.id];
     h+='<details><summary>✏️ 보낼 문구 보기 · 고치기</summary><textarea id="m48-ta"></textarea></details>'+
-      '<p class="m48-lock">'+(sent?'✓ '+esc(LB[sent.ch]?LB[sent.ch][2]:'')+' 보낸 적 있음 · ':'')+'🔒 마이페이지 공개는 지금처럼 고객 상세에서 「확정」 후</p>';
+      '<p class="m48-lock">'+(sent?'✓ '+esc(LB[sent.ch]?LB[sent.ch][2]:'')+' 보낸 적 있음 · ':'')+(function(){var r0=S.id&&reps().find(function(x){return x._id===S.id;});   /* 2026-12-17 m57 확정·보내기로 저장한 보고서 */
+        return r0&&r0.cust_hidden===false&&r0.cust_pub_at?'✅ 확정됨 · 고객 마이페이지에 공개 중':'🔒 마이페이지 공개는 지금처럼 고객 상세에서 「확정」 후';})()+'</p>';
     $('m48-sh').innerHTML=h;
     var ta=$('m48-ta'),sm=$('sm-msg');if(ta&&sm){ta.value=sm.value;ta.addEventListener('input',function(){sm.value=ta.value;});}
   }
@@ -16730,6 +16735,96 @@ body.m56u #m56 .offb{display:none}
   window.__m56={step:nav,label:label,reveal:reveal,draw:function(){draw(true);},
     tab:function(L){if(L===undefined)return S.tab;setTab(L,false);},put:put,on:function(){return B.classList.contains('m56u');}};
   setTimeout(schedule,800);setInterval(function(){if(B.classList.contains('m56v'))schedule();},1500);
+})();
+</script>
+<!-- ════ m57 · ✅ 확정·보내기 (2026-12-17 대표님 지시) — 모든 보고서 종류
+   · 새 보고서 · 확정 전 보고서를 저장하는 자리(아래 고정 바 m55 · 간편 작성 m45 마지막 단계 · 작성 화면 저장 버튼 아래 · 고객 화면 미리보기 m29 아래)에
+     「✅ 확정·보내기」 → 같은 저장(window.saveReport — 저장 전 점검 그대로)을 하면서 cust_hidden:false + cust_pub_at 로 저장 → 이어서 보내기 창(m48 · 예전 창)
+   · 기존 「저장」은 그대로 확정 전 저장. 이미 확정된 보고서를 고칠 때는 안 보임(지금처럼 상태 유지)
+   · 표시는 window.__pubNext 한 개 — 저장 함수 안(🔒 고객 공개 확정 줄 바로 아래)에서 한 번 쓰고 지움.
+     다른 저장 버튼을 누르면 지워져서, 저장 전 확인 창을 닫고 나중에 그냥 「저장」을 눌러도 확정되지 않음.
+   ※ 되돌리기: 이 블록(m57-css · m57-js) + saveReport 의 「m57」 두 줄 + m48 안내 문구 한 줄 -->
+<style id="m57-css">
+.m57-st{display:none;align-items:center;gap:8px;margin:0 0 7px}
+.m57-st.on{display:flex}
+.m57-st span{flex:1;min-width:0;font-size:11.5px;font-weight:700;color:#5A6478;line-height:1.35}
+.m57-st span b{color:#0E2350;font-weight:800}
+.m57-go{flex:0 0 auto;height:40px;padding:0 14px;border:0;border-radius:12px;background:#0E9B63;color:#fff;font-family:inherit;font-size:14px;font-weight:900;cursor:pointer;box-shadow:0 2px 0 #0A7A4D;white-space:nowrap}
+.m57-go:active{transform:translateY(1px);box-shadow:none}
+.m57-go:disabled{opacity:.5;cursor:default;transform:none;box-shadow:none}
+#m55-bar .m57-st{max-width:760px;margin:0 auto 7px}
+#m55-bar .m57-st .m57-go{display:block;flex:0 0 auto;width:auto;min-width:0;height:40px;padding:0 14px;border-radius:12px;background:#0E9B63;color:#fff;font-size:14px;font-weight:900;box-shadow:0 2px 0 #0A7A4D}   /* #m55-bar button 기본 모양을 덮음 */
+#m55-bar .m57-st .m57-go:disabled{opacity:.5;box-shadow:none}
+body.m36:not(.m36-last) #m55-bar .m57-st{display:none}
+#m57-fb{display:none;width:100%;min-height:50px;margin-top:8px;border-radius:13px;font-size:15px}
+#m57-fb.on{display:block}
+#m57-fb small{display:block;font-size:11px;font-weight:700;opacity:.85;margin-top:1px}
+body.m45s #m57-fb,body.m45r #m57-fb,body.m36:not(.m36-last) #m57-fb{display:none!important}
+#m29-pv .m57-st{margin:0;padding:8px 12px 0;background:transparent}
+#m29-pv .m57-st span{color:rgba(255,255,255,.75)}#m29-pv .m57-st span b{color:#fff}
+body.m57-on.m55-on #view-form{padding-bottom:calc(146px + env(safe-area-inset-bottom,0px))}
+body.m57-on.m55-on .toast{bottom:calc(146px + env(safe-area-inset-bottom,0px))}
+body.m57-on.m45s #view-form,body.m57-on.m45r #view-form{padding-bottom:calc(158px + env(safe-area-inset-bottom))}
+@media (prefers-reduced-motion:reduce){.m57-go:active{transform:none}}
+</style>
+<script id="m57-js">
+(function(){
+  'use strict';
+  function $(id){return document.getElementById(id);}
+  function EID(){try{return currentEditId||null;}catch(e){return null;}}
+  function reps(){try{return allReports||[];}catch(e){return [];}}
+  var B=document.body;
+  /* 확정할 수 있는 보고서 = 새 보고서 · 확정 전(cust_hidden:true)으로 저장된 보고서 */
+  function able(){
+    if(!B.classList.contains('m26-onform'))return false;
+    var e=EID();if(!e)return true;
+    var r=reps().find(function(x){return x._id===e;});
+    return !!(r&&r.cust_hidden===true);
+  }
+  function busy(){var s=$('btn-save');return !!(s&&s.disabled);}
+  var TXT='<span><b>「저장」은 🔒 확정 전</b> · 고객 마이페이지에는 확정 후 보입니다</span>';
+  function strip(){var d=document.createElement('div');d.className='m57-st';d.innerHTML=TXT+'<button type="button" class="m57-go">✅ 확정·보내기</button>';return d;}
+  var clicking=false;
+  function go(){
+    if(busy()||!able())return;
+    var s=$('btn-save');if(!s)return;
+    try{var pv=$('m29-pv');if(pv&&pv.classList.contains('on')){var x=pv.querySelector('[data-x]');if(x)x.click();}}catch(e){}
+    window.__pubNext=true;clicking=true;
+    try{s.click();}finally{clicking=false;}
+    sync();
+  }
+  /* 다른 저장 버튼을 누르면 표시를 지움 (확정·보내기 단추가 누른 것만 남김) */
+  document.addEventListener('click',function(e){
+    if(clicking)return;
+    var t=e.target&&e.target.closest?e.target.closest('#btn-save,#m55-sv,#m45-next,#m26-save,[data-a="mid"]'):null;
+    if(t)window.__pubNext=false;
+  },true);
+  document.addEventListener('click',function(e){var b=e.target&&e.target.closest?e.target.closest('.m57-go,#m57-fb'):null;if(b){e.preventDefault();go();}});
+
+  var S={m55:null,m45:null,pv:null,fb:null};
+  function mount(){
+    var b55=$('m55-bar');if(b55&&!S.m55){S.m55=strip();b55.insertBefore(S.m55,b55.firstChild);}
+    var b45=$('m45-bar');if(b45&&!S.m45){S.m45=strip();b45.insertBefore(S.m45,b45.firstChild);}
+    var pv=$('m29-pv'),ft=pv&&pv.querySelector('.ft');if(ft&&!S.pv){S.pv=strip();S.pv.querySelector('span').innerHTML='<b>이대로 괜찮으면</b> 저장하면서 바로 고객 마이페이지에 공개';pv.insertBefore(S.pv,ft);}
+    var sv=$('btn-save');if(sv&&!S.fb){S.fb=document.createElement('button');S.fb.type='button';S.fb.id='m57-fb';S.fb.className='m57-go';S.fb.innerHTML='✅ 확정·보내기<small>저장하면서 고객 마이페이지에 공개 → 보내기</small>';sv.parentNode.insertBefore(S.fb,sv.nextSibling);}
+  }
+  function set(el,on,dis){if(!el)return;if(el.classList.contains('on')!==on)el.classList.toggle('on',on);
+    var b=el.classList.contains('m57-go')?el:el.querySelector('.m57-go');if(b&&b.disabled!==dis)b.disabled=dis;}
+  function sync(){
+    mount();
+    var ok=able(),dis=busy();
+    var n45=$('m45-next'),at45=!!(n45&&n45.dataset.go==='save'&&(B.classList.contains('m45s')||B.classList.contains('m45r')));
+    set(S.m55,ok&&B.classList.contains('m55-on'),dis);
+    set(S.m45,ok&&at45,dis);
+    set(S.fb,ok,dis);
+    set(S.pv,ok&&!!$('m29-pv')&&$('m29-pv').classList.contains('on'),dis);
+    var on=ok&&(B.classList.contains('m55-on')||at45);
+    if(B.classList.contains('m57-on')!==on)B.classList.toggle('m57-on',on);
+  }
+  new MutationObserver(sync).observe(B,{attributes:true,attributeFilter:['class']});
+  setInterval(sync,700);
+  setTimeout(sync,300);
+  window.__m57={sync:sync,able:able};
 })();
 </script>
 <script src="date-quick.js"></script>
