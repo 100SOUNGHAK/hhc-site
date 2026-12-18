@@ -64,6 +64,11 @@ export async function visitImg(env, t){
       dk: '일찍 방문드려도 가능하실까요? · 답장 부탁드립니다', de: 'May we visit a little earlier? · please reply' };
     if (vi === 'rq') return { img: 'received', w: '1200', h: '630', tk: '의뢰 접수 완료 · Request Received | Happy Home Care', te: 'Request Received | Happy Home Care',
       dk: '의뢰가 접수되었습니다 · 담당 직원이 확인 후 가능 일정을 안내드리겠습니다', de: 'We received your request · we will send available dates shortly' };
+    // 📝 메모장 접수 (2026-12-18) — 🛠 수리요청은 점검(수리) 접수 그림 · 🧺 커튼세탁은 수거세탁 감사 그림
+    if (vi === 'ir') return { img: 'received-repair', w: '1200', h: '630', tk: '점검(수리) 접수 · Repair Request | Happy Home Care', te: 'Repair Request Received | Happy Home Care',
+      dk: '점검(수리) 요청이 접수되었습니다 · 담당 직원이 확인 후 방문 일정을 안내드리겠습니다', de: 'Your repair request is received · we will let you know the visit date' };
+    if (vi === 'ct') return { img: 'pickup', w: '1200', h: '630', tk: '커튼 세탁 접수 완료 · Curtain Laundry | Happy Home Care', te: 'Curtain Laundry Received | Happy Home Care',
+      dk: '커튼 세탁을 맡겨 주셔서 감사합니다 · 세탁이 끝나면 재설치 일정을 안내드리겠습니다', de: 'Thank you for your curtain laundry · we will arrange rehanging once washed' };
     // 🔔 방문 안내 8종 (2026-11-25) — 마이페이지(f=bk&vi=)와 같은 그림
     if (vi === 'pd'){ const md = mdOf(q.get('vd'));
       if (md){ const mm = +md.slice(0, 2), dd = +md.slice(2, 4), de = dd + ' ' + ME[mm - 1];
