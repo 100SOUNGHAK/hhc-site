@@ -2350,35 +2350,18 @@ document.getElementById('req-list').addEventListener('click',async e=>{
     return;
   }
 
-  // WhatsApp
-  const waBtn=e.target.closest('[data-wa]');
-  if(waBtn){
-    const r=allRequests.find(x=>x.__id===waBtn.dataset.wa);
+  // 💬 WhatsApp · 💛 카카오 — 바로 보내지 않고 미리보기 창(🌐 보낼 언어 선택)을 먼저 엽니다 (2026-12-19)
+  const sendBtn=e.target.closest('[data-wa],[data-kakao]');
+  if(sendBtn){
+    const r=allRequests.find(x=>x.__id===(sendBtn.dataset.wa||sendBtn.dataset.kakao));
     if(!r)return;
-    if(r.status==='completed'){
-      // 주소를 찾는 동안 창이 막히지 않게 먼저 열어 두고 채웁니다
-      const w=window.open('about:blank','_blank');
-      const u=`https://api.whatsapp.com/send?text=${encodeURIComponent(await buildDoneMsg(r))}`;
-      if(w&&!w.closed){try{w.location.href=u;}catch(_e){window.open(u,'_blank');}}else window.open(u,'_blank');
-      return;
-    }
-    const msg=buildMsg(r,false);
-    window.open(`https://api.whatsapp.com/send?text=${encodeURIComponent(msg)}`,'_blank');
-    return;
-  }
-
-  // 카카오
-  const kakaoBtn=e.target.closest('[data-kakao]');
-  if(kakaoBtn){
-    const r=allRequests.find(x=>x.__id===kakaoBtn.dataset.kakao);
-    if(!r)return;
-    const msg=r.status==='completed'?await buildDoneMsg(r):buildMsg(r,false);
-    // 💛 카카오톡 그림 카드(의뢰 접수 그림) — 전체 문구도 함께 복사 (2026-11-20)
-    const smsg=await hhcShortLinks(msg),en=/^(Hello|Dear|Hi)\b/.test(String(smsg).trim());
-    // 📥 의뢰 접수 카드는 본문만 「담당자가 확인 후 안내드리겠습니다.」 (품목 목록 대신 · 카톡만 · 2026-11-23)
-    const _rqd=(/의뢰가 접수되었습니다|request has been received/i.test(smsg)&&HHCMsg.rqKk)?HHCMsg.rqKk(en):undefined;
-    const _kok=await hhcKkCard({msg:smsg,desc:_rqd,img:'og-received.jpg',btn:en?'View details':'접수 내용 보기',en});
-    if(!_kok)showToast('✓ 메시지 복사됨 · 카카오톡에 붙여넣기 하세요');   // 성공하면 고객명이 복사됨 (2026-12-08)
+    const done=r.status==='completed';
+    const build=async r2=>done?await buildDoneMsg(r2):buildMsg(r2,false);
+    showLoading(true);
+    let msg='';
+    try{msg=await build(r);}catch(err){console.error(err);msg=buildMsg(r,done);}
+    showLoading(false);
+    showCompleteModal(r,msg,null,{title:'💬 메시지 보내기',sub:'보낼 언어를 확인하고 WhatsApp 또는 카카오로 보내세요.',build});
     return;
   }
 
@@ -2482,10 +2465,13 @@ document.getElementById('req-list').addEventListener('click',function(e){
 });
 
 // ── MODALS ──
-function showCompleteModal(r,msg,onComplete){
+// opt (2026-12-19) — 카드의 💬 WhatsApp · 💛 카카오 버튼도 이 창으로 미리보기 · 언어 선택 후 보냅니다
+//   opt.title · opt.sub : 창 제목 · 안내 글 / opt.build(r2) : 고른 언어로 메시지 다시 만들기 / onComplete 가 없으면 「✓ 접수완료」 버튼 없음
+function showCompleteModal(r,msg,onComplete,opt){
+  opt=opt||{};
   const ov=document.getElementById('modal-ov');
-  document.getElementById('modal-title').textContent='✅ 접수완료 처리';
-  document.getElementById('modal-msg').textContent='아래 메시지를 고객에게 전송 후 접수완료 처리하세요.';
+  document.getElementById('modal-title').textContent=opt.title||'✅ 접수완료 처리';
+  document.getElementById('modal-msg').textContent=opt.sub||'아래 메시지를 고객에게 전송 후 접수완료 처리하세요.';
   document.getElementById('modal-msg').style.display='block';
   document.getElementById('modal-msg-box').textContent=msg;
   document.getElementById('modal-msg-box').style.display='block';
@@ -2499,7 +2485,7 @@ function showCompleteModal(r,msg,onComplete){
       cur=b.dataset.l;paintLg();const my=++seq,box=document.getElementById('modal-msg-box');
       box.style.opacity='.5';
       const r2=Object.assign({},r,{lang:cur});let m2='';
-      try{m2=await buildDoneMsg(r2);}catch(err){console.error(err);m2=buildMsg(r2,true);}
+      try{m2=opt.build?await opt.build(r2):await buildDoneMsg(r2);}catch(err){console.error(err);m2=buildMsg(r2,!opt.build);}
       if(my!==seq)return;
       msg=m2;box.textContent=msg;box.style.opacity='';
     };}
@@ -2509,8 +2495,8 @@ function showCompleteModal(r,msg,onComplete){
   btns.innerHTML=`
     <button class="modal-btn modal-btn-wa" id="m-wa">WhatsApp</button>
     <button class="modal-btn modal-btn-kakao" id="m-kakao">카카오 복사</button>
-    <button class="modal-btn" style="background:var(--green);color:#fff" id="m-complete">✓ 접수완료</button>
-    <button class="modal-btn modal-btn-cancel" id="m-cancel">취소</button>`;
+    ${onComplete?'<button class="modal-btn" style="background:var(--green);color:#fff" id="m-complete">✓ 접수완료</button>':''}
+    <button class="modal-btn modal-btn-cancel" id="m-cancel"${onComplete?'':' style="flex:1 1 100%"'}>${onComplete?'취소':'닫기'}</button>`;
 
   document.getElementById('m-wa').onclick=async()=>window.open(`https://api.whatsapp.com/send?text=${encodeURIComponent(await hhcShortLinks(msg))}`,'_blank');
   document.getElementById('m-kakao').onclick=async()=>{
@@ -2521,7 +2507,7 @@ function showCompleteModal(r,msg,onComplete){
     const _kok=await hhcKkCard({msg:smsg,desc:_rqd,img:'og-received.jpg',btn:en?'View details':'접수 내용 보기',en});
     const ok=document.getElementById('modal-copy-ok');if(!_kok)ok.style.display='block';setTimeout(()=>ok.style.display='none',2500);
   };
-  document.getElementById('m-complete').onclick=()=>{ov.classList.remove('open');onComplete();};
+  if(onComplete)document.getElementById('m-complete').onclick=()=>{ov.classList.remove('open');onComplete();};
   document.getElementById('m-cancel').onclick=()=>ov.classList.remove('open');
   ov.classList.add('open');
   ov.onclick=e=>{if(e.target===ov)ov.classList.remove('open');};
