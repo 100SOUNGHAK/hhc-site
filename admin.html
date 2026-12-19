@@ -3814,6 +3814,9 @@ const RENT_TIERS=['gold','diamond','titanium','special'];
 //  old = 기존 계약서 — 전산화 전 예전 계약서 수기 저장용(신규에서 선택), 양도양수는 항상 기존 양식
 //  저장된 계약을 불러와 고칠 때는 그 계약의 양식을 그대로 유지(ctFmtLocked) — 예전 계약서 내용은 바뀌지 않음
 let ctFormat='v2',ctFmtLocked=false,ctHadRent=false;
+// 가정·매장 통합 여부 (변경 계약서) — 통합도 가정용과 같은 패키지·금액(package_id 는 등급 그대로), use_scope 로만 구분 (2026-12-19)
+//  -biz(사업용) 패키지는 기존 계약서 양식에서만 씀 — 예전 매장용 계약은 그대로 유지
+let ctMix=false;
 function ctFmtSync(){
   if(!ctFmtLocked){
     if(currentContractKind==='transfer')ctFormat='old';
@@ -3967,6 +3970,7 @@ function startLinked(id,mode){
     document.getElementById('f-phone').value=c.phone||'+60 ';
     document.getElementById('f-residence').value=c.residence||'';
     document.getElementById('f-shop').value=c.shop||'';
+    ctMix=c.use_scope==='mix';   // 통합 계약 갱신은 통합 그대로 (사업용 -biz 계약은 갱신 때 통합으로 바뀜)
     currentContractType=c.contract_type||'residential';
     document.querySelectorAll('[data-ctype]').forEach(x=>x.classList.toggle('active',x.dataset.ctype===currentContractType));
   }
@@ -4667,8 +4671,8 @@ function getFormData(){
     usage_history:JSON.stringify(currentUsageHistory),
     contract_type:currentContractType,
     ...(ctFormat==='v2'?{
-    use_scope:String(document.getElementById('f-package').value||'').endsWith('-biz')?'mix':'home',
-    shop:String(document.getElementById('f-package').value||'').endsWith('-biz')?document.getElementById('f-shop').value.trim():'',
+    use_scope:ctMix?'mix':'home',
+    shop:ctMix?document.getElementById('f-shop').value.trim():'',
     }:{}),
     // 🧺 렌탈은 계약 뒤에도 언제든 추가 — 양식(변경/기존)과 관계없이 골드 이상이면 저장. 기존 양식 계약은 렌탈을 켰거나 전에 있던 경우에만 필드를 씀
     ...((ctFormat==='v2'||ctHadRent||document.getElementById('f-rent-on').checked)?{
@@ -4697,7 +4701,7 @@ function loadFormData(r){
   document.getElementById('f-phone').value=r.phone||'+60 ';
   document.getElementById('f-residence').value=r.residence||'';
   document.getElementById('f-shop').value=r.shop||'';
-  ctFormat=ncScope(r)?'v2':'old';ctFmtLocked=true;
+  ctFormat=ncScope(r)?'v2':'old';ctFmtLocked=true;ctMix=r.use_scope==='mix';
   document.getElementById('f-rent-on').checked=!!r.rental_on;ctHadRent=r.rental_on!=null;
   document.getElementById('f-rent-washer').value=r.rental_on?(r.rental_washer||0):1;
   document.getElementById('f-rent-dryer').value=r.rental_on?(r.rental_dryer||0):0;
@@ -4743,7 +4747,7 @@ function resetForm(){
   document.getElementById('f-date').value=today();
   ['f-name','f-residence','f-shop','f-terms','f-terms-en'].forEach(id=>document.getElementById(id).value='');
   document.querySelectorAll('#biz-toggle .biz-btn').forEach(b=>b.classList.toggle('sel',b.dataset.biz==='0'));
-  ctFormat='v2';ctFmtLocked=false;ctHadRent=false;
+  ctFormat='v2';ctFmtLocked=false;ctHadRent=false;ctMix=false;
   document.getElementById('f-rent-on').checked=false;document.getElementById('f-rent-washer').value=1;document.getElementById('f-rent-dryer').value=0;document.getElementById('f-rent-start').value='';
   document.getElementById('f-phone').value='+60 ';
   setContractStatus('active');
@@ -5558,7 +5562,7 @@ const NC_TXT={
 };
 // 계약서 종류 (2026-12-19) — use_scope 가 저장된 계약만 「가정용 전용 / 가정·매장 통합」 조항을 보여 줌 (예전 계약은 그대로)
 // 통합 계약은 패키지 이름의 (사업)·(Business) 를 (통합)·(Home + Shop) 으로 보여 줌
-function ncMixNm(n){return String(n).replace('(사업)','(통합)').replace('(Business)','(Home + Shop)');}
+function ncMixNm(n){n=String(n).replace(/\s*\((사업|Business)\)/,'');return /[가-힣]/.test(n)?n+'(통합)':n+' (Home + Shop)';}
 // 🧺 세탁기·건조기 렌탈 (2026-12-19) — 요금 기준은 rental-contract 와 같게 (처음 500 · 매달 150 · 약정 6개월 · 세척 6개월)
 const RENT_R={first:500,month:150,term:6,cycle:6};
 function ncRent(c){if(!c||!c.rental_on)return null;const w=parseInt(c.rental_washer)||0,d=parseInt(c.rental_dryer)||0;return (w+d)>0?{w:w,d:d,n:w+d,start:c.rental_start||''}:null;}
@@ -6587,7 +6591,10 @@ const NO_BIZ_TIERS=['silver'];
 document.getElementById('fmt-toggle').addEventListener('click',e=>{
   const b=e.target.closest('.fmt-btn');if(!b)return;
   if(ctFmtLocked||!(currentContractKind==='new'||currentContractKind==='joint'))return;
-  ctFormat=b.dataset.fmt;syncTierUIFromSelect();if(typeof renderCustomerView==='function')renderCustomerView();
+  const fp=document.getElementById('f-package'),was=ctFormat;ctFormat=b.dataset.fmt;
+  if(was==='v2'&&ctFormat==='old'&&ctMix&&fp.value&&!fp.value.endsWith('-biz')){fp.value=fp.value+'-biz';fp.dispatchEvent(new Event('change'));}
+  if(ctFormat==='old')ctMix=false;
+  syncTierUIFromSelect();if(typeof renderCustomerView==='function')renderCustomerView();
 });
 function rentSync(){
   const on=document.getElementById('f-rent-on').checked;
@@ -6599,14 +6606,18 @@ function rentSync(){
 ['f-rent-on','f-rent-washer','f-rent-dryer'].forEach(id=>document.getElementById(id).addEventListener('input',rentSync));
 document.getElementById('f-rent-on').addEventListener('change',rentSync);
 function syncTierUIFromSelect(){
-  const val=document.getElementById('f-package').value;
+  ctFmtSync();
+  let val=document.getElementById('f-package').value;
+  // 변경 계약서인데 사업용(-biz) 패키지가 들어온 경우(예: 사업용 계약 갱신) → 같은 등급 가정용 금액 + 통합으로 바꿈
+  if(ctFormat==='v2'&&!ctFmtLocked&&val.endsWith('-biz')){
+    const fp=document.getElementById('f-package');fp.value=val.replace('-biz','');ctMix=true;fp.dispatchEvent(new Event('change'));val=fp.value;
+  }
   const tier=val.replace('-biz','');
-  const isBiz=val.endsWith('-biz')?1:0;
+  const isBiz=(ctFormat==='v2'?ctMix:val.endsWith('-biz'))?1:0;
   document.querySelectorAll('.tier-btn').forEach(b=>b.classList.toggle('sel',b.dataset.tier===tier));
   const bizToggle=document.getElementById('biz-toggle');
   bizToggle.style.display='flex';
-  if(tier)document.querySelectorAll('#biz-toggle .biz-btn').forEach(b=>b.classList.toggle('sel',Number(b.dataset.biz)===isBiz));
-  ctFmtSync();
+  if(tier||ctFormat==='v2')document.querySelectorAll('#biz-toggle .biz-btn').forEach(b=>b.classList.toggle('sel',Number(b.dataset.biz)===isBiz));
   const v2=ctFormat==='v2';
   const silver=NO_BIZ_TIERS.includes(tier);
   // 기존 계약서 양식 — 예전 그대로 「가정용 / 사업용」, 매장 칸·렌탈 없음, 계약 유형은 저장된 값 그대로
@@ -6615,11 +6626,12 @@ function syncTierUIFromSelect(){
   {const co=document.getElementById('ctype-old');if(co)co.style.display=v2?'none':'';}
   document.getElementById('kind-lbl').textContent=v2?'계약서 종류 / Contract Kind':'가정용·사업용 / Type';
   const mixBtn=document.querySelector('#biz-toggle .biz-btn[data-biz="1"]');if(mixBtn)mixBtn.classList.toggle('off',silver);
-  const mix=v2&&document.querySelector('#biz-toggle .biz-btn.sel')?.dataset.biz==='1'&&!silver;
+  if(v2&&silver&&ctMix){ctMix=false;document.querySelectorAll('#biz-toggle .biz-btn').forEach(b=>b.classList.toggle('sel',b.dataset.biz==='0'));}
+  const mix=v2&&ctMix&&!silver;
   document.getElementById('shop-field').style.display=mix?'block':'none';
   const sn=document.getElementById('scope-note');
   if(sn)sn.innerHTML=!v2?'':silver?'실버는 가정용 전용만 가입할 수 있습니다.'
-    :mix?'집과 매장에서 잔액 하나로 사용 · 매장 서비스는 매장용 정상가로 차감 · 통합 요금(기존 사업용 금액) 적용'
+    :mix?'집과 매장에서 잔액 하나로 사용 · 매장 서비스는 매장용 정상가로 차감 · 금액은 가정용과 같음'
     :'계약서에 적힌 집(서비스 대상)에서만 사용 · 매장·사무실 등 영업 장소에는 사용 불가';
   // 🧺 세탁기·건조기 렌탈 — 골드 이상만
   const rentOk=RENT_TIERS.includes(tier);   // 계약 뒤에도 언제든 추가 가능 — 기존 양식 계약에도
@@ -6636,7 +6648,7 @@ document.getElementById('tier-grid').addEventListener('click',e=>{
   const tier=btn.dataset.tier;
   if(currentContractKind==='joint'&&JT_OK_TIERS.indexOf(tier)<0){showModal('공동계약 등급','공동계약은 골드 이상(골드 · 다이아몬드 · 티타늄 · 스페셜해피홈)만 가입할 수 있습니다.',false);return;}
   const bizSel=document.querySelector('#biz-toggle .biz-btn.sel');
-  const isBiz=bizSel&&!NO_BIZ_TIERS.includes(tier)?bizSel.dataset.biz==='1':false;
+  const isBiz=ctFormat!=='v2'&&bizSel&&!NO_BIZ_TIERS.includes(tier)?bizSel.dataset.biz==='1':false;
   const val=isBiz?tier+'-biz':tier;
   const sel=document.getElementById('f-package');
   sel.value=val;
@@ -6649,6 +6661,10 @@ document.getElementById('biz-toggle').addEventListener('click',e=>{
   const btn=e.target.closest('.biz-btn');
   if(!btn)return;
   const curTier=document.querySelector('.tier-btn.sel');
+  if(ctFormat==='v2'){   // 변경 계약서 — 패키지·금액은 그대로, 통합 여부만 바꿈
+    if(btn.dataset.biz==='1'&&curTier&&NO_BIZ_TIERS.includes(curTier.dataset.tier)){showModal('계약서 종류','실버는 가정용 전용만 가입할 수 있습니다. 통합 계약은 로얄 이상 등급을 골라 주세요.',false);return;}
+    ctMix=btn.dataset.biz==='1';syncTierUIFromSelect();return;
+  }
   if(!curTier){document.querySelectorAll('#biz-toggle .biz-btn').forEach(b=>b.classList.toggle('sel',b===btn));syncTierUIFromSelect();return;}
   const tier=curTier.dataset.tier;
   if(btn.dataset.biz==='1'&&NO_BIZ_TIERS.includes(tier)){showModal('계약서 종류','실버는 가정용 전용만 가입할 수 있습니다. 통합 계약은 로얄 이상 등급을 골라 주세요.',false);return;}
