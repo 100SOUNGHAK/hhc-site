@@ -1564,6 +1564,15 @@ function buildAC(r){
   var ms=arr(r.measurements).map(function(m,i){var o=Object.assign({},m);if(!o.label)o.label=t('outU')+' '+(i+1);o.photos=arr(m.photos).length?arr(m.photos):(m.photo?[m.photo]:[]);return o;});
   return {cu:cu,lk:lk,ms:ms};
 }
+/* 실외기 측정에 에어컨을 따로 고르지 않았어도, 측정 이름이 에어컨 한 대의 위치·번호와 같으면(예: 「방1」) 그 에어컨 것으로 봄 (2026-12-19)
+   「방1」과 「방10」이 섞이지 않도록 글자 그대로 같을 때만 · 「실외기」 같은 말은 떼고 비교 · 맞는 에어컨이 딱 한 대일 때만 */
+function msrKey(x){return String(x||'').replace(/실외기|outdoor\s*unit|outdoor/ig,'').replace(/[\s·.,()\[\]\-_\/]+/g,'').toLowerCase();}
+function msrLabelOf(m,cu){
+  if(arr(m.units).length)return null;
+  var k=msrKey(m.label),k2=msrKey(m.label_en);if(/^\d*$/.test(k))k='';if(/^\d*$/.test(k2))k2='';if(!k&&!k2)return null;
+  var hit=arr(cu).filter(function(c){return [c.label,c.loc,c.loc_en].some(function(x){var q=msrKey(x);return q&&(q===k||q===k2);});});
+  return hit.length===1?hit[0]:null;
+}
 function buildUnits(d,ac){
   return ac.cu.map(function(c){
     var fx=(c.fix&&c.fix.on&&num(c.fix.a)!=null&&num(c.fix.b)!=null)?c.fix:null;
@@ -1576,7 +1585,7 @@ function buildUnits(d,ac){
     arr(d.results).forEach(function(r){if(has_(r)){u.chk.push(r);u.lv=Math.max(u.lv,LVR[stOf(r.status)]);}});
     arr(d.defects).forEach(function(f){if(has_(f)){(f.status==='done'?u.done:u.iss).push(f);u.lv=Math.max(u.lv,(f.status==='done'||f.status==='watch')?1:((f.risk==='h'||f.risk==='vh')?2:1));}});
     ac.lk.forEach(function(l){if(l.label===c.label&&l.status==='bad')u.lv=2;});
-    ac.ms.forEach(function(m){if(has_(m))u.msr.push(m);});
+    ac.ms.forEach(function(m){if(has_(m)||msrLabelOf(m,ac.cu)===c)u.msr.push(m);});
     arr(d.problemPhotos).forEach(function(p){if(has_(p)&&!p._inRec)u.ph.push(p);});
     u.leak=ac.lk.filter(function(l){return l.label===c.label;});
     u.pc=u.c.photos.length+((fx&&arr(fx.aPhotos).length)||0)+u.leak.reduce(function(n,l){return n+arr(l.photos).length;},0)+u.msr.reduce(function(n,m){return n+m.photos.length+arr(m.fix&&m.fix.aPhotos).length;},0)+u.ph.reduce(function(n,p){return n+arr(p.photos).length;},0)+u.iss.concat(u.done).reduce(function(n,f){return n+arr(f.photos).length;},0);
