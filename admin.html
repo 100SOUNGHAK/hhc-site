@@ -2070,7 +2070,7 @@ body{padding-left:env(safe-area-inset-left);padding-right:env(safe-area-inset-ri
               <input id="f-shop" type="text" placeholder="예: HHC Café, Jalan Kiara 3" class="field-input sm" autocomplete="off">
             </div>
             <div id="rent-box" class="rent-box" style="display:none">
-              <label class="rent-on"><input type="checkbox" id="f-rent-on"> <b>🧺 세탁기·건조기 렌탈 함께 계약</b><small>골드 이상 · 처음 RM 500 별도 결제 · 매달 RM 150 잔액에서 차감 · 최소 6개월</small></label>
+              <label class="rent-on"><input type="checkbox" id="f-rent-on"> <b>🧺 세탁기·건조기 렌탈 함께 계약</b><small>골드 이상 · 처음 RM 500 별도 결제 · 매달 RM 150 잔액에서 차감 · 최소 6개월 · 계약 뒤에도 언제든 추가 (저장된 계약을 열어 체크 후 저장)</small></label>
               <div id="rent-detail" class="fg c2" style="display:none;margin-top:8px">
                 <div class="field"><label class="field-label">세탁기 / Washer</label><input id="f-rent-washer" type="number" min="0" step="1" value="1" class="field-input sm"></div>
                 <div class="field"><label class="field-label">건조기 / Dryer</label><input id="f-rent-dryer" type="number" min="0" step="1" value="0" class="field-input sm"></div>
@@ -3813,7 +3813,7 @@ const RENT_TIERS=['gold','diamond','titanium','special'];
 //  v2  = 변경 계약서(가정용 전용·가정매장 통합·렌탈) — 신규·공동·갱신 계약에만
 //  old = 기존 계약서 — 전산화 전 예전 계약서 수기 저장용(신규에서 선택), 양도양수는 항상 기존 양식
 //  저장된 계약을 불러와 고칠 때는 그 계약의 양식을 그대로 유지(ctFmtLocked) — 예전 계약서 내용은 바뀌지 않음
-let ctFormat='v2',ctFmtLocked=false;
+let ctFormat='v2',ctFmtLocked=false,ctHadRent=false;
 function ctFmtSync(){
   if(!ctFmtLocked){
     if(currentContractKind==='transfer')ctFormat='old';
@@ -3826,7 +3826,7 @@ function ctFmtSync(){
   if(n)n.innerHTML=ctFmtLocked?'저장된 계약서 양식을 그대로 둡니다 — 수정 저장해도 계약서 내용은 바뀌지 않습니다.'
     :currentContractKind==='renewal'?'갱신 계약은 변경 계약서로 작성합니다.'
     :currentContractKind==='transfer'?'양도양수는 기존 계약서 내용을 그대로 이어받습니다.'
-    :ctFormat==='old'?'전산화 전 예전 계약서를 그대로 옮겨 저장할 때 고릅니다 (가정용·사업용 · 렌탈 없음).':'';
+    :ctFormat==='old'?'전산화 전 예전 계약서를 그대로 옮겨 저장할 때 고릅니다 (예전 가정용·사업용 · 렌탈은 필요하면 추가).':'';
 }
 // ── 계약 구분 (신규 / 양도양수 / 갱신) ──
 let currentContractKind='new';
@@ -4669,6 +4669,9 @@ function getFormData(){
     ...(ctFormat==='v2'?{
     use_scope:String(document.getElementById('f-package').value||'').endsWith('-biz')?'mix':'home',
     shop:String(document.getElementById('f-package').value||'').endsWith('-biz')?document.getElementById('f-shop').value.trim():'',
+    }:{}),
+    // 🧺 렌탈은 계약 뒤에도 언제든 추가 — 양식(변경/기존)과 관계없이 골드 이상이면 저장. 기존 양식 계약은 렌탈을 켰거나 전에 있던 경우에만 필드를 씀
+    ...((ctFormat==='v2'||ctHadRent||document.getElementById('f-rent-on').checked)?{
     rental_on:document.getElementById('f-rent-on').checked&&RENT_TIERS.includes(String(document.getElementById('f-package').value||'').replace('-biz',''))?1:0,
     rental_washer:document.getElementById('f-rent-on').checked?(parseInt(document.getElementById('f-rent-washer').value)||0):0,
     rental_dryer:document.getElementById('f-rent-on').checked?(parseInt(document.getElementById('f-rent-dryer').value)||0):0,
@@ -4695,7 +4698,7 @@ function loadFormData(r){
   document.getElementById('f-residence').value=r.residence||'';
   document.getElementById('f-shop').value=r.shop||'';
   ctFormat=ncScope(r)?'v2':'old';ctFmtLocked=true;
-  document.getElementById('f-rent-on').checked=!!r.rental_on;
+  document.getElementById('f-rent-on').checked=!!r.rental_on;ctHadRent=r.rental_on!=null;
   document.getElementById('f-rent-washer').value=r.rental_on?(r.rental_washer||0):1;
   document.getElementById('f-rent-dryer').value=r.rental_on?(r.rental_dryer||0):0;
   document.getElementById('f-rent-start').value=r.rental_start||'';
@@ -4740,7 +4743,7 @@ function resetForm(){
   document.getElementById('f-date').value=today();
   ['f-name','f-residence','f-shop','f-terms','f-terms-en'].forEach(id=>document.getElementById(id).value='');
   document.querySelectorAll('#biz-toggle .biz-btn').forEach(b=>b.classList.toggle('sel',b.dataset.biz==='0'));
-  ctFormat='v2';ctFmtLocked=false;
+  ctFormat='v2';ctFmtLocked=false;ctHadRent=false;
   document.getElementById('f-rent-on').checked=false;document.getElementById('f-rent-washer').value=1;document.getElementById('f-rent-dryer').value=0;document.getElementById('f-rent-start').value='';
   document.getElementById('f-phone').value='+60 ';
   setContractStatus('active');
@@ -6589,7 +6592,7 @@ document.getElementById('fmt-toggle').addEventListener('click',e=>{
 function rentSync(){
   const on=document.getElementById('f-rent-on').checked;
   document.getElementById('rent-detail').style.display=on?'grid':'none';
-  if(on&&!document.getElementById('f-rent-start').value)document.getElementById('f-rent-start').value=document.getElementById('f-date').value||today();
+  if(on&&!document.getElementById('f-rent-start').value)document.getElementById('f-rent-start').value=currentEditId?today():(document.getElementById('f-date').value||today());
   const n=(parseInt(document.getElementById('f-rent-washer').value)||0)+(parseInt(document.getElementById('f-rent-dryer').value)||0);
   document.getElementById('f-rent-month').value=n?('RM '+(n*RENT_R.month)+' ('+n+'대)'):'—';
 }
@@ -6619,7 +6622,7 @@ function syncTierUIFromSelect(){
     :mix?'집과 매장에서 잔액 하나로 사용 · 매장 서비스는 매장용 정상가로 차감 · 통합 요금(기존 사업용 금액) 적용'
     :'계약서에 적힌 집(서비스 대상)에서만 사용 · 매장·사무실 등 영업 장소에는 사용 불가';
   // 🧺 세탁기·건조기 렌탈 — 골드 이상만
-  const rentOk=v2&&RENT_TIERS.includes(tier);
+  const rentOk=RENT_TIERS.includes(tier);   // 계약 뒤에도 언제든 추가 가능 — 기존 양식 계약에도
   document.getElementById('rent-box').style.display=rentOk?'block':'none';
   if(!rentOk)document.getElementById('f-rent-on').checked=false;
   rentSync();
