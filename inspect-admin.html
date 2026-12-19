@@ -548,6 +548,24 @@ body{padding-left:env(safe-area-inset-left);padding-right:env(safe-area-inset-ri
 .fixb-ph1{margin-top:2px}
 .fixb-ph1 .ocr-status{margin:6px 0 0}
 .fixb .mvb{background:#fff}
+/* 2026-12-19 수리 후 다시 측정 — 냉방 불량이면 버튼을 눈에 띄게 · 처음 측정 / 수리 후 측정 단계 표시 · 수리 내용 한 번에 넣기 */
+.fixb.low{border:1.5px solid #F0B429;background:#FFF8EC}
+.fixb.low .fixb-tg span{color:#8A4B00}
+.fixb.low .fixb-tg em{color:#B45309}
+.fixb-tg{min-height:46px}
+.fixb-tg span{font-size:13.5px}
+.fixb-tg em{flex:none;font-size:11px;padding:4px 9px;border-radius:999px;background:#fff;box-shadow:inset 0 0 0 1px #D5DCEA}
+.fixb.on .fixb-tg em{box-shadow:inset 0 0 0 1px #F3C2BD}
+.fixb-k.st{font-size:11.5px;color:#0E2350;margin-top:4px}
+.fixb-cmp{display:none;margin:8px 0 2px;padding:8px 10px;border-radius:9px;background:#fff;box-shadow:inset 0 0 0 1px #DCE4F2;font-size:12.5px;font-weight:700;color:#5A6478;line-height:1.45}
+.fixb-cmp.on{display:block}
+.fixb-cmp b{font-variant-numeric:tabular-nums;color:#14192A}
+.fixb-cmp b.ok{color:#0a7a4a}.fixb-cmp b.bad{color:#c0392b}
+.fixb-chips{display:flex;flex-wrap:wrap;gap:5px;margin-bottom:6px}
+.fixb-chips button{border:0;border-radius:999px;padding:7px 11px;font-family:inherit;font-size:12px;font-weight:700;cursor:pointer;background:#fff;color:#16346E;box-shadow:inset 0 0 0 1px #CBD5E6;touch-action:manipulation}
+.fixb-chips button.on{background:#0E2350;color:#fff;box-shadow:none}
+.cu-stage{display:none;font-size:11.5px;font-weight:800;color:#8A4B00;background:#FFF4E0;border-radius:8px;padding:6px 10px;margin:0 0 8px}
+.cu-item.cu-fixon .cu-stage{display:block}
 </style>
 <script type="module" src="/hhc-auth.js"></script>
 <script src="/hhc-kkcard.js?v=20261208"></script>
@@ -2608,6 +2626,7 @@ function addCoolUnit(label,a,b,loc,result,fix){
   diffBox.appendChild(diffLbl);diffBox.appendChild(diffVal);diffBox.appendChild(diffSub);
   mvg.appendChild(taBox);mvg.appendChild(tbBox);mvg.appendChild(diffBox);
   var dtBar=cuDtBar();dtBar.id='cu-dt-'+id;mvg.appendChild(dtBar);   // 4단계 ⑨ 냉방 차이 막대 (측정불가면 함께 흐리게)
+  var stg=document.createElement('div');stg.className='cu-stage';stg.textContent='① 처음 측정 (수리 전) — 사진 · 흡입 · 토출';
   body.appendChild(mvg);
   var ocrStatus=document.createElement('div');ocrStatus.className='ocr-status';ocrStatus.id='ocr-status-'+id;
   body.appendChild(ocrStatus);
@@ -2643,7 +2662,7 @@ function addCoolUnit(label,a,b,loc,result,fix){
   phInp.addEventListener('change',function(){handleCuPhotos(this,id,lbl);});
   phAdd.appendChild(phInp);
   phRow.appendChild(phAdd);
-  phDiv.appendChild(phLbl);phDiv.appendChild(phRow);
+  phDiv.appendChild(stg);phDiv.appendChild(phLbl);phDiv.appendChild(phRow);
   body.appendChild(phDiv);
   // 측정불가 + 측정 사진 없음 → 고객 보고서에 들어갈 안내 사진을 미리 보여줍니다 (저장되는 사진은 아님)
   function naPh(){
@@ -2656,6 +2675,8 @@ function addCoolUnit(label,a,b,loc,result,fix){
   new MutationObserver(function(){naPh();}).observe(phRow,{childList:true});
   var cuFix=makeFixBlock('cool',id,fix);
   body.appendChild(cuFix.el);
+  div._fixOpen=cuFix.open;div._fixOn=cuFix.isOn;
+  div._fixSync=function(){var x=div.querySelector('.cu-ta'),y=div.querySelector('.cu-tb');cuFix.setBefore(naBtn.classList.contains('na')?'':x&&x.value,y&&y.value);};
 
   div.appendChild(hdr);div.appendChild(body);
 
@@ -2687,6 +2708,8 @@ function addCoolUnit(label,a,b,loc,result,fix){
   syncCuTitle();
   div._cuNa=function(){return naBtn.classList.contains('na');};
   if(result==='na')naSet(true);
+  if(fix&&fix.on)div.classList.add('cu-fixon');
+  div._fixSync();
   div._cuLbl=function(){return lbl;};div._cuLoc=function(){return ddCuLoc.getDdVal();};
   div._setCuLoc=function(v){if(v){ddCuLoc.setDdVal(v);}else{var s0=ddCuLoc.querySelector('select');if(s0)s0.value='';var i0=ddCuLoc.querySelector('.dd-custom');if(i0){i0.value='';i0.classList.remove('show');}}syncCuTitle();};
   refreshAcPickers();coolFillSync();
@@ -2751,6 +2774,7 @@ function cuDtPaint(el,av,bv,pre){
 
 function calcCuDiff(id){
   var wrap=document.getElementById('cu-wrap-'+id);if(!wrap)return;
+  if(wrap._fixSync)try{wrap._fixSync();}catch(e){}   // 처음 온도차 → 「수리 후 다시 측정」 버튼 강조
   var ta=wrap.querySelector('.cu-ta');var tb=wrap.querySelector('.cu-tb');
   if(!ta||!tb)return;
   cuDtPaint(document.getElementById('cu-dt-'+id),ta.value,tb.value);   // 4단계 ⑨ 냉방 차이 막대
@@ -4050,21 +4074,25 @@ function makeFixBlock(kind,uid,init){
   var tg=document.createElement('button');tg.type='button';tg.className='fixb-tg';
   var body=document.createElement('div');body.className='fixb-body';
   function paintTg(){
-    tg.innerHTML=on?'<span>🔧 수리 전 · 후 기록</span><em>기록 지우기</em>':'<span>🔧 수리 전 · 후 기록 추가</span><em>수리했을 때만</em>';
+    var lw=kind==='cool'&&!on&&before!=null&&before<12;
+    tg.innerHTML=on?'<span>'+(kind==='cool'?'🔧 수리 · 냉매 보충 후 측정':'🔧 수리 전 · 후 기록')+'</span><em>기록 지우기</em>'
+      :lw?'<span>⚠ 냉방 불량 — 수리 · 냉매 보충했나요?</span><em>수리 후 값 넣기</em>'
+      :'<span>'+(kind==='cool'?'🔧 수리 · 냉매 보충 후 다시 측정':'🔧 수리 전 · 후 기록 추가')+'</span><em>수리했을 때만</em>';
     box.classList.toggle('on',on);
+    if(kind==='cool'){var cu=box.closest('.cu-item');if(cu)cu.classList.toggle('cu-fixon',on);}
   }
   // 수리 후 측정값
   var F=kind==='cool'
     ?[['a','수리 후 흡입 A (°C)','27.0'],['b','수리 후 토출 B (°C)','11.5']]
     :[['hp','수리 후 고압 (PSI)','380'],['lp','수리 후 저압 (PSI)','120'],['current','수리 후 전류 (A)','5.2/6.8'],['insulation','수리 후 절연 (MΩ)','>500']];
-  var hd=document.createElement('div');hd.className='fixb-k';hd.textContent='수리 후 측정값 (위 측정값 = 수리 전)';
+  var hd=document.createElement('div');hd.className='fixb-k'+(kind==='cool'?' st':'');hd.textContent=kind==='cool'?'② 수리 · 냉매 보충 후 다시 측정 (위 값 = 처음 측정)':'수리 후 측정값 (위 측정값 = 수리 전)';
   var grid=document.createElement('div');grid.className='mv-grid '+(kind==='cool'?'mv3':'mv4');
   var inps={};
   F.forEach(function(f){
     var b=document.createElement('div');b.className='mvb';
     var l=document.createElement('div');l.className='mvl';l.textContent=f[1];
     var i=document.createElement('input');i.type='text';i.placeholder=f[2];if(init[f[0]])i.value=init[f[0]];
-    i.addEventListener('input',function(){calc();if(window.__scheduleDraft)window.__scheduleDraft();});
+    i.addEventListener('input',function(){calc();paintCmp();if(window.__scheduleDraft)window.__scheduleDraft();});
     b.appendChild(l);b.appendChild(i);grid.appendChild(b);inps[f[0]]=i;
     if(kind==='cool')cuStepWire(i,f[0]==='a'?CU_START.a:f[0]==='b'?CU_START.b:f[2]);   // 4단계 ⑨ 수리 후 흡입 · 토출도 숫자 키패드 · −0.5/+0.5 (빈 칸이면 같은 시작값 28.0 / 9.5)
   });
@@ -4083,6 +4111,17 @@ function makeFixBlock(kind,uid,init){
     var x=Math.round((a-b)*10)/10;dv.textContent=x+'°C';
     dv.className='diff-val '+(x>=15?'diff-ok':x>=12?'diff-warn':'diff-bad');
   }
+  // 처음 측정 → 수리 후 비교 한 줄 (냉방)
+  var before=null,cmp=document.createElement('div');cmp.className='fixb-cmp';
+  function paintCmp(){
+    if(kind!=='cool')return;
+    var a=parseFloat(inps.a.value),b=parseFloat(inps.b.value),x=(isFinite(a)&&isFinite(b))?Math.round((a-b)*10)/10:null;
+    if(before==null&&x==null){cmp.classList.remove('on');return;}
+    var f=function(v){return v==null?'—':v.toFixed(1)+'°C';};
+    cmp.innerHTML='온도차 처음 <b class="'+(before!=null&&before<12?'bad':'')+'">'+f(before)+'</b> → 수리 후 <b class="'+(x!=null&&x>=12?'ok':x!=null?'bad':'')+'">'+f(x)+'</b>'+(x!=null?(x>=12?' · ✓ 정상 냉방':' · 아직 기준(12°C) 미만'):'');
+    cmp.classList.add('on');
+  }
+  function low(){box.classList.toggle('low',!on&&before!=null&&before<12);paintTg();}
   // 수리 내용
   var nl=document.createElement('div');nl.className='fixb-k';nl.textContent='수리 내용';
   var note=document.createElement('textarea');note.rows=2;note.className='fixb-note';
@@ -4119,7 +4158,7 @@ function makeFixBlock(kind,uid,init){
         put(inps.a,r[0],'흡입');put(inps.b,r[1],'토출');
         var nA=parseFloat(inps.a.value),nB=parseFloat(inps.b.value);
         if(isFinite(nA)&&isFinite(nB)&&(nA-nB<3||nA-nB>30)){unsure=true;[inps.a,inps.b].forEach(function(x){x.style.borderColor='#e08600';x.style.background='#fff8ec';});}
-        calc();if(window.__scheduleDraft)window.__scheduleDraft();
+        calc();paintCmp();if(window.__scheduleDraft)window.__scheduleDraft();
         ost.className='ocr-status on';ost.style.color=unsure?'#b36000':'';
         ost.textContent=msgs.length?((unsure?'⚠':'✓')+' 자동인식: '+msgs.join(' / ')+' — 확인해주세요'):'⚠ 숫자 판독 실패 — 직접 입력해주세요';
         if(msgs.length&&window.toast)toast('🔍 수리 후 '+msgs.join(' / ')+' 자동인식 — 확인해주세요');
@@ -4129,7 +4168,21 @@ function makeFixBlock(kind,uid,init){
   var aPh=makeUnitPhotoSlots('fix-'+uid+'-a-',2,ocrAfter);
   var bPh={slots:[],keys:[]};
   pg.appendChild(pl);pg.appendChild(aPh.grid);
-  body.appendChild(hd);body.appendChild(grid);if(kind==='cool')body.appendChild(ost);body.appendChild(pg);body.appendChild(nl);body.appendChild(note);
+  // 수리 내용 — 누르면 한 줄씩 들어갑니다 (다시 누르면 빠짐)
+  var chips=document.createElement('div');chips.className='fixb-chips';
+  (kind==='cool'?['냉매 보충 (R32)','냉매 보충 (R410A)','냉매 보충 (R22)','냉매 누설 부위 수리','배관 연결부 재작업','실외기 세척']
+    :['냉매 보충','냉매 누설 부위 수리','팬모터 교체','커패시터 교체','실외기 세척']).forEach(function(t){
+    var c=document.createElement('button');c.type='button';c.textContent=t;
+    c.onclick=function(){
+      var L=note.value.split(/\s*·\s*|\n/).map(function(x){return x.trim();}).filter(Boolean),k=L.indexOf(t);
+      if(k>=0)L.splice(k,1);else L.push(t);
+      note.value=L.join(' · ');paintChips();if(window.__scheduleDraft)window.__scheduleDraft();
+    };chips.appendChild(c);});
+  function paintChips(){var L=note.value.split(/\s*·\s*|\n/).map(function(x){return x.trim();});[].forEach.call(chips.children,function(c){c.classList.toggle('on',L.indexOf(c.textContent)>=0);});}
+  note.addEventListener('input',paintChips);
+  if(kind==='cool'){pl.textContent='수리 후 계측기 사진 — 올리면 흡입 · 토출이 자동으로 들어갑니다';body.appendChild(hd);body.appendChild(pg);body.appendChild(grid);body.appendChild(ost);body.appendChild(cmp);}
+  else{body.appendChild(hd);body.appendChild(grid);body.appendChild(pg);}
+  body.appendChild(nl);body.appendChild(chips);body.appendChild(note);
   box.appendChild(tg);box.appendChild(body);
   tg.onclick=async function(){
     if(on){
@@ -4138,18 +4191,23 @@ function makeFixBlock(kind,uid,init){
       on=false;
       Object.keys(inps).forEach(function(k){inps[k].value='';});note.value='';
       bPh.slots.concat(aPh.slots).forEach(function(s){s.reset();});
-      calc();
+      calc();paintCmp();paintChips();
     }else on=true;
-    paintTg();
+    paintTg();low();
     if(window.updatePhotoBadges)updatePhotoBadges();
     if(window.__scheduleDraft)window.__scheduleDraft();
   };
-  paintTg();calc();
+  paintTg();calc();paintChips();
   // 저장된 사진 복원 (Storage URL)
   setTimeout(function(){
     (init.aPhotos||[]).forEach(function(u,i){if(aPh.slots[i]&&u)aPh.slots[i].set(u);});
   },120);
-  return {el:box,get:function(){
+  return {el:box,
+    isOn:function(){return on;},
+    open:function(){if(!on){on=true;paintTg();low();if(window.__scheduleDraft)window.__scheduleDraft();}
+      try{box.scrollIntoView({behavior:'smooth',block:'center'});}catch(e){}},
+    setBefore:function(av,bv){var a=parseFloat(av),b=parseFloat(bv);before=(isFinite(a)&&isFinite(b)&&a&&b)?Math.round((a-b)*10)/10:null;low();paintCmp();},
+    get:function(){
     if(!on)return null;
     var o={on:true,note:note.value,aKeys:aPh.keys.slice()};
     Object.keys(inps).forEach(function(k){o[k]=inps[k].value;});
@@ -11883,7 +11941,7 @@ body.m38-ins .m38-mode{display:flex}
 .m38-mode button:active{transform:translateY(1px)}
 /* 빠른 보고서: 필요한 카드만 */
 body.m38q #inspect-form-body>.card:not([data-m38q]){display:none!important}
-body.m38q .cu-item .m30-box,body.m38q #insp-progress-box,body.m38q #section-nav,body.m38q .m36-full,body.m38q #m27-ov,body.m38q .cu-item .fixb,body.m38q .cu-item .rsel-row{display:none!important}
+body.m38q .cu-item .m30-box,body.m38q #insp-progress-box,body.m38q #section-nav,body.m38q .m36-full,body.m38q #m27-ov,body.m38q .cu-item .rsel-row{display:none!important}
 .m38-qhd{display:none;margin:0 2px 12px;font-size:12.5px;line-height:1.6;color:#5A6478}
 .m38-qhd b{color:#0E2350}
 body.m38q .m38-qhd{display:block}
@@ -12420,14 +12478,18 @@ body.m38q .m38-drain{display:block}
     var cw=$('m38-cw');if(!cw)return;
     if(!document.body.classList.contains('m38q')){cw.classList.remove('on');return;}
     var low=[];document.querySelectorAll('#cool-units .cu-item').forEach(function(w){var a=parseFloat((w.querySelector('.cu-ta')||{}).value),b=parseFloat((w.querySelector('.cu-tb')||{}).value);
+      if(w._fixOn&&w._fixOn())return;   /* 수리 후 다시 측정한 에어컨은 권유하지 않음 */
       if(!isNaN(a)&&!isNaN(b)&&a-b<12){var n=(w._cuLoc&&w._cuLoc())||(w._cuLbl&&w._cuLbl());if(!coolSkip[n+'|'+a+'|'+b])low.push({n:n,d:(a-b).toFixed(1),k:n+'|'+a+'|'+b});}});
     if(!low.length){cw.classList.remove('on');return;}
-    cw.innerHTML='⚠ '+low.map(function(x){return esc(x.n)+' 온도차 '+x.d+'°';}).join(' · ')+' — 기준(12°) 미만이라 냉방 저하가 의심됩니다. 자세히 작성으로 넘어가 결함 · 조치를 적을까요?<br><button type="button" data-cw="go">📋 자세히 작성으로</button><button type="button" class="n" data-cw="keep">측정 오류 · 그대로 둠</button>';
+    cw.innerHTML='⚠ '+low.map(function(x){return esc(x.n)+' 온도차 '+x.d+'°';}).join(' · ')+' — 기준(12°) 미만이라 냉방 저하가 의심됩니다. 수리 · 냉매 보충을 했다면 수리 후 값을 넣어 주세요.<br><button type="button" data-cw="fix">🔧 수리 후 다시 측정</button><button type="button" class="n" data-cw="go">📋 자세히 작성으로</button><button type="button" class="n" data-cw="keep">측정 오류 · 그대로 둠</button>';
     cw.dataset.k=low.map(function(x){return x.k;}).join(',');cw.classList.add('on');
     var cc=cardOf('cool-units');if(cc&&!cc.contains(cw)){var cb=cc.querySelector('.card-body');if(cb)cb.insertBefore(cw,cb.firstChild);}
   }
   document.addEventListener('click',function(e){var b=e.target.closest('[data-cw]');if(!b)return;var cw=$('m38-cw');
-    if(b.getAttribute('data-cw')==='go'){toDetail(null,'cool');}else{(cw.dataset.k||'').split(',').forEach(function(k){coolSkip[k]=1;});cw.classList.remove('on');}});
+    if(b.getAttribute('data-cw')==='fix'){var first=null;document.querySelectorAll('#cool-units .cu-item').forEach(function(w){var a=parseFloat((w.querySelector('.cu-ta')||{}).value),c=parseFloat((w.querySelector('.cu-tb')||{}).value);
+        if(!isNaN(a)&&!isNaN(c)&&a-c<12&&w._fixOpen){var bd=w.querySelector('.cu-body');if(bd)bd.style.display='block';w._fixOpen();if(!first)first=w;}});
+      cw.classList.remove('on');if(first&&first._fixOpen)first._fixOpen();}
+    else if(b.getAttribute('data-cw')==='go'){toDetail(null,'cool');}else{(cw.dataset.k||'').split(',').forEach(function(k){coolSkip[k]=1;});cw.classList.remove('on');}});
   var ccu=$('cool-units');
   if(ccu){ccu.addEventListener('input',function(e){if(e.target.matches('.cu-ta,.cu-tb')){clearTimeout(checkCool._t);checkCool._t=setTimeout(checkCool,700);}});
     new MutationObserver(function(){if(document.body.classList.contains('m38q')){drawDrain();sync();}}).observe(ccu,{childList:true});
