@@ -2528,6 +2528,13 @@ var VR_EA_KEEP=null;   // 🌐 언어 전환으로 창을 다시 열 때 ⏰ 이
 function vrLangSw(lang){
   const b=(k,l)=>`<button type="button" data-lg="${k}" style="border:none;border-radius:999px;padding:5px 11px;font-size:11.5px;font-weight:800;cursor:pointer;font-family:inherit;${lang===k?'background:#16346E;color:#fff;box-shadow:0 1px 3px rgba(22,52,110,.35)':'background:transparent;color:#7A8294'}">${l}</button>`;
   return `<div id="visit-lang" title="메시지 언어" style="display:inline-flex;flex-shrink:0;gap:2px;padding:2px;border:1.5px solid #D9DEE7;border-radius:999px;background:#F3F5F9">${b('ko','한글')}${b('en','EN')}</div>`;
+}
+// 🌐 보낼 언어 — 창 맨 위 큰 선택 칸 (2026-12-19 · 메모장 발송창과 같은 모양)
+function vrLangBox(lang){
+  const b=(k,l)=>`<button type="button" data-lg="${k}" style="border:none;border-radius:9px;padding:8px 12px;font-size:12px;font-weight:900;cursor:pointer;font-family:inherit;white-space:nowrap;${lang===k?'background:#0E2350;color:#fff':'background:transparent;color:#7A8294'}">${l}</button>`;
+  return `<div style="display:flex;align-items:center;gap:8px;border:1.5px solid #E3E7EF;border-radius:13px;padding:7px 8px 7px 12px;margin-bottom:12px">`+
+    `<span style="font-size:12px;font-weight:900;color:#0E2350;white-space:nowrap">${lang==='en'?'🌐 Send in':'🌐 보낼 언어'}</span>`+
+    `<div id="visit-lang" role="group" aria-label="메시지 언어" style="margin-left:auto;display:flex;gap:4px;background:#EEF1F7;border-radius:11px;padding:3px">${b('ko','🇰🇷 한국어')}${b('en','🇬🇧 English')}</div></div>`;
 }   // 📍 지금 창이 진행 안내장(/go) 링크를 쓰는지 (2026-11-25)
 function vrTailVisit(url,en,repair,live){
   if(!url||/\/home(\?|$)/.test(url))return vrTailNoMy();   // 짧은 주소(/r)로 바뀐 뒤에도 그대로 씀
@@ -2535,6 +2542,7 @@ function vrTailVisit(url,en,repair,live){
   const lb=live?(en?'📍 Visit info':'📍 방문 안내'):repair?(en?'🔧 Visit details':'🔧 방문 안내 확인'):(en?'📅 View booking':'📅 예약 확인');
   return '\n\n'+lb+' 👉 '+url+'\n📞 +60 17-247 2774 · Happy Home Care';
 }
+const VR_SYM_EN={};
 window.sendVisitReminder=function(itemId,langOv,tplOv){   // langOv·tplOv = 창 안 「한글 / EN」 전환으로 다시 열 때 (2026-11-26)
   // bookings/schedules 양쪽에서 해당 항목 찾기
   let item=null;
@@ -2545,6 +2553,7 @@ window.sendVisitReminder=function(itemId,langOv,tplOv){   // langOv·tplOv = 창
   let name=item.customer_name||'고객';
   let dateStr=item.booking_date||item.date||'';
   let lang=(langOv==='en'||langOv==='ko')?langOv:(curLang==='en'?'en':'ko');
+  if(lang==='en'&&name==='고객')name='Customer';
   if(!item.customer_name&&item.title){
     // 예약 제목 「고객명 — 품목」 · 수리 제목 「🛠 콘도(고객명)」 에서 호칭만 뽑습니다
     const parts=String(item.title).replace(/^🛠\s*/,'').split(' — ');
@@ -2555,7 +2564,17 @@ window.sendVisitReminder=function(itemId,langOv,tplOv){   // langOv·tplOv = 창
   const timeS=item.time_s||item.booking_time||'';
   // 🛠 메모장(수리요청)에서 자동 등록된 일정 — 수리 전용 문구·마이페이지 위치를 사용합니다
   const isRepair=(item.type==='repair'||!!item.memo_id);
-  const symptom=isRepair?vrSymptom(item):'';
+  // 🇬🇧 영문 메시지의 증상 줄 = 메모장에 저장된 영문 증상 (없으면 줄을 뺍니다 · 2026-12-19)
+  const _mid=item.memo_id||'';
+  let symptom=!isRepair?'':(lang!=='en'?vrSymptom(item):(_mid&&VR_SYM_EN[_mid]!=null?VR_SYM_EN[_mid]:''));
+  if(isRepair&&lang==='en'&&_mid&&VR_SYM_EN[_mid]==null&&db){
+    getDoc(doc(db,'memos',_mid)).then(d=>{
+      const t=String((d.exists()&&d.data().symptom_en)||'').trim().split('\n')[0];
+      VR_SYM_EN[_mid]=t.length>60?t.slice(0,60)+'…':t;
+      const box=document.getElementById('visit-msg-box');
+      if(t&&box&&document.getElementById('visit-msg-modal')&&box.dataset.it===itemId){symptom=VR_SYM_EN[_mid];if(['now','pre','tomorrow','today'].includes(curTpl))try{setTpl(curTpl);}catch(_){}}
+    }).catch(()=>{VR_SYM_EN[_mid]='';});
+  }
   // 📱 마이페이지 주소 · 고객 연락처 — 왓츠앱 본문과 카카오 카드 버튼이 함께 사용합니다
   const VR_PH=item.customer_phone||item.phone||'';
   let VR_URL=vrMyLink(name,VR_PH,lang==='en',isRepair?'mm':'bk');
@@ -2626,9 +2645,9 @@ window.sendVisitReminder=function(itemId,langOv,tplOv){   // langOv·tplOv = 창
     <div style="background:#fff;border-radius:20px;padding:22px;max-width:440px;width:100%;box-shadow:0 8px 32px rgba(0,0,0,.14)">
       <div style="display:flex;align-items:center;gap:8px;margin-bottom:4px">
         <div style="flex:1;min-width:0;font-size:15px;font-weight:700;color:var(--navy)">${title}</div>
-        ${vrLangSw(lang)}
       </div>
       <div style="font-size:12px;color:#8a8f9a;margin-bottom:11px">${subtitle}</div>
+      ${vrLangBox(lang)}
       <div style="display:flex;gap:6px;margin-bottom:10px;flex-wrap:wrap" id="visit-tpl-row">
         ${tplLabels.map(t=>`<button data-tpl="${t.k}" style="${chipBase}${(t.k==='move'||t.k==='arrive')?';flex:1 1 calc(50% - 3px);border-color:#C9A24A;color:#8A6A1F':''}${t.k==='wait'?';flex:1 1 100%;border-color:#D89A35;color:#9A6512':''}${(t.k==='early'||t.k==='earlyAt')?';flex:1 1 calc(50% - 3px);border-color:#C9A24A;color:#8A6A1F':''}${(t.k==='delayT'||t.k==='delayW')?';flex:1 1 calc(50% - 3px);border-color:#E8A0A0;color:#B42318':''}">${t.l}</button>`).join('')}
       </div>
@@ -2662,6 +2681,7 @@ window.sendVisitReminder=function(itemId,langOv,tplOv){   // langOv·tplOv = 창
       <button id="visit-close-btn" style="width:100%;padding:9px;border:1px solid #e5e7eb;border-radius:8px;background:transparent;color:#333;font-size:13px;font-weight:500;cursor:pointer">${closeLabel}</button>
     </div>`;
   document.body.appendChild(modal);
+  document.getElementById('visit-msg-box').dataset.it=itemId;
 
   let curTpl=defTpl;
   function setTpl(tpl){
