@@ -198,6 +198,28 @@ input[data-benefit]{display:none}
 .rent-box{margin-top:12px;padding:10px 12px;border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--white)}
 .rent-on{display:flex;flex-wrap:wrap;gap:4px 8px;align-items:center;cursor:pointer;font-size:13px}
 .rent-on small{flex-basis:100%;padding-left:22px;font-size:10.5px;color:var(--text3)}
+/* 🧺 렌탈 렌트비 차감 현황 (rp*) — 2026-12-19 */
+.rp-box{margin-top:10px;padding:10px 12px;border-radius:var(--radius-sm);background:#F6F8FC;border:1px dashed var(--border);font-size:12.5px}
+.rp-h{display:flex;align-items:center;gap:6px;font-weight:800;font-size:13px}
+.rp-h small{margin-left:auto;font-weight:700;color:var(--text3);font-size:11px}
+.rp-kv{margin-top:6px;display:grid;grid-template-columns:auto 1fr;gap:3px 10px}
+.rp-kv span{color:var(--text3)}.rp-kv b{text-align:right;font-weight:700}
+.rp-first{margin-top:8px;display:flex;align-items:center;gap:6px;flex-wrap:wrap;padding:7px 9px;border-radius:8px;background:#fff;border:1px solid var(--border)}
+.rp-first.ok{background:#ECFDF5;border-color:#A7DCC3;color:#0E7A50}
+.rp-ms{margin-top:8px;display:grid;gap:4px}
+.rp-m{display:flex;align-items:center;gap:8px;padding:6px 9px;border-radius:8px;background:#fff;border:1px solid var(--border)}
+.rp-m b{font-weight:800}.rp-m span{color:var(--text3);font-size:11.5px}.rp-m i{font-style:normal;margin-left:auto;font-weight:800;font-size:11.5px}
+.rp-m.ok i{color:#0E9B63}.rp-m.due{border-color:#F0B429;background:#FFF9EB}.rp-m.due i{color:#B45309}
+.rp-btn{margin-top:8px;width:100%;min-height:40px;border-radius:9px;border:0;background:#1A2F5E;color:#fff;font-weight:800;font-size:13px;cursor:pointer}
+.rp-btn.sm{width:auto;min-height:30px;margin:0 0 0 auto;padding:0 10px;font-size:12px}
+.rp-warn{margin-top:8px;padding:7px 9px;border-radius:8px;background:#FEF2F2;color:#B91C1C;font-weight:700}
+.rp-due{margin-bottom:10px;padding:10px 12px;border-radius:var(--radius-sm);background:#FFF9EB;border:1px solid #F0D48A;font-size:12.5px}
+.rp-due .rp-h{color:#7A5310}
+.rp-due ul{margin:6px 0 0;padding:0;list-style:none;display:grid;gap:3px}
+.rp-due li{display:flex;gap:8px;align-items:flex-start;cursor:pointer;line-height:1.45}
+.rp-due li em{flex:1;min-width:0;font-style:normal}
+.rp-due .rp-h{flex-wrap:wrap}.rp-due .rp-btn.sm{white-space:nowrap}
+.rp-due li b{font-weight:800}.rp-due li span{margin-left:auto;color:var(--text3);font-size:11.5px;white-space:nowrap}
 
 /* COLLAPSIBLE CARDS */
 .card-head.collapsible{cursor:pointer;user-select:none}
@@ -2078,6 +2100,7 @@ body{padding-left:env(safe-area-inset-left);padding-right:env(safe-area-inset-ri
                 <div class="field"><label class="field-label">렌탈 시작일 / Start</label><input id="f-rent-start" type="date" class="field-input sm"></div>
                 <div class="field"><label class="field-label">매달 차감 / Monthly</label><input id="f-rent-month" type="text" readonly class="field-input sm"></div>
               </div>
+              <div id="rent-pay"></div>
             </div>
             <select id="f-package" class="field-input sm" style="display:none">
               <option value="">-- 선택 / Select --</option>
@@ -2409,6 +2432,7 @@ body{padding-left:env(safe-area-inset-left);padding-right:env(safe-area-inset-ri
     </select>
     <button id="btn-list-reset" style="padding:8px 12px;background:var(--surface2);border:1px solid var(--border);border-radius:var(--radius-sm);font-size:12px;color:var(--text3);cursor:pointer;flex-shrink:0">초기화</button>
   </div>
+  <div id="rent-due"></div>
   <div id="list-st-chips" style="display:flex;gap:6px;margin-bottom:10px"></div>
   <div id="list-count" style="font-size:11px;color:var(--text3);margin-bottom:8px"></div>
   <div id="list-empty" class="empty-st">
@@ -5336,6 +5360,7 @@ document.getElementById('list-st-chips').addEventListener('click',e=>{
   listStFilter=el.dataset.stf;renderList();
 });
 function renderList(){
+  if(typeof rpDueRender==='function')rpDueRender();
   const empty=document.getElementById('list-empty');
   const wrap=document.getElementById('list-wrap');
   const countEl=document.getElementById('list-count');
@@ -6611,6 +6636,106 @@ function rentSync(){
   if(on&&!document.getElementById('f-rent-start').value)document.getElementById('f-rent-start').value=currentEditId?today():(document.getElementById('f-date').value||today());
   const r=ncRent({rental_on:1,rental_washer:document.getElementById('f-rent-washer').value,rental_washer_top:document.getElementById('f-rent-top').value,rental_dryer:document.getElementById('f-rent-dryer').value});
   document.getElementById('f-rent-month').value=r?('RM '+r.month+' ('+r.n+'대) · 처음 RM '+r.first):'—';
+  rpPanel();
+}
+// ══ 🧺 렌탈 렌트비 차감 · 처음 비용 · 무상 분해 세척 (2026-12-19) ══════════════════
+//  · 렌탈 시작일 기준 2개월째부터 매달 같은 날짜에 렌트비를 「이용내역」 줄로 차감(상계) — 줄에 rent_m(몇 개월째) 표시
+//  · 자동으로 빠지지 않음: 계약서 목록 위 「렌트비 차감할 계약」 알림 → 관리자가 「차감」을 눌러야 저장됨
+//  · 잔액이 렌트비보다 적으면 남은 잔액만 차감하고 모자란 금액(rent_short)은 별도 납부 안내. 잔액 0 = 패키지·렌탈 종료(회수·위약금은 직접 처리)
+//  · 처음 비용(rental_first_paid = 입금 확인일)은 잔액과 별도 — 확인 표시만
+//  · 무상 분해 세척: 시작일 + 6개월마다. 14일 안에 다가오면 목록 위 알림
+function rpAddM(ds,k){const m=String(ds||'').match(/^(\d{4})-(\d{2})-(\d{2})/);if(!m)return '';
+  const y=+m[1],mo=+m[2]-1+k,d=+m[3],ny=y+Math.floor(mo/12),nm=((mo%12)+12)%12,last=new Date(Date.UTC(ny,nm+1,0)).getUTCDate();
+  return ny+'-'+String(nm+1).padStart(2,'0')+'-'+String(Math.min(d,last)).padStart(2,'0');}
+function rpMinus1(ds){const d=new Date(ds+'T00:00:00Z');if(isNaN(d))return '';d.setUTCDate(d.getUTCDate()-1);return d.toISOString().slice(0,10);}
+function rpHist(c){try{return typeof c.usage_history==='string'?JSON.parse(c.usage_history||'[]'):(c.usage_history||[]);}catch(e){return [];}}
+function rpState(c){
+  const r=ncRent(c);if(!r||!r.start||c.status==='ended')return null;
+  const t=today(),h=rpHist(c),done={};h.forEach(u=>{if(u.rent_m)done[u.rent_m]=u;});
+  const months=[];for(let k=2;k<=240;k++){const d=rpAddM(r.start,k-1);if(!d||d>t)break;months.push({k:k,date:d,done:done[k]||null});}
+  const due=months.filter(m=>!m.done);
+  let nextClean='';for(let j=1;j<=40;j++){const d=rpAddM(r.start,j*RENT_R.cycle);if(d>=t){nextClean=d;break;}}
+  const d14=new Date(Date.now()+14*864e5).toISOString().slice(0,10);
+  return {r:r,months:months,due:due,termEnd:rpMinus1(rpAddM(r.start,RENT_R.term)),nextClean:nextClean,cleanSoon:!!nextClean&&nextClean<=d14,
+    nextDue:rpAddM(r.start,months.length+1),remain:ncBalance(c).remain};
+}
+function rpPanel(){
+  const host=document.getElementById('rent-pay');if(!host)return;
+  const c=currentEditId?allContracts.find(x=>x.__id===currentEditId):null;
+  const st=c&&document.getElementById('f-rent-on').checked?rpState(c):null;
+  if(!st){host.innerHTML=(c&&document.getElementById('f-rent-on').checked&&!c.rental_on)?'<div class="rp-box">저장하면 렌트비 차감 현황이 여기에 보입니다.</div>':'';return;}
+  const r=st.r,fp=c.rental_first_paid||'';
+  const rows=st.months.slice(-6).map(m=>m.done
+    ?`<div class="rp-m ok"><b>${m.k}개월째</b><span>${m.date}</span><i>✓ RM ${fmt(m.done.amount)} 차감${parseFloat(m.done.rent_short)>0?' · 부족 RM '+fmt(m.done.rent_short):''}</i></div>`
+    :`<div class="rp-m due"><b>${m.k}개월째</b><span>${m.date}</span><i>⏳ RM ${fmt(r.month)} 차감할 차례</i></div>`).join('');
+  const dueAmt=st.due.length*r.month;
+  host.innerHTML=`<div class="rp-box"><div class="rp-h">🧺 렌트비 차감 현황<small>잔액 RM ${fmt(st.remain)}</small></div>
+    <div class="rp-kv"><span>약정 만료일</span><b>${st.termEnd}</b><span>다음 렌트비 차감일</span><b>${st.nextDue}</b><span>다음 무상 분해 세척</span><b>${st.nextClean||'—'}${st.cleanSoon?' 🔔':''}</b></div>
+    <div class="rp-first ${fp?'ok':''}">${fp?`✓ 처음 비용 RM ${fmt(r.first)} 입금 확인 (${ncEsc(fp)})`:`처음 비용 RM ${fmt(r.first)} (잔액과 별도 결제) — 아직 입금 확인 안 됨`}
+      <button type="button" class="rp-btn sm" onclick="rpFirst()">${fp?'확인 취소':'입금 확인'}</button></div>
+    ${rows?`<div class="rp-ms">${st.months.length>6?`<span style="font-size:11px;color:var(--text3)">최근 6개월만 표시 · 전체는 이용내역에서</span>`:''}${rows}</div>`:`<div class="rp-kv"><span>매달 차감</span><b>2개월째(${rpAddM(r.start,1)})부터</b></div>`}
+    ${st.due.length&&st.remain>0?`<button type="button" class="rp-btn" onclick="rpDeduct('${c.__id}')">📥 밀린 렌트비 ${st.due.length}개월 차감 (RM ${fmt(dueAmt)})</button>`:''}
+    ${st.remain<=0?`<div class="rp-warn">⚠ 잔액이 0입니다. 패키지가 끝나면 렌탈도 함께 끝납니다 — 기기 회수 일정과 약정 기간 안이면 위약금을 안내해 주세요.</div>`:''}</div>`;
+}
+window.rpFirst=async function(){
+  const c=allContracts.find(x=>x.__id===currentEditId);if(!c)return;
+  const v=c.rental_first_paid?'':today();
+  try{await updateDoc(doc(db,'contracts',c.__id),{rental_first_paid:v,updated_at:new Date().toISOString()});c.rental_first_paid=v;rpPanel();rpDueRender();}
+  catch(e){showModal('저장 실패','처음 비용 입금 확인을 저장하지 못했습니다: '+(e&&e.message||e),false);}
+};
+async function rpDeductOne(c){
+  const st=rpState(c);if(!st||!st.due.length)return {n:0,amt:0,short:0};
+  const h=rpHist(c),r=st.r;let rem=st.remain,n=0,amt=0,short=0;
+  for(const m of st.due){
+    if(rem<=0.004)break;
+    const a=Math.min(r.month,rem),sh=+(r.month-a).toFixed(2),ym=m.date.slice(0,7);
+    h.push({id:Date.now()+m.k,date:m.date,
+      desc:`세탁기·건조기 렌트비 ${m.k}개월째 (${ym})`+(sh>0?` — 잔액 부족, RM ${fmt(sh)} 별도 납부`:''),
+      desc_en:`Washer/dryer rent, month ${m.k} (${ym})`+(sh>0?` — insufficient balance, RM ${fmt(sh)} payable separately`:''),
+      amount:a.toFixed(2),carryover:'0',discount:'0',member_amount:'0',rent_m:m.k,rent_short:sh?sh.toFixed(2):'0'});
+    rem-=a;n++;amt+=a;short+=sh;
+  }
+  if(!n)return {n:0,amt:0,short:0,zero:true};
+  const at=new Date().toISOString();
+  await updateDoc(doc(db,'contracts',c.__id),{usage_history:JSON.stringify(h),updated_at:at});
+  c.usage_history=JSON.stringify(h);c.updated_at=at;
+  if(currentEditId===c.__id){currentUsageHistory=h;renderUsage();}
+  return {n:n,amt:amt,short:short,zero:rem<=0.004};
+}
+window.rpDeduct=function(id){
+  const c=allContracts.find(x=>x.__id===id);const st=c&&rpState(c);if(!st||!st.due.length)return;
+  const no=cxaNo(c,c.__id);
+  showModal('렌트비 차감',`${c.name||no} 계약의 밀린 렌트비 ${st.due.length}개월(RM ${fmt(st.due.length*st.r.month)})을 패키지 잔액(RM ${fmt(st.remain)})에서 차감해 이용내역에 남깁니다. 진행할까요?`,true,async()=>{
+    showLoading(true);
+    try{const o=await rpDeductOne(c);showLoading(false);rpPanel();renderList();
+      showModal('차감 완료',`${o.n}개월 RM ${fmt(o.amt)} 차감했습니다.`+(o.short>0?` 잔액이 모자라 RM ${fmt(o.short)}은 고객이 별도로 납부해야 합니다.`:'')+(o.zero?' 잔액이 0이 되어 패키지·렌탈이 끝납니다 — 기기 회수와 위약금을 안내해 주세요.':''),false);}
+    catch(e){showLoading(false);showModal('저장 실패','렌트비를 차감하지 못했습니다: '+(e&&e.message||e),false);}
+  });
+};
+window.rpDeductAll=function(){
+  const list=allContracts.filter(c=>{const s=rpState(c);return s&&s.due.length&&s.remain>0;});if(!list.length)return;
+  const tot=list.reduce((a,c)=>{const s=rpState(c);return a+s.due.length*s.r.month;},0);
+  showModal('렌트비 모두 차감',`${list.length}개 계약의 밀린 렌트비 RM ${fmt(tot)}을 각 계약의 패키지 잔액에서 차감합니다. 진행할까요?`,true,async()=>{
+    showLoading(true);let n=0,amt=0,short=0,zero=0,fail=0;
+    for(const c of list){try{const o=await rpDeductOne(c);n+=o.n;amt+=o.amt;short+=o.short;if(o.zero)zero++;}catch(e){fail++;}}
+    showLoading(false);rpPanel();renderList();
+    showModal('차감 완료',`${n}개월분 RM ${fmt(amt)} 차감했습니다.`+(short>0?` 잔액 부족으로 RM ${fmt(short)}은 별도 납부가 필요합니다.`:'')+(zero?` 잔액이 0이 된 계약 ${zero}건 — 렌탈 종료(기기 회수·위약금)를 안내해 주세요.`:'')+(fail?` 저장 못 한 계약 ${fail}건 — 다시 시도해 주세요.`:''),false);
+  });
+};
+window.rpOpen=function(id){const t=allContracts.find(x=>x.__id===id);if(!t)return;currentEditId=id;currentViewId=id;if(typeof hubSyncSelects==='function')hubSyncSelects(id);loadFormData(t);window.scrollTo(0,0);};
+function rpDueRender(){
+  const host=document.getElementById('rent-due');if(!host)return;
+  const items=[];
+  allContracts.forEach(c=>{const s=rpState(c);if(!s)return;
+    const nm=ncEsc(c.name||cxaNo(c,c.__id));
+    if(s.due.length&&s.remain>0)items.push({k:0,h:`<li onclick="rpOpen('${c.__id}')">💳 <em><b>${nm}</b> · 렌트비 ${s.due.length}개월 RM ${fmt(s.due.length*s.r.month)}</em><span>${s.due[0].date}부터</span></li>`});
+    if(!c.rental_first_paid)items.push({k:1,h:`<li onclick="rpOpen('${c.__id}')">🧾 <em><b>${nm}</b> · 처음 비용 RM ${fmt(s.r.first)} 입금 확인 전</em><span>시작 ${s.r.start}</span></li>`});
+    if(s.cleanSoon)items.push({k:2,h:`<li onclick="rpOpen('${c.__id}')">🫧 <em><b>${nm}</b> · 무상 분해 세척 차례</em><span>${s.nextClean}</span></li>`});
+  });
+  if(!items.length){host.innerHTML='';return;}
+  const nDue=allContracts.filter(c=>{const s=rpState(c);return s&&s.due.length&&s.remain>0;}).length;
+  host.innerHTML=`<div class="rp-due"><div class="rp-h">🧺 세탁기·건조기 렌탈 — 처리할 일 ${items.length}건${nDue?`<button type="button" class="rp-btn sm" onclick="rpDeductAll()">📥 렌트비 모두 차감 (${nDue}건)</button>`:''}</div>
+    <ul>${items.sort((a,b)=>a.k-b.k).map(x=>x.h).join('')}</ul></div>`;
 }
 ['f-rent-on','f-rent-washer','f-rent-top','f-rent-dryer'].forEach(id=>document.getElementById(id).addEventListener('input',rentSync));
 document.getElementById('f-rent-on').addEventListener('change',rentSync);
