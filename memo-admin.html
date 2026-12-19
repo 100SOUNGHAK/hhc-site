@@ -115,6 +115,8 @@ textarea.fi{resize:vertical;line-height:1.6}
 .ac-list div small{display:block;color:var(--ink3);font-size:10px;margin-top:2px}
 
 .mtitle{font-size:11px;font-weight:900;color:var(--ink2);margin:0 0 8px}
+.mt-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.mt-row .ml-sw{margin-left:auto}
 .mc{border:1.5px solid var(--bdr);border-radius:13px;padding:13px;margin-bottom:9px;background:#fff;cursor:pointer;display:block}
 .mc.on{border-color:var(--pri);background:var(--pri-bg);box-shadow:0 4px 14px rgba(79,110,247,.18)}
 .mc.off{opacity:.45;cursor:not-allowed}
@@ -728,6 +730,11 @@ window.hccPropagate=hccPropagate;
 try{setTimeout(function(){try{HHCC_autofill('#mm-name','#mm-phone',{extra:'#mm-condo'});HHCC_autofill('#mm-condo','#mm-phone',{extra:'#mm-name'});}catch(e){}},1200);}catch(e){}
 
 let stFilter='all',chFilter='all',kdFilter='all',editId=null,sendId=null,sendTpl=1;
+// 💬 발송 메시지 언어 — 발송창을 열 때 화면 언어(한국어/EN)를 따르고, 발송창 안에서 따로 바꿀 수 있습니다 (2026-12-19)
+let MSGL='ko';
+function ME(){return MSGL==='en';}
+// 발송창 안내 문구 — 화면 언어를 따릅니다
+function SL(ko,en){return LANG==='en'?en:ko;}
 
 const CH_KO={kakao:['💛 카톡','k'],whatsapp:['💚 왓챕','wa'],other:['기타','g']};
 const CH_EN={kakao:['💛 KakaoTalk','k'],whatsapp:['💚 WhatsApp','wa'],other:['Other','g']};
@@ -972,6 +979,7 @@ window.setMemoLang=function(l){
   try{localStorage.setItem('hhc_mm_lang',l);}catch(e){}
   if(l==='en'&&document.getElementById('mm-mask').classList.contains('open'))autoFillEn(false);
   applyLang();
+  if(sendId){MSGL=l;try{paintSend();}catch(_){}}
 };
 
 
@@ -1030,10 +1038,10 @@ function regBody(){
     '────────────────';
 }
 // 호칭 = 콘도명(고객명) — 둘 중 하나만 있으면 있는 것만, 둘 다 없으면 '고객'
-function who(m){
+function who(m,lg){
   const c=String(m.condo||'').trim(), n=String(m.name||'').trim();
   if(c&&n)return (c===n)?c:(c+'('+n+')');   // 콘도명과 고객명이 같으면 한 번만
-  return c||n||'고객';
+  return c||n||(((lg||MSGL)==='en')?'Customer':'고객');
 }
 // 🪪 작업방문등록 안내장 주소 — 표지 위에 방문 일정 카드(호칭 · 방문일 · 내용 · 상태)가 함께 나옵니다
 // 주소 값 인코딩 — 괄호 ( ) 도 %28 %29 로 바꿔 메시지 속 주소가 중간에 끊기지 않게 합니다
@@ -1042,14 +1050,15 @@ function wpLinkMemo(m,bc){
   const q=['bk=1','k=v'];
   if(m.visit_date)q.push('d='+wpEnc(m.visit_date));
   const t=String(m.visit_time||'').trim();
-  if(t)q.push('t='+wpEnc(/전후/.test(t)?t:(t+' 전후')));
+  if(t)q.push('t='+wpEnc(ME()?t.replace(/\s*전후/,''):(/전후/.test(t)?t:(t+' 전후'))));
   q.push('nm='+wpEnc(who(m)));
-  const it=String(m.symptom||'').trim().split('\n')[0].slice(0,60);
+  const it=String((ME()?m.symptom_en:m.symptom)||'').trim().split('\n')[0].slice(0,60);   // 영문 메시지 → 영문 증상(없으면 비움)
   if(it)q.push('it='+wpEnc(it));
   if(bc&&m.visit_date)q.push('vi=bc');   // 📅 일정 확정 안내의 첫 링크 → 왓츠앱 미리보기에 확정 날짜 그림(og-dc) (2026-11-21)
+  if(ME())q.push('lang=en');
   return 'https://happyhomecare.com.my/workpermit.html?'+q.join('&');
 }
-function wpLine(m){return '\n\n🪪 작업방문등록 안내장 (복사 · 전달용)\n🔗 '+(_hhcShortCache[wpLinkMemo(m)]||wpLinkMemo(m));}
+function wpLine(m){return ME()?'\n\n🪪 Work Permit registration details (copy · forward)\n🔗 '+(_hhcShortCache[wpLinkMemo(m)]||wpLinkMemo(m)):'\n\n🪪 작업방문등록 안내장 (복사 · 전달용)\n🔗 '+(_hhcShortCache[wpLinkMemo(m)]||wpLinkMemo(m));}
 // ── 🔗 발송 주소 단축 (customer-admin.html 과 같은 저장소 shorts · r.html) ──
 const HHC_SHORT_BASE='https://happyhomecare.com.my/r?k=';
 const _hhcShortCache={};
@@ -1088,24 +1097,48 @@ function goLinkMemo(m,vi){
   const md=/^\d{4}-(\d{2})-(\d{2})/.exec(String(m.visit_date||''));
   if((vi==='pd'||vi==='bc')&&!md)vi='';
   vi=vi||(isCt(m)?'ct':'ir');
-  return 'https://happyhomecare.com.my/go?j=m:'+encodeURIComponent(m.__id)+(cid?'&c='+encodeURIComponent(cid):'')+'&vi='+vi+((vi==='pd'||vi==='bc')?'&vd='+md[1]+md[2]:'');
+  return 'https://happyhomecare.com.my/go?j=m:'+encodeURIComponent(m.__id)+(cid?'&c='+encodeURIComponent(cid):'')+'&vi='+vi+((vi==='pd'||vi==='bc')?'&vd='+md[1]+md[2]:'')+(ME()?'&lang=en':'');
 }
-function goLineMemo(m,vi){const u=goLinkMemo(m,vi);return '📍 진행 안내 보기 👉 '+(_hhcShortCache[u]||u);}
+function goLineMemo(m,vi){const u=goLinkMemo(m,vi);return (ME()?'📍 Track progress 👉 ':'📍 진행 안내 보기 👉 ')+(_hhcShortCache[u]||u);}
 // ✂️ 짧은 발송 문구 — 인사 → 핵심 한 줄 → 할 일 → (주소) → 연락처 한 줄
 const SIG='📞 +60 17-247 2774 · Happy Home Care';
 const TPL_DOW=['일','월','화','수','목','금','토'];
 // 「11월 5일(목) 오전 10:00 전후」 — 날짜가 없으면 빈 값
+const EN_DOW=['Sun','Mon','Tue','Wed','Thu','Fri','Sat'],EN_MON=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+// 영문 「Sat, 19 Dec」
+function dayEn(d){
+  const x=/^(\d{4})-(\d{2})-(\d{2})/.exec(String(d||''));
+  if(!x)return '';
+  return EN_DOW[new Date(+x[1],+x[2]-1,+x[3]).getDay()]+', '+parseInt(x[3],10)+' '+EN_MON[+x[2]-1];
+}
 function tplWhen(m){
   const d=String(m.visit_date||''),t=String(m.visit_time||'');
   const x=/^(\d{4})-(\d{2})-(\d{2})/.exec(d);
   if(!x)return '';
+  if(ME()){   // 「Sat, 19 Dec, around 1:30 PM」
+    let o=dayEn(d);const h=parseInt(t.slice(0,2),10),mi=t.slice(3,5)||'00';
+    if(!isNaN(h))o+=', around '+((h%12)||12)+':'+mi+' '+(h<12?'AM':'PM');
+    return o;
+  }
   const w=TPL_DOW[new Date(+x[1],+x[2]-1,+x[3]).getDay()];
   let out=parseInt(x[2],10)+'월 '+parseInt(x[3],10)+'일('+w+')';
   const hh=parseInt(t.slice(0,2),10),mi=t.slice(3,5)||'00';
   if(!isNaN(hh))out+=' '+(hh<12?'오전':'오후')+' '+((hh%12)||12)+':'+mi;
   return out+' 전후';
 }
+function tplTextEn(m,n){
+  const hi='Hello, '+who(m)+' 😊\n\n';
+  const when=tplWhen(m);
+  if(n===3)return hi+'✅ *Your visit is confirmed*'+(when?'\n📅 '+when:'')+'\n\n'+
+    '📌 *Work Permit registration required*\nPlease register our visit (Work Permit) with your management office.\n'+
+    '🪪 Details for registration 👉 '+(_hhcShortCache[wpLinkMemo(m,1)]||wpLinkMemo(m,1))+'\n\n'+goLineMemo(m,'bc')+'\n'+SIG;
+  if(n===7){const sy=String(m.symptom_en||'').trim().split('\n')[0].slice(0,80);
+    return hi+'📥 *Your request has been received*\n🔧 Inspection visit · repair'+(sy?' (issue: '+sy+')':'')+'\n\n👉 Our staff will check and let you know the available schedule.\n      (Nothing else is needed from you)\n\n'+goLineMemo(m)+'\n'+SIG;}
+  if(n===1)return hi+'🚗 *We can visit you right now*\n\n👉 If this is fine, please reply "OK" 🙏\n\n'+SIG;
+  return hi+'🚗 *Available inspection schedule*\n📅 '+(when||'the date we informed you')+'\n\n👉 If this is fine, please reply "OK" 🙏\n      If not, please let us know a time that suits you.\n\n'+goLineMemo(m,'pd')+'\n'+SIG;
+}
 function tplText(m,n){
+  if(ME())return tplTextEn(m,n);
   // 2026-11 발송 문구 개편 — 인사 → *제목* → 일시 → 👉 할 일 → 서명
   const hi='안녕하세요, '+who(m)+' 고객님 😊\n\n';
   const when=tplWhen(m);
@@ -1122,7 +1155,7 @@ function tplText(m,n){
 function tplHtml(m,n){
   let h=esc(tplText(m,n));
   const hl=v=>{v=esc(v);if(v)h=h.replace(v,'<span class="hl">'+v+'</span>');};
-  hl(who(m));hl(tplWhen(m));if(n===3)hl('작업방문등록(Work Permit)');
+  hl(who(m));hl(tplWhen(m));if(n===3)hl(ME()?'Work Permit':'작업방문등록(Work Permit)');
   return h;
 }
 function canTpl2(m){return !!(m.visit_date);}
@@ -1144,12 +1177,27 @@ function hmKo(t){
   if(isNaN(hh))return '';
   return hh+'시 '+(mi||'00')+'분';
 }
-function ctDay(d){                       // 「11월 5일(목)」
+function ctDay(d){                       // 「11월 5일(목)」 · 영문 「Thu, 5 Nov」
+  if(ME())return dayEn(d);
   const x=/^(\d{4})-(\d{2})-(\d{2})/.exec(String(d||''));
   if(!x)return '';
   return parseInt(x[2],10)+'월 '+parseInt(x[3],10)+'일('+TPL_DOW[new Date(+x[1],+x[2]-1,+x[3]).getDay()]+')';
 }
+function ctTextEn(m,n){
+  const hi='Hello, '+who(m)+' 😊\n\n';
+  const when=tplWhen(m);
+  const wash=ctDay(m.wash_date)||ctDay(m.visit_date);
+  if(n===2)return hi+'🧺 *Curtain reinstallation schedule*\n✔ Laundry ready by '+(wash||'to be confirmed')+'\n'+
+    '🚗 Reinstallation visit '+(when||'to be confirmed')+'\n\n👉 If this is fine, please reply "OK" 🙏\n\n'+goLineMemo(m,'pd')+'\n'+SIG;
+  if(n===3)return hi+'🔔 *Curtain reinstallation visit notice*\n📅 '+(when||'the date we informed you')+'\n\n'+
+    '👉 Please double-check that the Work Permit\n      registration has been made.\n\n'+goLineMemo(m,'bc')+'\n'+SIG;
+  if(n===4)return tplText(m,3);
+  const wd=ctDay(m.wash_date);
+  return hi+'🧺 *Your curtain laundry request has been received*\n🚚 Curtains collected · washed at our professional laundry'+(wd?'\n✔ Laundry ready by '+wd:'')+
+    '\n\n👉 We will let you know the reinstallation schedule once the laundry is done.\n      (Nothing else is needed from you)\n\n'+goLineMemo(m)+'\n'+SIG;
+}
 function ctText(m,n){
+  if(ME())return ctTextEn(m,n);
   // 2026-11 발송 문구 개편 — 인사 → *제목* → 날짜 → 👉 할 일 → 서명
   const hi='안녕하세요, '+who(m)+' 고객님 😊\n\n';
   const when=tplWhen(m);                  // 재설치 방문 일시
@@ -1168,7 +1216,7 @@ function ctHtml(m,n){
   if(n===4)return tplHtml(m,3);
   let h=esc(ctText(m,n));
   const hl=v=>{v=esc(v);if(v)h=h.replace(v,'<span class="hl">'+v+'</span>');};
-  hl(who(m));hl(tplWhen(m));if(n===2)hl(ctDay(m.wash_date)||ctDay(m.visit_date));if(n===1&&m.wash_date)hl(ctDay(m.wash_date));if(n===3)hl('작업방문등록(Work Permit)');
+  hl(who(m));hl(tplWhen(m));if(n===2)hl(ctDay(m.wash_date)||ctDay(m.visit_date));if(n===1&&m.wash_date)hl(ctDay(m.wash_date));if(n===3)hl(ME()?'Work Permit':'작업방문등록(Work Permit)');
   return h;
 }
 // 종류에 맞는 메시지를 돌려줍니다 (수리요청 ↔ 커튼세탁)
@@ -1573,15 +1621,15 @@ function rpUrl(m,lg){return RP_BASE+'/repair?id='+encodeURIComponent(m.__id)+(lg
 function rpReady(m){return !!(m&&!isCt(m)&&(String(m.result||'').trim()||(m.result_photos||[]).length));}
 function rpText(m,lg){
   // 2026-11 발송 문구 개편 — 인사 → *제목* → 👉 할 일 → 「이름 👉 주소」 → 서명
-  if(lg==='en')return 'Hello, '+who(m)+' 😊\n\n📄 *Your service visit report is ready*\n\n'+
+  if(lg==='en')return 'Hello, '+who(m,'en')+' 😊\n\n📄 *Your service visit report is ready*\n\n'+
     '👉 Please check the diagnosis, the work done and site photos.\n\n'+
     '📄 View report 👉 '+rpUrl(m,'en')+'\n'+SIG;
-  return '안녕하세요, '+who(m)+' 고객님 😊\n\n📄 *방문 결과 보고서가 나왔습니다*\n\n'+
+  return '안녕하세요, '+who(m,'ko')+' 고객님 😊\n\n📄 *방문 결과 보고서가 나왔습니다*\n\n'+
     '👉 진단 내용 · 처리 결과 · 현장 사진을 확인해 주세요.\n\n'+
     '📄 보고서 보기 👉 '+rpUrl(m,'ko')+'\n'+SIG;
 }
 function rpHtml(m,lg){
-  return esc(rpText(m,lg)).replace(esc(who(m)),'<span class="hl">'+esc(who(m))+'</span>')
+  return esc(rpText(m,lg)).replace(esc(who(m,lg)),'<span class="hl">'+esc(who(m,lg))+'</span>')
     .replace(/(https?:\/\/[^\s<]+)/,'<span class="hl" style="word-break:break-all">$1</span>');
 }
 
@@ -1811,9 +1859,9 @@ acEl.addEventListener('mousedown',ev=>{
 // ── 발송 ──────────────────────────────────────
 window.openSend=function(id,tpl){
   const m=MEMOS.find(x=>x.__id===id);if(!m)return;
-  sendId=id;sendTpl=canTpl2(m)?2:((isCt(m)||(m.sent_log||[]).length)?1:7);   // 아직 아무것도 안 보낸 수리요청 = 📥 접수 안내 (2026-12-18)
+  sendId=id;MSGL=LANG;sendTpl=canTpl2(m)?2:((isCt(m)||(m.sent_log||[]).length)?1:7);   // 아직 아무것도 안 보낸 수리요청 = 📥 접수 안내 (2026-12-18)
   // 방문완료 + 진단결과(또는 사진)가 있으면 「방문 결과 보고서」를 먼저 고릅니다
-  if(tpl)sendTpl=tpl;else if(m.status==='done'&&rpReady(m))sendTpl=5;
+  if(tpl)sendTpl=tpl;else if(m.status==='done'&&rpReady(m))sendTpl=(MSGL==='en'?6:5);
   const _sh=document.querySelector('[data-t="sdTtl"]');
   if(_sh)_sh.textContent=isCt(m)?L('sdCt'):L('sdTtl');
   document.getElementById('sd-who').textContent=m.condo?(m.condo+(m.name?' · '+m.name:'')):(m.name||'');
@@ -1830,11 +1878,21 @@ function paintSend(){
   const ok2=canTpl2(m);
   if(!ok2&&sendTpl===2)sendTpl=1;
   const ch=m.channel||'other';
+  if(ME()&&sendTpl===5)sendTpl=6;else if(!ME()&&sendTpl===6)sendTpl=5;   // 결과 보고서는 메시지 언어에 맞춰
+  const head='<div class="mtitle mt-row"><span>'+SL('보낼 메시지를 선택하세요','Choose a message to send')+'</span>'+
+    '<span class="lgb ml-sw" title="'+SL('고객에게 보낼 메시지 언어','Message language for the customer')+'"><button type="button" data-ml="ko" class="'+(ME()?'':'on')+'">한국어</button><button type="button" data-ml="en" class="'+(ME()?'on':'')+'">English</button></span></div>';
+  const pvh='<div class="pv"><div class="pv-h">'+SL('📱 고객에게 보이는 화면','📱 What the customer sees')+'</div>';
+  const btns='<div class="sendrow">'+
+    (ch==='whatsapp'
+      ?'<button class="sb-wa" data-send="wa">'+SL('💚 왓챕 발송','💚 Send on WhatsApp')+'</button><button class="sb-cp" data-send="cp">'+SL('🔗 복사','🔗 Copy')+'</button>'
+      :(ch==='kakao'
+        ?'<button class="sb-ka" data-send="cp">'+SL('💛 카톡용 복사','💛 Copy for KakaoTalk')+'</button><button class="sb-wa" data-send="wa">'+SL('💚 왓챕으로 보내기','💚 Send via WhatsApp')+'</button>'
+        :'<button class="sb-cp" data-send="cp" style="background:var(--navy);color:#fff;border:none!important">'+SL('📋 메시지 복사','📋 Copy message')+'</button><button class="sb-wa" data-send="wa">'+SL('💚 왓챕으로 보내기','💚 Send via WhatsApp')+'</button>'))+
+    '</div><div class="pnm" id="sd-pn"></div></div>';
   // 🧺 커튼세탁 — 접수완료 / 재설치 일정 확인 / 재설치 방문 안내
   if(isCt(m)){
     if(!ok2&&sendTpl===3)sendTpl=1;
-    document.getElementById('sd-body').innerHTML=
-      '<div class="mtitle">보낼 메시지를 선택하세요</div>'+
+    document.getElementById('sd-body').innerHTML=head+
       '<div class="mc'+(sendTpl===1?' on':'')+'" data-tpl="1"><b><i></i>'+L('ct1')+'<span class="tag">'+L('ct1t')+'</span></b>'+
         '<p>'+esc(ctText(m,1))+'</p></div>'+
       '<div class="mc'+(sendTpl===2?' on':'')+(ok2?'':' off')+'" data-tpl="2"><b><i></i>'+L('ct2')+'<span class="tag">'+(ok2?L('ct2ok'):L('ct2t'))+'</span></b>'+
@@ -1843,49 +1901,36 @@ function paintSend(){
         '<p>'+(ok2?esc(ctText(m,3)):L('ctNeedDate'))+'</p></div>'+
       '<div class="mc'+(sendTpl===4?' on':'')+'" data-tpl="4"><b><i></i>'+L('ct4')+'<span class="tag">'+L('ct4t')+'</span></b>'+
         '<p>'+esc(ctText(m,4))+'</p></div>'+
-      '<div class="pv"><div class="pv-h">📱 고객에게 보이는 화면</div>'+
-        '<div class="bub">'+ctHtml(m,sendTpl)+'</div>'+
-        '<div class="sendrow">'+
-          (ch==='whatsapp'
-            ?'<button class="sb-wa" data-send="wa">💚 왓챕 발송</button><button class="sb-cp" data-send="cp">🔗 복사</button>'
-            :(ch==='kakao'
-              ?'<button class="sb-ka" data-send="cp">💛 카톡용 복사</button><button class="sb-wa" data-send="wa">💚 왓챕으로 보내기</button>'
-              :'<button class="sb-cp" data-send="cp" style="background:var(--navy);color:#fff;border:none!important">📋 메시지 복사</button><button class="sb-wa" data-send="wa">💚 왓챕으로 보내기</button>'))+
-        '</div><div class="pnm" id="sd-pn"></div></div>'+
+      pvh+'<div class="bub">'+ctHtml(m,sendTpl)+'</div>'+btns+
       '<div class="note">'+L('ctNote')+'</div>';
     return;
   }
-  document.getElementById('sd-body').innerHTML=
-    '<div class="mtitle">보낼 메시지를 선택하세요</div>'+
-    '<div class="mc'+(sendTpl===7?' on':'')+'" data-tpl="7"><b><i></i>📥 방문 접수<span class="tag">요청 받은 직후</span></b>'+
+  const rl=ME()?'en':'ko',rn=ME()?6:5,needRp=SL('진단 결과 · 사진 필요','Diagnosis or photo needed');
+  document.getElementById('sd-body').innerHTML=head+
+    '<div class="mc'+(sendTpl===7?' on':'')+'" data-tpl="7"><b><i></i>'+SL('📥 방문 접수','📥 Request received')+'<span class="tag">'+SL('요청 받은 직후','Right after the request')+'</span></b>'+
       '<p>'+esc(tplText(m,7))+'</p></div>'+
-    '<div class="mc'+(sendTpl===1?' on':'')+'" data-tpl="1"><b><i></i>① 지금 바로 방문<span class="tag">시간 표기 없음</span></b>'+
+    '<div class="mc'+(sendTpl===1?' on':'')+'" data-tpl="1"><b><i></i>'+SL('① 지금 바로 방문','① Visit right now')+'<span class="tag">'+SL('시간 표기 없음','No time shown')+'</span></b>'+
       '<p>'+esc(tplText(m,1))+'</p></div>'+
-    '<div class="mc'+(sendTpl===2?' on':'')+(ok2?'':' off')+'" data-tpl="2"><b><i></i>② 예정 시각 안내<span class="tag">'+(ok2?'방문 예정일 자동 반영':'방문 예정일 필요')+'</span></b>'+
-      '<p>'+(ok2?esc(tplText(m,2)):'방문 예정일을 입력하면 사용할 수 있습니다.')+'</p></div>'+
-    '<div class="mc'+(sendTpl===3?' on':'')+'" data-tpl="3"><b><i></i>③ 작업방문등록 안내<span class="tag">고객 확인 후 발송</span></b>'+
+    '<div class="mc'+(sendTpl===2?' on':'')+(ok2?'':' off')+'" data-tpl="2"><b><i></i>'+SL('② 예정 시각 안내','② Planned visit time')+'<span class="tag">'+(ok2?SL('방문 예정일 자동 반영','Visit date applied'):SL('방문 예정일 필요','Visit date needed'))+'</span></b>'+
+      '<p>'+(ok2?esc(tplText(m,2)):SL('방문 예정일을 입력하면 사용할 수 있습니다.','Enter a visit date to use this message.'))+'</p></div>'+
+    '<div class="mc'+(sendTpl===3?' on':'')+'" data-tpl="3"><b><i></i>'+SL('③ 작업방문등록 안내','③ Work Permit registration')+'<span class="tag">'+SL('고객 확인 후 발송','Send after customer confirms')+'</span></b>'+
       '<p>'+esc(tplText(m,3))+'</p></div>'+
     (function(){const ok=rpReady(m);
-      return '<div class="mc rpc'+(sendTpl===5?' on':'')+(ok?'':' off')+'" data-tpl="5"><b><i></i>⑤ 📄 방문 결과 보고서<span class="tag">'+(ok?'방문완료 후 발송':'진단 결과 · 사진 필요')+'</span></b>'+
-          '<p>'+(ok?esc(rpText(m,'ko')):'진단 및 결과를 입력하거나 사진을 첨부하면 사용할 수 있습니다.')+'</p>'+
-          (ok?'<a class="rp-open" href="'+esc(rpUrl(m,'ko'))+'" target="_blank" rel="noopener">👁 보고서 미리보기 ↗</a>':'')+'</div>'+
-        '<div class="mc rpc'+(sendTpl===6?' on':'')+(ok?'':' off')+'" data-tpl="6"><b><i></i>⑥ 📄 Visit report (English)<span class="tag">'+(ok?'영문 고객용':'진단 결과 · 사진 필요')+'</span></b>'+
-          '<p>'+(ok?esc(rpText(m,'en')):'진단 및 결과를 입력하거나 사진을 첨부하면 사용할 수 있습니다.')+'</p>'+
-          (ok?'<a class="rp-open" href="'+esc(rpUrl(m,'en'))+'" target="_blank" rel="noopener">👁 Preview report ↗</a>':'')+'</div>';})()+
-    '<div class="pv"><div class="pv-h">📱 고객에게 보이는 화면</div>'+
-      '<div class="bub">'+tplHtml(m,sendTpl)+'</div>'+
-      '<div class="sendrow">'+
-        (ch==='whatsapp'
-          ?'<button class="sb-wa" data-send="wa">💚 왓챕 발송</button><button class="sb-cp" data-send="cp">🔗 복사</button>'
-          :(ch==='kakao'
-            ?'<button class="sb-ka" data-send="cp">💛 카톡용 복사</button><button class="sb-wa" data-send="wa">💚 왓챕으로 보내기</button>'
-            :'<button class="sb-cp" data-send="cp" style="background:var(--navy);color:#fff;border:none!important">📋 메시지 복사</button><button class="sb-wa" data-send="wa">💚 왓챕으로 보내기</button>'))+
-      '</div><div class="pnm" id="sd-pn"></div></div>'+
-    '<div class="note">노란 부분은 자동으로 채워집니다 — 호칭은 <b>콘도명(고객명)</b>, 날짜·시각은 <b>방문 예정일/예정시각</b>에서 가져옵니다. 콘도명이나 고객명 한쪽만 있으면 있는 쪽만 들어갑니다.<br>'+
+      return '<div class="mc rpc'+(sendTpl===rn?' on':'')+(ok?'':' off')+'" data-tpl="'+rn+'"><b><i></i>'+SL('⑤ 📄 방문 결과 보고서','⑤ 📄 Visit report')+'<span class="tag">'+(ok?SL('방문완료 후 발송','Send after the visit'):needRp)+'</span></b>'+
+          '<p>'+(ok?esc(rpText(m,rl)):SL('진단 및 결과를 입력하거나 사진을 첨부하면 사용할 수 있습니다.','Enter the diagnosis or attach a photo to use this message.'))+'</p>'+
+          (ok?'<a class="rp-open" href="'+esc(rpUrl(m,rl))+'" target="_blank" rel="noopener">'+SL('👁 보고서 미리보기 ↗','👁 Preview report ↗')+'</a>':'')+'</div>';})()+
+    pvh+'<div class="bub">'+msgHtml(m,sendTpl)+'</div>'+btns+
+    '<div class="note">'+(LANG==='en'
+      ?'Highlighted parts are filled in automatically — the greeting from <b>Condo (Name)</b>, date and time from the <b>visit date / time</b>.<br>'+
+       '<b>💚 WhatsApp</b> opens with the message filled in. <b>💛 KakaoTalk</b> blocks outside auto-send, so the message is copied — just paste it in KakaoTalk.<br>'+
+       '<b>📥 Request received</b> is sent right after the request — it includes the <b>📍 progress page</b> link. <b>③ Work Permit registration</b> is sent after the customer agrees to the visit.<br>'+
+       'The <b>한국어 / English</b> switch above changes only the message language. Sending marks this request as <b>📞 Contacted</b> and keeps a send log.</div>'
+      :'노란 부분은 자동으로 채워집니다 — 호칭은 <b>콘도명(고객명)</b>, 날짜·시각은 <b>방문 예정일/예정시각</b>에서 가져옵니다. 콘도명이나 고객명 한쪽만 있으면 있는 쪽만 들어갑니다.<br>'+
       '<b>💚 왓챕</b>은 WhatsApp이 바로 열리며 메시지가 채워집니다. <b>💛 카톡</b>은 카카오톡이 외부 자동발송을 막고 있어 메시지를 복사해 드립니다 — 카톡에 붙여넣기만 하시면 됩니다.<br>'+
       '<b>📥 방문 접수</b>는 점검 요청을 받은 직후 접수 확인용으로 보냅니다 — 의뢰관리 접수완료 안내와 같은 <b>📍 진행 안내장</b> 링크가 들어갑니다 (고객은 이 링크 하나로 접수 → 일정 → 확정 → 완료를 봅니다).<br>'+
       '<b>③ 작업방문등록 안내</b>는 고객이 방문에 동의한 뒤 보내는 메시지입니다 — 회사명·차량·직원 정보가 담긴 작업방문등록 안내장 링크가 들어갑니다.<br>'+
-      '발송하면 이 요청은 <b>📞 연락완료</b>로 자동 변경되고 발송 기록이 남습니다.</div>';
+      '위 <b>한국어 / English</b> 전환은 고객에게 보낼 메시지 언어만 바꿉니다.<br>'+
+      '발송하면 이 요청은 <b>📞 연락완료</b>로 자동 변경되고 발송 기록이 남습니다.</div>');
 }
 /* ═══ 🔔 고객 앱 알림 — 메모장 메시지 발송 (2026-11-19) ═══════════════════
    · 마이페이지에서 「알림 켜기」를 한 고객이면, 왓챕 발송·카톡용 복사를 누를 때 같은 안내가 앱 알림으로도 함께 나갑니다.
@@ -1927,12 +1972,12 @@ function pnBody(txt){
 function pnUrl(m,n,cid){
   if(n===5||n===6)return '/repair?id='+encodeURIComponent(m.__id)+(n===6?'&lang=en':'');
   if((isCt(m)&&n===1)||(!isCt(m)&&n===7))return goLinkMemo(m).replace('https://happyhomecare.com.my','');   // 📥 접수 안내 → 📍 진행 안내장
-  return '/my?c='+encodeURIComponent(cid)+(isCt(m)?'':'&f=mm')+(n===6?'&lang=en':'');
+  return '/my?c='+encodeURIComponent(cid)+(isCt(m)?'':'&f=mm')+((n===6||ME())?'&lang=en':'');
 }
 async function pnSend(m,n,txt,via){
   const cid=pnCid(m);if(!cid)return null;
   const body=pnBody(txt);if(!body)return null;
-  const o={c:cid,name:String(m.name||m.condo||''),title:n===6?'Happy Home Care':'해피홈케어',body:body,url:pnUrl(m,n,cid),tpl:(isCt(m)?'memo-ct':'memo-')+n,lang:n===6?'en':'ko',src:'memo',memo_id:m.__id,created_at:nowIso()};
+  const o={c:cid,name:String(m.name||m.condo||''),title:(n===6||ME())?'Happy Home Care':'해피홈케어',body:body,url:pnUrl(m,n,cid),tpl:(isCt(m)?'memo-ct':'memo-')+n,lang:(n===6||ME())?'en':'ko',src:'memo',memo_id:m.__id,created_at:nowIso()};
   if(via)o.via=via;
   const ref=await addDoc(collection(db,'cust_push_out'),o);
   return fetch('/api/cpush',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({op:'send',id:ref.id})}).then(x=>x.json());
@@ -1958,7 +2003,7 @@ async function pnPaint(){
   if(el.dataset.at!==at||!document.body.contains(el))return;   // 그 사이 다른 메시지를 골랐으면 그리지 않음
   if(!n){el.textContent='🔕 이 고객은 아직 마이페이지에서 앱 알림을 켜지 않았습니다';return;}
   el.innerHTML='<span class="pnm-on"><b>🔔 앱 알림 켜진 고객 · 휴대폰 '+n+'대</b><br>왓챕 발송이나 복사를 누르면 아래 알림도 함께 나갑니다.'+
-    '<span class="pnm-bd"><small>'+(sendTpl===6?'Happy Home Care':'해피홈케어')+'</small>'+esc(pnBody(msgText(m,sendTpl)))+'</span>'+
+    '<span class="pnm-bd"><small>'+((sendTpl===6||ME())?'Happy Home Care':'해피홈케어')+'</small>'+esc(pnBody(msgText(m,sendTpl)))+'</span>'+
     '<button type="button" data-pn="1">🔔 앱 알림만 보내기</button></span>';
 }
 {const _ps=paintSend;paintSend=function(){_ps.apply(this,arguments);try{pnPaint();}catch(_){}};}
@@ -1978,10 +2023,12 @@ document.getElementById('sd-body').addEventListener('click',async ev=>{
 });
 document.getElementById('sd-body').addEventListener('click',async ev=>{
   if(ev.target.closest('.rp-open'))return;   // 보고서 미리보기 링크는 그대로 열립니다
+  const ml=ev.target.closest('[data-ml]');
+  if(ml){if(MSGL!==ml.dataset.ml){MSGL=ml.dataset.ml;paintSend();}return;}
   const t=ev.target.closest('[data-tpl]');
   if(t){
     const _cm=MEMOS.find(x=>x.__id===sendId);
-    if(t.classList.contains('off')){const _n=+t.dataset.tpl;toast((_n===5||_n===6)?'진단 및 결과를 입력하거나 사진을 먼저 첨부해 주세요':(isCt(_cm)?L('ctNeedDate'):'방문 예정일을 먼저 입력해 주세요'));return;}
+    if(t.classList.contains('off')){const _n=+t.dataset.tpl;toast((_n===5||_n===6)?SL('진단 및 결과를 입력하거나 사진을 먼저 첨부해 주세요','Please enter the diagnosis or attach a photo first'):(isCt(_cm)?L('ctNeedDate'):SL('방문 예정일을 먼저 입력해 주세요','Please enter the visit date first')));return;}
     sendTpl=parseInt(t.dataset.tpl,10);paintSend();return;
   }
   const b=ev.target.closest('[data-send]');if(!b)return;
