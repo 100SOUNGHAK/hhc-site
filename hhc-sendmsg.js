@@ -459,6 +459,9 @@ function sendSheet(o){
     '#cls-ov .cur b{font-size:13.5px;font-weight:900;color:#14192A;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}'+
     '#cls-ov .lg{margin-left:auto;flex:none;display:flex;background:#F6F8FC;border-radius:9px;padding:2px;gap:2px}#cls-ov .lg span{cursor:pointer;font-size:11.5px;font-weight:800;border-radius:7px;padding:6px 11px;color:#98A1B4}'+
     '#cls-ov .lg span.on{background:#0E2350;color:#fff}'+
+    '#cls-ov .lgx{display:flex;align-items:center;gap:8px;border:1.5px solid #E4E9F2;border-radius:13px;padding:7px 8px 7px 12px;margin-bottom:10px}'+   /* 🌐 보낼 언어 (2026-12-19) */
+    '#cls-ov .lgx .k{font-size:12px;font-weight:900;color:#0E2350;white-space:nowrap}#cls-ov .lgx .lg{background:#EEF1F7;border-radius:11px;padding:3px;gap:4px}'+
+    '#cls-ov .lgx .lg span{font-size:12px;font-weight:900;border-radius:9px;padding:8px 12px;white-space:nowrap}'+
     '#cls-ov .bt{display:grid;grid-template-columns:1.3fr 1.3fr 1fr 1fr 1fr;gap:7px}'+
     '#cls-ov .bt button{display:flex;align-items:center;justify-content:center;gap:5px;padding:12px 6px;font:inherit;font-size:12.5px;font-weight:900;border-radius:12px;white-space:nowrap;border:1px solid #E4E9F2;background:#fff;color:#14192A;cursor:pointer}'+
     '#cls-ov .bt .wa{background:#22c55e;border-color:#22c55e;color:#fff}#cls-ov .bt .kk{background:#FEE500;border-color:#FEE500;color:#3C1E1E}#cls-ov .bt .pn{background:#0E2350;border-color:#0E2350;color:#fff}'+
@@ -497,12 +500,13 @@ function sendSheet(o){
     if(o.read)try{o.read();}catch(_){}   // 입력 칸에 적던 값 살리기
     var cv=CH&&CHL[CH]?CH:'',chB=o.ch?'<button type="button" class="chb '+(cv?cv.toLowerCase():'n')+'" id="cls-chb" title="'+(cv?'연락 경로 : '+CHL[cv]+' (눌러서 변경)':'연락 경로 표시 (눌러서 선택)')+'">'+(cv||'＋')+'</button>':'';
     box.innerHTML='<div class="cb"><h3>'+esc(o.title)+chB+'</h3><p class="cs">'+esc(o.sub||'')+'</p>'+
+      '<div class="lgx"><span class="k">🌐 보낼 언어</span><span class="lg"><span data-l="ko" class="'+(en?'':'on')+'">🇰🇷 한국어</span><span data-l="en" class="'+(en?'on':'')+'">🇬🇧 English</span></span></div>'+
       (chMenu?'<div class="chm"><b>📞 연락 경로 표시 — 고객관리에도 같이 저장됩니다</b>'+['W','K','O',''].map(function(k){return '<button type="button" data-ch="'+k+'" class="'+(cv===k?'on':'')+'">'+(k?k+' '+CHL[k]:'– 표시 없음')+'</button>';}).join('')+'</div>':'')+
       '<div class="sec"><div class="sh"><i>1</i>이대로 발송됩니다</div><div class="bub"><div id="cls-pv">메시지 만드는 중…</div></div>'+
         '<div class="lkr"><span class="lk" id="cls-lk"></span><button type="button" class="mini" id="cls-cl">🔗 주소 복사</button></div></div>'+
       (o.extra?o.extra(en):'')+(o.hint?'<div class="ht">'+o.hint+'</div>':'')+'</div>'+
       '<div class="bar"><div class="cur"><span class="k">보낼 안내</span><b>'+esc(o.curLb||'')+'</b>'+
-        '<span class="lg"><span data-l="ko" class="'+(en?'':'on')+'">한국어</span><span data-l="en" class="'+(en?'on':'')+'">EN</span></span></div>'+
+        '<span class="k" style="margin-left:auto">'+(en?'🇬🇧 English':'🇰🇷 한국어')+'</span></div>'+
       '<div class="bt"><button type="button" class="wa" id="cls-wa" disabled>💬 WhatsApp</button><button type="button" class="kk" id="cls-kk" disabled>💛 카카오톡</button>'+
         '<button type="button" class="pn" id="cls-pn" disabled title="고객 휴대폰 앱 알림">🔔<span class="t">앱 알림</span></button>'+
         '<button type="button" id="cls-cp" disabled title="메시지 복사">📋<span class="t">복사</span></button>'+
