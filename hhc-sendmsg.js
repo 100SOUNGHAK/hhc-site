@@ -13,51 +13,23 @@
 var BASE='https://happyhomecare.com.my';
 
 // ══ 품목명 KO→EN 사전 · 문장 영문 변환 ══
-var ITEM_EN={"기타 (직접 입력)":"Other (Custom)","천정형 (카세트)":"Ceiling Cassette","FCU · 덕트형":"FCU / Duct","기타(직접 입력)":"Other (Custom)","에어컨(가정용)":"AC (Home)","매립형 (덕트)":"Ducted (Concealed)","공기청정기 청소":"Air Purifier Clean","에어컨(매장용)":"AC (Commercial)","스팀살균세척":"Steam Sterilize Clean","전체분해세척":"Full Disassembly Clean","스팀그릴세척":"Steam Grill Clean","통돌이세탁기":"Top Load","습식살균방식":"Wet Sterilize Method","완전분해세척":"Full Disassembly Clean","카페트 세탁":"Carpet Clean","콘센트 교체":"Socket/Outlet Replacement","드럼세탁기":"Front Load (Drum)","공기청정기":"Air Purifier","기타서비스":"Other Services","벽걸이형":"Wall-mounted","기본세척":"Basic Clean","약품세척":"Chemical Clean","분해세척":"Disassembly Clean","매트리스":"Mattress","건식방식":"Dry Method","현장세탁":"On-site Wash","수거세탁":"Take-away Wash","주방후드":"Kitchen Hood","간이청소":"Quick Clean","분해청소":"Disassembly Clean","식탁의자":"Dining Chair","스팀세탁":"Steam Clean","전등교체":"Light Replacement","화학세척":"Chemical Clean","실외기":"Outdoor Unit","세탁기":"Washing Machine","I 형":"I-Shape","L 형":"L-Shape","건조기":"Dryer","냉장고":"Refrigerator","단문형":"Single Door","양문형":"Double Door","실링팬":"Ceiling Fan","카페트":"Carpet","서비스":"Service","쇼파":"Sofa","커튼":"Curtain"};
+var ITEM_EN={"기타 (직접 입력)":"Other (Custom)","천정형 (카세트)":"Ceiling Cassette","FCU · 덕트형":"FCU / Duct","기타(직접 입력)":"Other (Custom)","에어컨(가정용)":"AC (Home)","매립형 (덕트)":"Ducted (Concealed)","공기청정기 청소":"Air Purifier Clean","에어컨(매장용)":"AC (Commercial)","스팀살균세척":"Steam Sterilize Clean","전체분해세척":"Full Disassembly Clean","스팀그릴세척":"Steam Grill Clean","통돌이세탁기":"Top Load","습식살균방식":"Wet Sterilize Method","완전분해세척":"Full Disassembly Clean","카페트 세탁":"Carpet Clean","콘센트 교체":"Socket/Outlet Replacement","드럼세탁기":"Front Load (Drum)","공기청정기":"Air Purifier","기타서비스":"Other Services","벽걸이형":"Wall-mounted","기본세척":"Basic Clean","약품세척":"Chemical Clean","분해세척":"Disassembly Clean","매트리스":"Mattress","건식방식":"Dry Method","현장세탁":"On-site Wash","수거세탁":"Take-away Wash","주방후드":"Kitchen Hood","간이청소":"Quick Clean","분해청소":"Disassembly Clean","식탁의자":"Dining Chair","스팀세탁":"Steam Clean","전등교체":"Light Replacement","화학세척":"Chemical Clean","실외기":"Outdoor Unit","세탁기":"Washing Machine","I 형":"I-Shape","L 형":"L-Shape","건조기":"Dryer","냉장고":"Refrigerator","단문형":"Single Door","양문형":"Double Door","실링팬":"Ceiling Fan","카페트":"Carpet","서비스":"Service","쇼파":"Sofa","커튼":"Curtain","약식 스팀 살균":"Light Steam Sanitizing","에어컨 재설치":"Air-Cond Reinstallation","에어컨 이전설치":"Air-Cond Relocation","에어컨 설치":"Air-Cond Installation","재설치":"Reinstallation","이전설치":"Relocation","에어컨":"Air-Cond","설치":"Installation","철거":"Dismantling","수리":"Repair","점검":"Inspection","청소":"Cleaning","세척":"Cleaning","교체":"Replacement","일반 청소":"General Cleaning","일반청소":"General Cleaning","정기 청소":"Regular Cleaning","정기청소":"Regular Cleaning","입주 청소":"Move-in Cleaning","입주청소":"Move-in Cleaning","이사 청소":"Move-out Cleaning","이사청소":"Move-out Cleaning","대청소":"Deep Cleaning","기본청소":"Basic Cleaning","기본 청소":"Basic Cleaning","화학청소":"Chemical Cleaning","스팀청소":"Steam Cleaning","방충망 교체":"Insect Screen Replacement","방충망":"Insect Screen","전기 수리":"Electrical Repair","전기수리":"Electrical Repair","전기":"Electrical","배관 수리":"Piping Repair","배관":"Piping","누수":"Water Leak","타일 줄눈 시공":"Tile Grouting","줄눈 시공":"Grouting","줄눈":"Grout","타일":"Tile","실리콘 시공":"Silicone Sealing","실리콘":"Silicone","도배":"Wallpapering","페인트":"Painting","도색":"Painting","방수":"Waterproofing","시공":"Work","가구 조립":"Furniture Assembly","조립":"Assembly","기타 서비스":"Other Service","기본":"Basic","화학":"Chemical","스팀":"Steam"};
 var _IEK=Object.keys(ITEM_EN).sort(function(a,b){return b.length-a.length;});
 // ═══ 📝 메모장 문장 영문 변환 ═══
 // 관리자가 영문(증상 English)을 적지 않은 메모라도 영문 발송 시 한국어가 그대로 나가지 않도록,
 // 메모장(memo-admin) · 고객 마이페이지(my.html)와 똑같은 사전으로 변환합니다.
-const RP_EN={
-  '에어컨 냉방이 안됨':'air-con is not cooling','냉방이 안됨':'not cooling','냉방 안됨':'not cooling',
-  '바람이 안나옴':'no air coming out','바람이 약함':'weak airflow','풍량이 약함':'weak airflow',
-  '물이 샘':'water leaking','물 샘':'water leaking','물이 떨어짐':'water dripping','물떨어짐':'water dripping',
-  '누수':'water leak','소음이 남':'making noise','소음':'noise','시끄러움':'noisy',
-  '냄새가 남':'bad smell','냄새':'smell','곰팡이':'mould','얼음이 얼음':'icing up','결빙':'icing up',
-  '리모컨':'remote control','작동 안함':'not working','작동안함':'not working','작동이 안됨':'not working',
-  '전원이 안들어옴':'no power','전원':'power','실외기':'outdoor unit','실내기':'indoor unit',
-  '에어컨':'air-con','세탁기':'washing machine','건조기':'dryer','냉장고':'refrigerator',
-  '공기청정기':'air purifier','실링팬':'ceiling fan','주방후드':'kitchen hood',
-  '필터':'filter','청소':'cleaning','세척':'cleaning','점검':'inspection','수리':'repair',
-  '교체 완료':'replaced','교체':'replacement','냉매 보충':'refrigerant top-up','냉매':'refrigerant',
-  '가스 충전':'gas charging','가스':'gas','충전':'charging','보충':'top-up','누설':'leak',
-  '배관':'piping','드레인 배관':'drain piping','드레인':'drain','배수':'drainage','급수':'water supply',
-  '탈수':'spin','팬모터':'fan motor','컴프레서':'compressor','콘덴서':'condenser',
-  '기판':'PCB','캐패시터':'capacitor','센서':'sensor','온도':'temperature','습도':'humidity',
-  '진동':'vibration','떨림':'shaking','차단기':'breaker','누전':'electrical leakage',
-  '배선':'wiring','콘센트':'socket','전등':'light','타공':'drilling','거치대':'bracket',
-  '부품 주문':'part ordered','부품':'part','재방문':'revisit','방문':'visit',
-  '정상 작동':'working normally','정상':'normal','이상 없음':'no issue found','이상없음':'no issue found',
-  '완료':'completed','확인':'checked','조치':'action taken','처리':'handled',
-  '설치':'installation','철거':'removal','이전':'relocation','재설치':'reinstallation',
-  '분해':'disassembly','조립':'reassembly','약품':'chemical','스팀':'steam','고압':'high-pressure',
-  '벽걸이형':'wall-mounted','천정형':'ceiling cassette','매립형':'ducted',
-  '및':'and','또는':'or','후':'after','전':'before','필요':'needed','예정':'scheduled',
-  '요청':'request','고객':'customer','대기':'pending','완료됨':'completed',
-  '거실':'living room','안방':'master bedroom','침실':'bedroom','작은방':'small room','방':'room',
-  '주방':'kitchen','화장실':'bathroom','욕실':'bathroom','베란다':'balcony','사무실':'office',
-  '매장':'shop','위층':'upstairs','아래층':'downstairs','전체':'all','일부':'some',
-  '심함':'severe','약간':'slight','가끔':'intermittent','계속':'continuous','간헐적':'intermittent',
-  '발생':'occurring','되지 않음':'not working','안 됨':'not working','안됨':'not working',
-  '재발':'recurring','임시':'temporary','영구':'permanent','견적':'quotation','추가':'additional'
-};
+const RP_EN={"에어컨 냉방이 안됨":"air-con is not cooling","냉방이 안됨":"not cooling","냉방 안됨":"not cooling","바람이 안나옴":"no air coming out","바람이 약함":"weak airflow","풍량이 약함":"weak airflow","물이 샘":"water leaking","물 샘":"water leaking","물이 떨어짐":"water dripping","물떨어짐":"water dripping","누수":"water leak","소음이 남":"making noise","소음":"noise","시끄러움":"noisy","냄새가 남":"bad smell","냄새":"smell","곰팡이":"mould","얼음이 얼음":"icing up","결빙":"icing up","리모컨":"remote control","작동 안함":"not working","작동안함":"not working","작동이 안됨":"not working","전원이 안들어옴":"no power","전원":"power","실외기":"outdoor unit","실내기":"indoor unit","에어컨":"air-con","세탁기":"washing machine","건조기":"dryer","냉장고":"refrigerator","공기청정기":"air purifier","실링팬":"ceiling fan","주방후드":"kitchen hood","필터":"filter","청소":"cleaning","세척":"cleaning","점검":"inspection","수리":"repair","교체 완료":"replaced","교체":"replacement","냉매 보충":"refrigerant top-up","냉매":"refrigerant","가스 충전":"gas charging","가스":"gas","충전":"charging","보충":"top-up","누설":"leak","배관":"piping","드레인 배관":"drain piping","드레인":"drain","배수":"drainage","급수":"water supply","탈수":"spin","팬모터":"fan motor","컴프레서":"compressor","콘덴서":"condenser","기판":"PCB","캐패시터":"capacitor","센서":"sensor","온도":"temperature","습도":"humidity","진동":"vibration","떨림":"shaking","차단기":"breaker","누전":"electrical leakage","배선":"wiring","콘센트":"socket","전등":"light","타공":"drilling","거치대":"bracket","부품 주문":"part ordered","부품":"part","재방문":"revisit","방문":"visit","정상 작동":"working normally","정상":"normal","이상 없음":"no issue found","이상없음":"no issue found","완료":"completed","확인":"checked","조치":"action taken","처리":"handled","설치":"installation","철거":"removal","이전":"relocation","재설치":"reinstallation","분해":"disassembly","조립":"reassembly","약품":"chemical","스팀":"steam","고압":"high-pressure","벽걸이형":"wall-mounted","천정형":"ceiling cassette","매립형":"ducted","및":"and","또는":"or","후":"after","전":"before","필요":"needed","예정":"scheduled","요청":"request","고객":"customer","대기":"pending","완료됨":"completed","거실":"living room","안방":"master bedroom","침실":"bedroom","작은방":"small room","방":"room","주방":"kitchen","화장실":"bathroom","욕실":"bathroom","베란다":"balcony","사무실":"office","매장":"shop","위층":"upstairs","아래층":"downstairs","전체":"all","일부":"some","심함":"severe","약간":"slight","가끔":"intermittent","계속":"continuous","간헐적":"intermittent","발생":"occurring","되지 않음":"not working","안 됨":"not working","안됨":"not working","재발":"recurring","임시":"temporary","영구":"permanent","견적":"quotation","추가":"additional","물 떨어짐":"water dripping","물샘":"water leak","펌프":"pump","모터":"motor","교체수리":"replacement & repair","전기":"electrical","전선":"cable","전구":"bulb","전자레인지":"microwave","방충망":"insect screen","방수":"waterproofing","후드":"hood","타일":"tile","줄눈":"grout","시공":"work","실리콘":"silicone","도배":"wallpapering","페인트":"painting","도색":"painting","일반":"general","정기":"regular","입주":"move-in","이사":"move-out","대청소":"deep cleaning","기본":"basic","화학":"chemical"};
 const _RPK=Object.keys(RP_EN).sort(function(a,b){return b.length-a.length;});
-function toEn(t){
+function _rpRep(t,k,v){if(k.length>1)return t.split(k).join(v);return t.replace(new RegExp('(^|[^\uAC00-\uD7A3])'+k+'(?=$|[^\uAC00-\uD7A3]|(?:에서|에|은|는|이|가|을|를|도|의|으로|로)(?![\uAC00-\uD7A3]))','g'),function(m,p){return p+v;});}   // 2026-12-19
+function _toEnRaw(t){
   t=String(t||'');
   if(!/[\uAC00-\uD7A3]/.test(t))return t;      // 이미 영문이면 그대로
-  for(var i=0;i<_RPK.length;i++){if(t.indexOf(_RPK[i])>=0)t=t.split(_RPK[i]).join(RP_EN[_RPK[i]]);}
+  for(var i=0;i<_RPK.length;i++){if(t.indexOf(_RPK[i])>=0)t=_rpRep(t,_RPK[i],RP_EN[_RPK[i]]);}
   t=t.replace(/(\d+)\s*\uB300(?![\uAC00-\uD7A3])/g,function(m,q){return q+(q==='1'?' unit':' units');});
   t=t.replace(/(\d+)\s*\uAC1C(?![\uAC00-\uD7A3])/g,function(m,q){return q+(q==='1'?' item':' items');});
+  return t;
+}
+function _toEnTidy(t){
   // 남은 한국어 조사·어미를 정리합니다
   t=t.replace(/[\uAC00-\uD7A3]+/g,' ')
      .replace(/\s{2,}/g,' ')
@@ -67,6 +39,7 @@ function toEn(t){
      .trim();
   return t;
 }
+function toEn(t){t=String(t||'');if(!/[\uAC00-\uD7A3]/.test(t))return t;return _toEnTidy(_toEnRaw(t));}
 function trItemsEn(s){
   if(s==null)return s;
   s=String(s);
@@ -79,7 +52,10 @@ function trItemsEn(s){
 
 // 영문 발송 품목명 — 사전(trItemsEn)에 없는 말이 남으면 문장 사전(toEn)으로 한 번 더 바꿔
 // 영문 문구에 한글이 섞여 나가지 않게 합니다.
-function sEnIt(x){var t=trItemsEn(String(x||''));if(/[가-힣]/.test(t))t=toEn(t);return t;}
+// 2026-12-19 : 품목을 하나씩(쉼표·줄바꿈·· 로 나눠) 바꾸고, 사전에 없는 한글이 남으면 그 품목은
+//   뜻이 틀린 영어 대신 원래 한글 이름을 그대로 둡니다 (예: 전기 수리 → before repair 같은 오역 방지)
+function _sEnOne(o){var t=trItemsEn(o);if(!/[가-힣]/.test(t))return t;var c=_toEnRaw(t);return /[가-힣]/.test(c)?o:_toEnTidy(c);}
+function sEnIt(x){return String(x==null?'':x).split(/(\s*(?:[,\n·]|\s\/\s)\s*)/).map(function(seg,i){return (i%2||!seg.trim())?seg:_sEnOne(seg);}).join('');}
 
 // ══ 품목 아이콘 ══
 const RQ_ICON_KW=[
