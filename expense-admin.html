@@ -327,6 +327,20 @@ body.gx-on{padding-bottom:calc(96px + env(safe-area-inset-bottom))}
 .vd-card .xl{padding:0 6px 6px}
 .vd-bank{padding:4px 14px 14px;font-size:13.5px;color:#3A4458;line-height:1.5}
 .vd-bank b{color:var(--pnavy)}
+.hl-st{display:flex;gap:6px;margin:-2px 0 4px;overflow-x:auto;scrollbar-width:none}
+.hl-st::-webkit-scrollbar{display:none}
+.hl-st .xt b{font-weight:800;margin-left:3px;font-variant-numeric:tabular-nums;opacity:.75}
+.hc-g span.pd{background:#E3F4F1;color:#0F766E}
+.hc-g span.up{background:#FDECEC;color:#B42318}
+.vd-pay{background:#fff;border-radius:14px;box-shadow:var(--e1);padding:12px 14px;margin-top:10px}
+.vd-pay-h{display:flex;justify-content:space-between;align-items:center;font-size:13.5px;font-weight:800;color:var(--pnavy)}
+.vd-pay-h small{font-size:11.5px;color:#98A1B4;font-weight:700}
+.vd-pay-sel{display:flex;background:#E6EAF2;border-radius:12px;padding:4px;margin-top:8px}
+.vd-pay-sel button{flex:1;border:none;background:none;border-radius:9px;padding:10px 6px;font-size:13.5px;font-weight:700;color:#6B7487}
+.vd-pay-sel button.on.up{background:#fff;color:#B42318;box-shadow:0 1px 3px rgba(11,24,51,.14)}
+.vd-pay-sel button.on.pd{background:#0F766E;color:#fff;box-shadow:0 1px 3px rgba(11,24,51,.14)}
+.vd-pay-d{display:flex;align-items:center;gap:8px;margin-top:10px;font-size:12.5px;font-weight:700;color:#5A6478}
+.vd-pay-d input{flex:1;min-width:0;padding:8px 10px;font-size:13.5px}
 .vd-docbox{background:#fff;border-radius:12px;box-shadow:var(--e1);padding:12px;overflow:hidden}
 #view-body{width:740px;transform-origin:0 0}
 .vd-ft{display:grid;grid-template-columns:repeat(6,1fr);gap:4px;padding:8px 8px calc(8px + env(safe-area-inset-bottom));border-top:1px solid #EEF1F6;background:#fff}
@@ -565,6 +579,7 @@ body.gx-on{padding-bottom:calc(96px + env(safe-area-inset-bottom))}
       <input id="hl-q" type="search" placeholder="제목 · 품목 · 비고 검색" oninput="renderClaimList()">
       <button class="xt" onclick="exportCSV()" id="csv-btn-lbl">CSV 저장</button>
     </div>
+    <div class="hl-st" id="hl-st"></div>
     <div id="claim-list"></div>
   </div>
 
@@ -2003,6 +2018,24 @@ window.viewClaim=async function(id){
 };
 // ═══ 청구서 상세 (2026-11-20) ═══
 var hlOrder=[],viewOrder=[],viewSeg='items',vdLang='ko';
+// 지급 상태 (2026-12-20): expense_claims 문서의 paid(true/false) · paidDate(YYYY-MM-DD). 값이 없으면 미지급.
+var hlSt='all';
+window.setHlSt=function(v){hlSt=v;renderClaimList();};
+window.setClaimPaid=async function(paid){
+  var id=currentViewId;if(!id)return;
+  var c=claims.find(function(x){return x._id===id;});if(!c)return;
+  if(!!c.paid===paid)return;
+  var isEn=vdLang==='en';
+  try{
+    await DB.collection('expense_claims').doc(id).update(paid?{paid:true,paidDate:todayStr()}:{paid:false,paidDate:null});
+    showToast(paid?(isEn?'Marked as paid':'지급 완료로 바꿨습니다'):(isEn?'Marked as unpaid':'미지급으로 바꿨습니다'));
+  }catch(e){showToast((isEn?'Save failed: ':'저장 실패: ')+(e.code||e.message||e));}
+};
+window.setClaimPaidDate=async function(v){
+  var id=currentViewId;if(!id||!v)return;
+  try{await DB.collection('expense_claims').doc(id).update({paidDate:v});showToast(vdLang==='en'?'Paid date saved':'지급일을 저장했습니다');}
+  catch(e){showToast((vdLang==='en'?'Save failed: ':'저장 실패: ')+(e.code||e.message||e));}
+};
 // 청구서 상세 팝업 전용 한글/EN 전환 (화면 전체 언어와 따로) — 인쇄·PDF·이미지·왓츠앱도 이 언어로
 function vdStatic(){
   var en=vdLang==='en';
@@ -2068,7 +2101,12 @@ function _renderViewDetail(){
     +'<div class="vd-meta"><div><div class="l">'+(isEn?'Claim date':'청구일')+'</div><div class="v">'+escH(c.claimDate||'—')+'</div></div>'
     +'<div><div class="l">'+(isEn?'Period':'대상 기간')+'</div><div class="v">'+period+'</div></div>'
     +'<div><div class="l">'+(isEn?'Items':'항목')+'</div><div class="v">'+items.length+(isEn?'':'건')+'</div></div>'
-    +'<div><div class="l">'+(isEn?'Receipts':'영수증')+'</div><div class="v">'+nPh+(isEn?'':'장')+(c.withPhotos===false?(isEn?' (not attached)':' (첨부 안 함)'):'')+'</div></div></div></div>';
+    +'<div><div class="l">'+(isEn?'Receipts':'영수증')+'</div><div class="v">'+nPh+(isEn?'':'장')+(c.withPhotos===false?(isEn?' (not attached)':' (첨부 안 함)'):'')+'</div></div></div></div>'
+    +'<div class="vd-pay"><div class="vd-pay-h">'+(isEn?'Payment status':'지급 상태')+'<small>'+(c.paid?(isEn?'Paid':'지급 완료')+(c.paidDate?' · '+escH(c.paidDate):''):(isEn?'Not paid yet':'아직 지급 전'))+'</small></div>'
+    +'<div class="vd-pay-sel"><button class="up'+(c.paid?'':' on')+'" onclick="setClaimPaid(false)">'+(isEn?'Unpaid':'미지급')+'</button>'
+    +'<button class="pd'+(c.paid?' on':'')+'" onclick="setClaimPaid(true)">✓ '+(isEn?'Paid':'지급 완료')+'</button></div>'
+    +(c.paid?'<div class="vd-pay-d"><span>'+(isEn?'Paid on':'지급일')+'</span><input type="date" value="'+escH(c.paidDate||'')+'" onchange="setClaimPaidDate(this.value)"></div>':'')
+    +'</div>';
   // 품목별 합계
   var cs={};items.forEach(function(i){cs[i.cat]=(cs[i.cat]||0)+(parseFloat(i.amount)||0);});
   var ck=Object.keys(cs).sort(function(a,b){return cs[b]-cs[a];});var mx=ck.length?cs[ck[0]]:1;
@@ -2447,8 +2485,16 @@ function renderClaimList(){
     var hay=[c.title,c.claimDate].concat((c.items||[]).map(function(i){return [i.cat,CATS_EN[i.cat]||'',i.note,String(i.amount)].join(' ');})).join(' ').toLowerCase();
     return hay.indexOf(q)>=0;
   });
+  // 지급 상태 필터
+  var nPd=yc.filter(function(c){return !!c.paid;}).length,nUp=yc.length-nPd;
+  var upSum=yc.reduce(function(s,c){return s+(c.paid?0:(c.total||0));},0);
+  $('hl-st').innerHTML=[['all',isEn?'All':'전체',yc.length],['up',isEn?'Unpaid':'미지급',nUp],['pd',isEn?'Paid':'지급 완료',nPd]].map(function(o){
+    return '<button class="xt'+(hlSt===o[0]?' on':'')+'" onclick="setHlSt(\''+o[0]+'\')">'+o[1]+'<b>'+o[2]+'</b></button>';
+  }).join('')+(nUp?'<span style="flex:none;align-self:center;margin-left:auto;font-size:12px;font-weight:700;color:#B42318;white-space:nowrap">'+(isEn?'Unpaid ':'미지급 ')+fmtAmt(upSum)+'</span>':'');
+  if(hlSt==='up')yc=yc.filter(function(c){return !c.paid;});
+  else if(hlSt==='pd')yc=yc.filter(function(c){return !!c.paid;});
   hlOrder=yc.map(function(c){return c._id;});
-  if(!yc.length){el.innerHTML='<div class="empty">'+(q?(isEn?'No matching claims':'검색 결과가 없습니다'):(isEn?'No claims for '+selYear:selYear+'년 청구서 없음'))+'</div>';return;}
+  if(!yc.length){el.innerHTML='<div class="empty">'+(hlSt!=='all'&&!q?(hlSt==='up'?(isEn?'No unpaid claims':'미지급 청구서가 없습니다'):(isEn?'No paid claims':'지급 완료된 청구서가 없습니다')):q?(isEn?'No matching claims':'검색 결과가 없습니다'):(isEn?'No claims for '+selYear:selYear+'년 청구서 없음'))+'</div>';return;}
   var html='',mk=null,buf=[];
   function flush(){
     if(!buf.length)return;
@@ -2474,7 +2520,7 @@ function hcCard(c){
     +'<div class="hc-d"><b>'+(cd[2]?+cd[2]:'—')+'</b><span>'+(cd[1]?(isEn?['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'][+cd[1]-1]:(+cd[1])+'월'):'')+'</span></div>'
     +'<div class="hc-m"><div class="hc-t">'+escH(c.title||(isEn?'(No title)':'(제목 없음)'))+'</div>'
     +'<div class="hc-s">'+escH(cats)+(period?' · '+period:'')+'</div>'
-    +'<div class="hc-g"><span>'+items.length+(isEn?' items':'건')+'</span>'
+    +'<div class="hc-g">'+(c.paid?'<span class="pd">✓ '+(isEn?'Paid':'지급 완료')+'</span>':'<span class="up">'+(isEn?'Unpaid':'미지급')+'</span>')+'<span>'+items.length+(isEn?' items':'건')+'</span>'
       +(nPh?'<span class="ok">🧾 '+nPh+(isEn?'':'장')+'</span>':'')
       +(noPh?'<span class="w">'+(isEn?'No receipt ':'영수증 없음 ')+noPh+(isEn?'':'건')+'</span>':'')+'</div></div>'
     +'<div class="hc-a"><b>'+fmtAmt(c.total)+'</b><i>›</i></div></div>';
@@ -2532,11 +2578,11 @@ window.exportAccCSV=exportAccCSV;
 function exportCSV(){
   var yc=claims.filter(function(c){return(c.claimDate||'').startsWith(String(selYear));});
   if(!yc.length){showToast('내보낼 데이터가 없습니다');return;}
-  var rows=[['청구서 제목','청구일자','청구대상기간','일자','품목','금액','비고']];
+  var rows=[['청구서 제목','청구일자','청구대상기간','지급상태','지급일','일자','품목','금액','비고']];
   yc.forEach(function(c){
     var period=(c.periodStart||'')&&(c.periodEnd||'')?c.periodStart+' ~ '+c.periodEnd:'';
     (c.items||[]).forEach(function(it){
-      rows.push([c.title||'',c.claimDate||'',period,mdFromDate(it.date),it.cat||'',it.amount||0,it.note||'']);
+      rows.push([c.title||'',c.claimDate||'',period,c.paid?'지급 완료':'미지급',c.paid?(c.paidDate||''):'',mdFromDate(it.date),it.cat||'',it.amount||0,it.note||'']);
     });
   });
   var csv=rows.map(function(r){
