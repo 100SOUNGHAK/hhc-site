@@ -341,6 +341,16 @@ body.gx-on{padding-bottom:calc(96px + env(safe-area-inset-bottom))}
 .vd-pay-sel button.on.pd{background:#0F766E;color:#fff;box-shadow:0 1px 3px rgba(11,24,51,.14)}
 .vd-pay-d{display:flex;align-items:center;gap:8px;margin-top:10px;font-size:12.5px;font-weight:700;color:#5A6478}
 .vd-pay-d input{flex:1;min-width:0;padding:8px 10px;font-size:13.5px}
+.acc-pay{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:-4px 0 14px}
+.acc-pay>div{background:#fff;border-radius:12px;box-shadow:var(--e1);padding:10px 12px;border-left:4px solid #0F766E}
+.acc-pay>div.up{border-left-color:#B42318}
+.acc-pay .l{font-size:11.5px;font-weight:700;color:#5A6478}
+.acc-pay .v{font-size:15.5px;font-weight:800;color:var(--pnavy);font-variant-numeric:tabular-nums;margin-top:2px;white-space:nowrap}
+.acc-pay .n{font-size:11px;font-weight:700;color:#98A1B4;margin-top:1px}
+.acc-pay>div.up .v{color:#B42318}
+.acc-st{display:inline-block;font-size:10.5px;font-weight:700;border-radius:6px;padding:2px 7px;margin-top:4px}
+.acc-st.pd{background:#E3F4F1;color:#0F766E}
+.acc-st.up{background:#FDECEC;color:#B42318}
 .vd-docbox{background:#fff;border-radius:12px;box-shadow:var(--e1);padding:12px;overflow:hidden}
 #view-body{width:740px;transform-origin:0 0}
 .vd-ft{display:grid;grid-template-columns:repeat(6,1fr);gap:4px;padding:8px 8px calc(8px + env(safe-area-inset-bottom));border-top:1px solid #EEF1F6;background:#fff}
@@ -592,6 +602,7 @@ body.gx-on{padding-bottom:calc(96px + env(safe-area-inset-bottom))}
       <span class="total-lbl" id="acc-total-lbl">선택 연도 총 청구금액</span>
       <span class="total-val" id="acc-year-total">RM 0.00</span>
     </div>
+    <div class="acc-pay" id="acc-pay"></div>
     <div class="card">
       <div class="card-hdr" id="acc-month-hdr">월별 청구 현황</div>
       <div class="card-body" id="acc-month-body"></div>
@@ -2378,15 +2389,21 @@ function renderAccounting(){
   var yc=claims.filter(function(c){return accDateKeyOf(c).startsWith(String(accSelYear));});
   var yearTotal=yc.reduce(function(s,c){return s+(c.total||0);},0);
   $('acc-year-total').textContent=fmtAmt(yearTotal);
+  // 지급 상태 요약 (2026-12-20)
+  var pdC=yc.filter(function(c){return !!c.paid;}),upC=yc.filter(function(c){return !c.paid;});
+  function sumT(a){return a.reduce(function(s,c){return s+(c.total||0);},0);}
+  $('acc-pay').innerHTML=yc.length?('<div><div class="l">✓ '+(isEn?'Paid':'지급 완료')+'</div><div class="v">'+fmtAmt(sumT(pdC))+'</div><div class="n">'+(isEn?pdC.length+(pdC.length===1?' claim':' claims'):pdC.length+'건')+'</div></div>'
+    +'<div class="up"><div class="l">'+(isEn?'Unpaid':'미지급')+'</div><div class="v">'+fmtAmt(sumT(upC))+'</div><div class="n">'+(isEn?upC.length+(upC.length===1?' claim':' claims'):upC.length+'건')+'</div></div>'):'';
 
   var monthNames=isEn?['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec']:['1월','2월','3월','4월','5월','6월','7월','8월','9월','10월','11월','12월'];
   var monthTotals={};
   yc.forEach(function(c){
     var m=accDateKeyOf(c).slice(5,7);
     if(!m)return;
-    if(!monthTotals[m])monthTotals[m]={total:0,count:0};
+    if(!monthTotals[m])monthTotals[m]={total:0,count:0,up:0,upAmt:0};
     monthTotals[m].total+=(c.total||0);
     monthTotals[m].count+=1;
+    if(!c.paid){monthTotals[m].up+=1;monthTotals[m].upAmt+=(c.total||0);}
   });
   var monthKeys=Object.keys(monthTotals).sort(function(a,b){return b-a;});
   var mb=$('acc-month-body');
@@ -2396,7 +2413,7 @@ function renderAccounting(){
       var mi=parseInt(mk)-1;
       return '<div>'+
         '<div class="pending-item" style="cursor:pointer" onclick="toggleAccMonthDetail(\''+mk+'\')">'+
-          '<div class="pi-info"><div class="pi-cat">'+monthNames[mi]+'</div><div class="pi-date">'+(isEn?monthTotals[mk].count+' claims':'청구서 '+monthTotals[mk].count+'건')+'</div><div class="acc-bar"><i style="width:'+(yearTotal?Math.max(3,Math.round(monthTotals[mk].total/Math.max.apply(null,monthKeys.map(function(x){return monthTotals[x].total;}))*100)):0)+'%"></i></div></div>'+
+          '<div class="pi-info"><div class="pi-cat">'+monthNames[mi]+'</div><div class="pi-date">'+(isEn?monthTotals[mk].count+' claims':'청구서 '+monthTotals[mk].count+'건')+'</div>'+(monthTotals[mk].up?'<span class="acc-st up">'+(isEn?'Unpaid '+monthTotals[mk].up+' · ':'미지급 '+monthTotals[mk].up+'건 · ')+fmtAmt(monthTotals[mk].upAmt)+'</span>':'<span class="acc-st pd">✓ '+(isEn?'All paid':'모두 지급 완료')+'</span>')+'<div class="acc-bar"><i style="width:'+(yearTotal?Math.max(3,Math.round(monthTotals[mk].total/Math.max.apply(null,monthKeys.map(function(x){return monthTotals[x].total;}))*100)):0)+'%"></i></div></div>'+
           '<div class="pi-amt">'+fmtAmt(monthTotals[mk].total)+'</div>'+
         '</div>'+
         '<div id="acc-month-detail-'+mk+'" class="hidden" style="margin:-3px 0 7px 12px;padding-left:8px;border-left:2px solid var(--bdr)"></div>'+
@@ -2445,7 +2462,7 @@ window.toggleAccMonthDetail=function(mk){
     var isEn=curLang==='en';
     var yc=(window._accMonthClaims||[]).filter(function(c){return accDateKeyOf(c).slice(5,7)===mk;});
     el.innerHTML=yc.map(function(c){
-      return '<div style="padding:6px 0;font-size:12px;color:var(--txt2);cursor:pointer" onclick="viewClaim(\''+c._id+'\')">'+c.title+' — '+fmtAmt(c.total)+' <span style="color:var(--gray);font-size:10.5px">('+(c.claimDate||'')+')</span></div>';
+      return '<div style="padding:6px 0;font-size:12px;color:var(--txt2);cursor:pointer" onclick="viewClaim(\''+c._id+'\')">'+escH(c.title)+' — '+fmtAmt(c.total)+' <span style="color:var(--gray);font-size:10.5px">('+(c.claimDate||'')+')</span> <span class="acc-st '+(c.paid?'pd">✓ '+(isEn?'Paid':'지급 완료'):'up">'+(isEn?'Unpaid':'미지급'))+'</span></div>';
     }).join('')||'<div class="empty" style="padding:10px 0">'+(isEn?'No records':'내역 없음')+'</div>';
     el.dataset.filled='1';
   }
