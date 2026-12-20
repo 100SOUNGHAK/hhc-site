@@ -16,9 +16,12 @@
 //      서비스 인보이스 payments 의 {kind:'dep', amt, bk} 줄 → off(보증금 상계)로 따로, 입금(paid)에서 뺌
 //        단, 그 예약(bk)의 영수 인보이스가 없으면(예전 방식) 그 금액은 그대로 입금으로 둠 → 입금이 빠지지 않게
 //      payments 는 서버에서 kind·amt 로만 계산하고, 앱에는 합계(off)만 보냄
+//  · ✏️ 상태 바꾸기 (2026-12-20) — POST /api/acct  {k: 관리자 열쇠(admin_key)만, doc: 인보이스 문서ID, st: billing|paid|overdue}
+//      인보이스 화면(hhc-invoice)의 상태 바꾸기와 똑같이 status 만 고치고, paid 면 paidDate=오늘(말레이시아)을 함께 넣는다.
+//      직원 열쇠로는 바꿀 수 없다(보기만). 없는 문서는 만들지 않는다.
 //  · 속도: 인보이스 전체를 필요한 칸만(mask) 가볍게 받아 서버 인스턴스에 60초 기억.
 // ─────────────────────────────────────────────────────────────────────────────
-import { getDoc, listAll, json, fail, rateLimited } from './_lib/fs.js';
+import { getDoc, listAll, patchDoc, json, fail, rateLimited, originAllowed } from './_lib/fs.js';
 
 const MASK = ['id', 'date', 'status', 'total', 'paidAmount', 'creditUse', 'voucherAmt', 'pointUse', 'currency',
   'customer.name', '_t.tax', 'cust_hidden', 'dep_receipt', 'dep_bk', 'payments'];
@@ -107,6 +110,32 @@ export async function onRequestGet(context){
     }
     rows.sort((a, b) => b.date.localeCompare(a.date) || b.id.localeCompare(a.id));
     return json({ ok: true, staff: isAdmin ? '' : String(staff.name || ''), admin: isAdmin, zero: showZero, zeroSet: st.zero === true, from, to, rows });
+  }catch(e){
+    return fail(e.message === 'env-missing' ? 'server-not-configured' : 'server-error', 500);
+  }
+}
+
+export async function onRequestPost(context){
+  const { request, env } = context;
+  if (!originAllowed(request)) return fail('forbidden', 403);
+  if (rateLimited(request, 'acct-st', 30)) return fail('too many requests', 429);
+  let b; try { b = await request.json(); } catch (e) { return fail('bad request', 400); }
+  const k = String((b && b.k) || '').trim().slice(0, 80);
+  const doc = String((b && b.doc) || '').trim();
+  const st = String((b && b.st) || '');
+  if (!k) return fail('no-key', 403);
+  if (!/^[A-Za-z0-9_-]{1,100}$/.test(doc)) return fail('bad-id', 400);
+  if (!['billing', 'paid', 'overdue'].includes(st)) return fail('bad-status', 400);
+  try{
+    const set = await getDoc(env, 'settings', 'acct_link');
+    if (!set || !set.admin_key || set.admin_key !== k) return fail('bad-key', 403);
+    const inv = await getDoc(env, 'invoices', doc);
+    if (!inv) return fail('not-found', 404);
+    const upd = { status: st };
+    if (st === 'paid') upd.paidDate = new Date(Date.now() + 8 * 36e5).toISOString().slice(0, 10);
+    await patchDoc(env, 'invoices', doc, upd);
+    CACHE = null;
+    return json({ ok: true, st, paidDate: upd.paidDate || null });
   }catch(e){
     return fail(e.message === 'env-missing' ? 'server-not-configured' : 'server-error', 500);
   }
