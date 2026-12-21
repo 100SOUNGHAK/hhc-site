@@ -2388,7 +2388,7 @@ async function connectFirebase(){
       updateStats();
       updateSendSelects();
       if(window._bkOpenId)setTimeout(bkTryOpen,150);   // 「열기·수정」으로 들어온 예약으로 이동
-      setTimeout(()=>{try{bkMvAgreedAsk();}catch(_e){}},window._bkOpenId?1500:400);   // 📆 고객이 일정 변경에 동의 → 변경 안내 보낼지 묻기 (2026-12-15)
+      setTimeout(()=>{try{bkMvAgreedAsk();}catch(_e){}},window._bkOpenId?1500:400);   // 📆 고객이 일정 변경에 동의 → 변경 안내 · 기존 유지 → 답장 보낼지 묻기 (2026-12-15 · 12-21)
       try{nbxDupRender();nbTimeUI();nbxDay();}catch(_e){}   // 예약 목록이 바뀌면 중복·확정 시간 표시도 새로 (2026-11-26)
       if(typeof renderCalendar==='function'&&document.getElementById('cal-grid'))renderCalendar();
     });
@@ -2544,6 +2544,7 @@ function bkTryOpen(){
         else if(_act==='remind')window.bkrOpen(k);
         else if(_act==='move'){if(_b&&_b.status==='confirmed')window.bkMvOpen(k);}
         else if(_act==='mvchg')window.bkChgOpen(k,{mv:true});
+        else if(_act==='mvkept')window.bkMvKeptSend(k);
         else if(_act==='dep')window.bkDepOpen(k);
         else if(_act==='deppaid')window.bkDepPaid(k);
       }catch(e){console.warn('act',_act,e);}
@@ -5251,7 +5252,8 @@ function bkMvLine(b){
       ?`<div class="nx-bq mv">📆 일정 변경 동의 요청 · 보냄 ${md(o.sent_at)}${+o.sent_n>1?' ('+o.sent_n+'회)':''} · 후보 ${o.slots.map(s=>sd(s.d)+' '+bkMvTm(s.t)).join(', ')} · <b>고객 답 기다리는 중</b> (답 없으면 기존 일정)${bt}</div>`
       :`<div class="nx-bq mv">📝 일정 변경 동의서 저장됨 ${md(o.at)} · 후보 ${o.slots.map(s=>sd(s.d)+' '+bkMvTm(s.t)).join(', ')} · <b class="ns">아직 안 보냄</b>${bt}</div>`;}
   if(o.state==='agreed'&&o.picked)return `<div class="nx-bq mv ok">✅ 고객 동의 ${md(o.answered_at)} → 일정 변경됨 (${o.from&&o.from.date?sd(o.from.date)+' '+bkMvTm(o.from.time)+' → ':''}${sd(o.picked.d)} ${bkMvTm(o.picked.t)})${o.notice_at?` · 📨 변경 안내 보냄 ${md(o.notice_at)}`:' · <b class="ns">변경 안내 아직 안 보냄</b>'}<span class="mv-bt"><button type="button" onclick="event.stopPropagation();bkChgOpen('${b.__id}',{mv:true})">📨 ${o.notice_at?'변경 안내 다시 보내기':'변경 안내 보내기'}</button></span></div>`;
-  if(o.state==='kept')return `<div class="nx-bq mv">↩ 고객 답 ${md(o.answered_at)} · <b>기존 일정 유지</b> (변경 안 함)</div>`;
+  // ↩ 고객이 「기존 일정 유지」 → 답장(확인 안내) 보냈는지 · 📨 답장 보내기 단추 (2026-12-21)
+  if(o.state==='kept')return `<div class="nx-bq mv">↩ 고객 답 ${md(o.answered_at)} · <b>기존 일정 유지</b> (변경 안 함)${o.reply_at?` · 📨 답장 보냄 ${md(o.reply_at)}${+o.reply_n>1?' ('+o.reply_n+'회)':''}`:' · <b class="ns">답장 아직 안 보냄</b>'}<span class="mv-bt"><button type="button" onclick="event.stopPropagation();bkMvKeptSend('${b.__id}')">📨 ${o.reply_at?'답장 다시 보내기':'답장 보내기'}</button></span></div>`;
   return '';
 }
 let BKMV=null;
@@ -5260,9 +5262,12 @@ const BKMV_ASKED={};
 function bkMvAgreedAsk(){
   if(document.getElementById('cls-ov')||document.getElementById('bkmv-ov'))return;
   const mo=document.getElementById('modal-ov');if(mo&&getComputedStyle(mo).display!=='none')return;
-  const b=allBookings.find(x=>{const o=x.move_offer;return o&&o.state==='agreed'&&!o.notice_at&&!BKMV_ASKED[x.__id]&&x.status==='confirmed'&&Date.now()-Date.parse(o.answered_at||0)<3*864e5;});
+  const b=allBookings.find(x=>{const o=x.move_offer;return o&&((o.state==='agreed'&&!o.notice_at)||(o.state==='kept'&&!o.reply_at))&&!BKMV_ASKED[x.__id]&&x.status==='confirmed'&&Date.now()-Date.parse(o.answered_at||0)<3*864e5;});
   if(!b)return;BKMV_ASKED[b.__id]=1;
   const o=b.move_offer,f=o.from||{};
+  if(b.move_offer.state==='kept'){
+    showModal('↩ 고객이 기존 일정 유지를 골랐습니다',`${b.customer_name||'고객'}\n${bkMvMd(b.booking_date)} ${bkMvTm(b.booking_time)} 그대로 방문\n\n예약 일정은 바뀌지 않았습니다.\n지금 고객에게 「기존 일정대로 방문」 답장을 보낼까요?\n(나중에 보내려면 취소 → 예약 카드의 「📨 답장 보내기」)`,true,()=>window.bkMvKeptSend(b.__id));
+    return;}
   showModal('📆 고객이 일정 변경에 동의했습니다',`${b.customer_name||'고객'}\n${f.date?bkMvMd(f.date)+' '+bkMvTm(f.time)+' → ':''}${bkMvMd(b.booking_date)} ${bkMvTm(b.booking_time)}\n\n예약 일정과 캘린더는 이미 바뀌었습니다.\n지금 고객에게 「🔁 예약 일정 변경 안내」를 보낼까요?\n(나중에 보내려면 취소 → 예약 카드의 「📨 변경 안내 보내기」)`,true,()=>window.bkChgOpen(b.__id,{mv:true}));
 }
 window.bkMvOpen=function(id){
@@ -5374,6 +5379,36 @@ window.bkMvSend=function(id){
     // 보낸 날 · 횟수 기록 → 카드 「보냄 12/15 (2회)」 (2026-12-15)
     onSent:()=>{const o=b.move_offer;if(!o||o.state!=='open')return;const u=Object.assign({},o,{sent_at:new Date().toISOString(),sent_n:(+o.sent_n||0)+1});
       b.move_offer=u;updateDoc(doc(db,'bookings',b.__id),{move_offer:u}).then(()=>{try{renderList();}catch(e){}}).catch(e=>console.warn('mv sent',e));}
+  });
+};
+// ↩ 「기존 일정 유지」 답장 (2026-12-21) — 고객이 변경 요청에 「기존 일정 유지」로 답하면 관리자가 확인 안내를 보냅니다.
+//  링크는 같은 /move?b=ID 화면(「기존 일정대로 방문드립니다」) · 보낸 날·횟수 move_offer.reply_at · reply_n
+async function bkMvKeptMsg(b,en,link){
+  const nm=b.customer_name||(en?'Customer':'고객');
+  const when=bkMvMd(b.booking_date,en)+' '+bkMvTm(b.booking_time,en);
+  const msg=en
+    ?`Hello, ${nm} 😊\n\n📆 *Your visit stays as booked*\nThank you for your reply. As you asked, we will keep your *original booking* — nothing has changed.\nVisit: ${when}\n\nSorry for the trouble of asking about a change. We look forward to seeing you then 🙏\n\n📍 Booking details 👉 ${link}\n📞 +60 17-247 2774 · Happy Home Care`
+    :`안녕하세요, ${nm} 고객님 😊\n\n📆 *기존 일정대로 방문드립니다*\n답변 주셔서 감사합니다. 말씀하신 대로 *기존 확정 일정 그대로* 방문드리며, 바뀌는 것은 없습니다.\n방문 일정: ${when}\n\n일정 변경을 여쭤 번거롭게 해 드려 죄송합니다. 그날 뵙겠습니다 🙏\n\n📍 예약 확인 👉 ${link}\n📞 +60 17-247 2774 · Happy Home Care`;
+  return HHCMsg.applyEdits('mvk',en,msg,nm);   // ✏️ 메시지 관리실에서 고친 줄
+}
+window.bkMvKeptSend=function(id){
+  const b=allBookings.find(x=>x.__id===id);if(!b)return;
+  if(!(b.move_offer&&b.move_offer.state==='kept')){showToast('고객이 「기존 일정 유지」로 답한 예약에서만 보낼 수 있습니다');return;}
+  document.querySelectorAll('details.rmore[open]').forEach(d=>d.removeAttribute('open'));
+  const getCust=bkCustP(b),getCid=async()=>{const m=await getCust();return m&&m._docId||'';};
+  HHCMsg.sendSheet({
+    kkName:()=>getCust().then(m=>(m&&m.name)||b.customer_name||'',()=>b.customer_name||''),
+    title:'↩ 기존 일정 유지 답장',curLb:'↩ 기존 일정 유지 답장',sub:(b.customer_name||'')+' · 고객이 「기존 일정 유지」를 골랐습니다 — 기존 일정대로 방문 안내',
+    en:(b.customer_lang||'ko')==='en',phone:b.customer_phone,
+    build:async en=>{const cid=await getCid();
+      const long=BASE_URL+'move?b='+encodeURIComponent(b.__id)+(cid?'&c='+encodeURIComponent(cid):'')+(en?'&lang=en':'');
+      let link=long;try{link=await hhcShortUrl(long);}catch(e){}
+      return {long,link,msg:await bkMvKeptMsg(b,en,link)};},
+    kk:en=>({title:en?'Your visit stays as booked':'기존 일정대로 방문드립니다',desc:en?'Thank you for your reply. Your booking has not changed.':'답변 감사합니다. 예약 일정은 그대로입니다.',
+      img:bkDateImg('dc',b.booking_date,en),btn:en?'Booking details':'예약 확인'}),
+    push:clsPush(getCid,b.customer_name||'','mvk'),ch:clsCh(getCust),toast:showToast,
+    onSent:()=>{const o=b.move_offer;if(!o||o.state!=='kept')return;const u=Object.assign({},o,{reply_at:new Date().toISOString(),reply_n:(+o.reply_n||0)+1});
+      b.move_offer=u;updateDoc(doc(db,'bookings',b.__id),{move_offer:u}).then(()=>{try{renderList();}catch(e){}}).catch(e=>console.warn('mvk sent',e));}
   });
 };
 // ─────────────────────────────────────────────────────────────────────────────
