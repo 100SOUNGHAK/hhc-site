@@ -609,6 +609,56 @@ function applyEdits(t,en,text,name){
   });
   return out.join('\n');
 }
+// ══ 📆 일정 변경 안내 4종 (2026-12-21) — 예약관리(booking-admin)가 보내고, 메시지 관리실이 미리보기·문구 수정
+//  mv  = 일정 변경 동의 요청 · mva = 고객 동의 → 변경 완료 · mvk = 고객 「기존 일정 유지」 답장 · mvo = 거둔 변경 요청 안내
+//  날짜 d='YYYY-MM-DD' · 시간 t='15:30 전후|Around 15:30' (예약 칸 그대로) · link = 이미 짧게 만든 주소 · wp = 작업방문등록 주소(없으면 '')
+function mvMd(d,en){var x=new Date(String(d||'')+'T00:00:00');if(isNaN(x))return String(d||'');
+  return en?['Sun','Mon','Tue','Wed','Thu','Fri','Sat'][x.getDay()]+', '+x.getDate()+' '+['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'][x.getMonth()]
+    :(x.getMonth()+1)+'월 '+x.getDate()+'일('+'일월화수목금토'[x.getDay()]+')';}
+function mvTm(t,en){var p=String(t||'').split('|');return en?(p[1]||p[0]||'').trim():(p[0]||'').trim();}
+function mvDt(d,t,en){return mvMd(d,en)+(en?', ':' ')+mvTm(t,en);}
+function mvWp(wp,en){return wp?'\n'+(en?'🪪 Work permit details':'🪪 작업방문등록 정보')+' 👉 '+wp:'';}
+function mvNm(o){return o.name||(o.en?'Customer':'고객');}
+function mvAsk(o){
+  var en=!!o.en,nm=mvNm(o),S=o.slots||[],N='①②③④⑤⑥',one=S.length===1,link=o.link||'';
+  var now=mvDt(o.now&&o.now.d,o.now&&o.now.t,en);
+  var li=S.map(function(s,i){return (S.length>1?(N[i]||'•')+' ':'')+mvDt(s.d,s.t,en);}).join('\n');
+  var msg=en
+    ?'Hello, '+nm+' 😊\n\n📆 *Could we move your visit?*\nDue to our schedule, we would like to ask if your visit could be moved. We are sorry for the sudden request 🙏\n\nCurrent booking: '+now+'\n👉 *'+(one?'New date we can offer':'Dates we can offer')+'*\n'+li+'\n\nOpen the link, '+(one?'check the new date':'pick the date that suits you')+' and tap 「Agree to this date」 — your booking will be changed right away.\nIf it does not suit you, just tap 「Keep my current date」. If we do not hear from you, we will visit as originally booked.\n\n📆 '+(one?'Agree to the new date':'Pick a date & agree')+' 👉 '+link+'\n'+SIG
+    :'안녕하세요, '+nm+' 고객님 😊\n\n📆 *방문 일정 변경을 여쭤봅니다*\n저희 사정으로 방문 일정을 옮겨도 괜찮으실지 여쭤봅니다. 갑작스럽게 부탁드려 죄송합니다 🙏\n\n지금 예약: '+now+'\n👉 *'+(one?'옮길 수 있는 일정':'옮길 수 있는 일정 (하나 골라 주세요)')+'*\n'+li+'\n\n링크에서 '+(one?'새 일정을 확인하고':'편하신 일정을 고르고')+' 「이 일정으로 변경에 동의」를 눌러 주시면 바로 변경됩니다.\n어려우시면 「기존 일정 유지할게요」를 눌러 주세요. 답이 없으셔도 기존 일정대로 방문드립니다.\n\n📆 '+(one?'새 일정 동의하기':'일정 고르기 · 동의')+' 👉 '+link+'\n'+SIG;
+  return applyEdits('mv',en,msg,nm);
+}
+function mvDone(o){
+  var en=!!o.en,nm=mvNm(o),f=o.from||{},to=o.to||{},link=o.link||'',wp=mvWp(o.wp,en),co=o.sorry!==false,dep=!!o.dep;
+  var msg=en
+    ?'Hello, '+nm+' 😊\n\n✅ *Your visit has been rescheduled*\nThank you for agreeing to the change. Your booking has been moved as below.\n'+(f.d?'Before: '+mvMd(f.d,true)+(f.t?', '+mvTm(f.t,true):'')+'\n':'')+'👉 *New visit: '+mvDt(to.d,to.t,true)+'*'+
+      (co?'\n\nWe are sorry for the trouble of moving your visit at our request, and thank you for understanding 🙏':'')+(dep?'\n💰 Your booking deposit carries over to the new date — please see the notice.':'')+
+      '\n\nWe look forward to seeing you on the new date.\n\n📄 View notice 👉 '+link+wp+'\n'+SIG
+    :'안녕하세요, '+nm+' 고객님 😊\n\n✅ *방문 일정 변경 완료*\n일정 변경에 동의해 주셔서 감사합니다. 아래와 같이 방문 일정을 옮겼습니다.\n'+(f.d?'기존 일정: '+mvMd(f.d)+(mvTm(f.t)?' '+mvTm(f.t):'')+'\n':'')+'👉 *새 방문 일정: '+mvDt(to.d,to.t)+'*'+
+      (co?'\n\n저희 사정으로 일정을 옮기게 되어 번거롭게 해 드려 죄송합니다. 너그럽게 이해해 주셔서 감사합니다 🙏':'')+(dep?'\n💰 예약보증금은 새 일정에 그대로 적용됩니다 — 안내에서 확인해 주세요.':'')+
+      '\n\n새 일정에 맞춰 찾아뵙겠습니다.\n\n📄 안내 보기 👉 '+link+wp+'\n'+SIG;
+  return applyEdits('mva',en,msg,nm);
+}
+function mvKept(o){
+  var en=!!o.en,nm=mvNm(o),w=o.when||{},when=mvDt(w.d,w.t,en),link=o.link||'',wp=mvWp(o.wp,en);
+  var msg=en
+    ?'Hello, '+nm+' 😊\n\n✅ *Your visit stays as booked*\nThank you for your reply. As you asked, we have kept your original booking — nothing has changed.\n👉 *Visit: '+when+'*\n\nSorry for the trouble of asking about a change, and thank you for understanding 🙏\n\nWe will see you as planned.\n\n📄 View booking 👉 '+link+wp+'\n'+SIG
+    :'안녕하세요, '+nm+' 고객님 😊\n\n✅ *기존 일정대로 방문드립니다*\n답변 주셔서 감사합니다. 말씀해 주신 대로 일정은 바꾸지 않고 그대로 두었습니다.\n👉 *방문 일정: '+when+'*\n\n일정 변경을 여쭤 번거롭게 해 드려 죄송합니다. 이해해 주셔서 감사합니다 🙏\n\n예정대로 찾아뵙겠습니다.\n\n📄 예약 보기 👉 '+link+wp+'\n'+SIG;
+  return applyEdits('mvk',en,msg,nm);
+}
+function mvOff(o){
+  var en=!!o.en,nm=mvNm(o),w=o.when||{},when=mvDt(w.d,w.t,en),link=o.link||'',wp=mvWp(o.wp,en);
+  var msg=en
+    ?'Hello, '+nm+' 😊\n\n✅ *Your visit stays as booked*\nWe have withdrawn our earlier request to move your visit. Your booking stays on the original date — there is no need to reply.\n👉 *Visit: '+when+'*\n\nSorry for the trouble of the sudden request, and thank you for your patience 🙏\n\nWe will see you as planned.\n\n📄 View booking 👉 '+link+wp+'\n'+SIG
+    :'안녕하세요, '+nm+' 고객님 😊\n\n✅ *방문 일정은 그대로입니다*\n앞서 여쭤본 일정 변경 요청은 거둬들였습니다. 예약은 처음 일정 그대로이며, 따로 답하지 않으셔도 됩니다.\n👉 *방문 일정: '+when+'*\n\n갑작스럽게 여쭤 번거롭게 해 드려 죄송합니다. 기다려 주셔서 감사합니다 🙏\n\n예정대로 찾아뵙겠습니다.\n\n📄 예약 보기 👉 '+link+wp+'\n'+SIG;
+  return applyEdits('mvo',en,msg,nm);
+}
+// 카카오 카드 제목 · 설명 (메시지 관리실 미리보기와 예약관리 발송 창이 같이 씀)
+function mvKk(k,en,d,t){var w=mvDt(d,t,en);
+  if(k==='mv')return {t:en?'Could we move your visit?':'방문 일정 변경 동의 요청',d:en?'Please open the link and pick a date, or keep your current one.':'링크에서 새 일정에 동의하거나 기존 일정 유지를 골라 주세요.',btn:en?'Pick a date':'일정 고르기'};
+  if(k==='mva')return {t:en?'Your new visit date is set':'방문 일정 변경 완료',d:(en?'Thank you for agreeing. ':'동의해 주셔서 감사합니다. ')+w,btn:en?'View notice':'안내 보기'};
+  if(k==='mvo')return {t:en?'Your visit stays as booked':'방문 일정은 그대로입니다',d:(en?'Change request withdrawn. ':'변경 요청을 거둬들였습니다. ')+w,btn:en?'Booking details':'예약 확인'};
+  return {t:en?'Your visit stays as booked':'기존 일정대로 방문드립니다',d:(en?'Thank you for your reply. ':'답변 감사합니다. ')+w,btn:en?'Booking details':'예약 확인'};}
 // 고치기 전 원래 문구 읽기 · 저장 전 미리보기
 function raw(fn){RAWN++;try{return fn();}finally{RAWN--;}}
 function setDraft(t,en,rs){DRAFT=rs?{k:editKey(t,en),rs:rs}:null;}
@@ -619,6 +669,7 @@ window.HHCMsg={
   noBold:noBold,whenOf:whenOf,lk:lk,
   rq:rq,rqKk:rqKk,bkqKk:bkqKk,bkc:bkc,bkcKk:bkcKk,itm:itm,itmKk:itmKk,cls:cls,clsKk:clsKk,clsUrl:clsUrl,clsSheet:clsSheet,sendSheet:sendSheet,bkr:bkr,bkrKk:bkrKk,
   vDT:vDT,visitMsg:visitMsg,visitMsg0:visitMsg0,
+  mvMd:mvMd,mvTm:mvTm,mvDt:mvDt,mvAsk:mvAsk,mvDone:mvDone,mvKept:mvKept,mvOff:mvOff,mvKk:mvKk,
   applyEdits:applyEdits,setEdits:setEdits,getEdits:getEdits,editKey:editKey,nameTok:nameTok,raw:raw,setDraft:setDraft,visitTail:visitTail,visitGoUrl:visitGoUrl,visitKk:visitKk,VISIT_VI:VISIT_VI
 };
 })();
