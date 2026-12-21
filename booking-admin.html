@@ -5121,13 +5121,13 @@ window.bkChgOpen=function(id,opt){
   if(BKCHG.del)BKCHG.k='x';   // 🗑 삭제에서 열면 취소 안내로 고정
   // 📆 고객이 일정 변경 동의 → 변경 완료 안내 (2026-12-15): 회사 요청으로 옮긴 것이므로 「회사 사정(사과 문구)」 기본, 기존 일정 = 동의 전 일정
   const _mv=!!(opt&&opt.mv)&&b.move_offer&&b.move_offer.state==='agreed';
-  if(_mv){BKCHG.w='o';const f=b.move_offer.from||{};if(f.date){BKCHG.od=f.date;BKCHG.ot=f.time||'';}}
+  if(_mv){BKCHG.w='o';BKCHG.mv=1;const f=b.move_offer.from||{};if(f.date){BKCHG.od=f.date;BKCHG.ot=f.time||'';}}
   // 📤 마이페이지 발송과 같은 창 (2026-12-07) — WhatsApp 고객 번호 바로 연결 · 카카오톡 복사(+그림 카드) · 앱 알림 · 복사 · 고객화면
   const getCust=bkCustP(b),getCid=async()=>{const m=await getCust();return m&&m._docId||'';};
   const st=String(b.status||'');
   HHCMsg.sendSheet({
     kkName:()=>getCust().then(m=>(m&&m.name)||b.customer_name||'',()=>b.customer_name||''),   // 💛 카카오톡 단추 = 고객명 복사 (마이페이지 발송과 같게)
-    title:BKCHG.del?'🗑 예약 삭제 · ❌ 취소 안내':'📨 변경 · 취소 안내장',
+    title:BKCHG.del?'🗑 예약 삭제 · ❌ 취소 안내':_mv?'📨 일정 변경 완료 안내 (고객 동의)':'📨 변경 · 취소 안내장',
     sub:(b.customer_name||'')+' · 고객은 링크로 바뀐 일정 · 보증금 정산 · 규정을 봅니다',
     curLb:'',en:(b.customer_lang||'ko')==='en',phone:b.customer_phone,
     extra:()=>bkChgForm(b,st),read:bkChgRead,
@@ -5140,8 +5140,8 @@ window.bkChgOpen=function(id,opt){
     },
     hint:BKCHG.del?'🗑 아래에서 보내기(WhatsApp · 카카오톡 · 앱 알림 · 복사)를 누르면 취소 안내가 나가고 <b>이 예약이 자동으로 삭제</b>됩니다(캘린더 일정 포함). 삭제 후에도 고객 안내장은 열립니다.':'',
     build:async en=>bkChgMsg(b,en,true),
-    kk:en=>{const x=BKCHG.k==='x';return {title:x?(en?'Booking cancelled':'예약 취소 안내'):(en?'Booking date changed':'예약 일정 변경 안내'),
-      desc:x?(en?'Please open the link to see the details.':'링크를 열고 취소 내용을 확인해 주세요.'):(en?'Please open the link to see the new date.':'링크를 열고 바뀐 일정을 확인해 주세요.'),
+    kk:en=>{const x=BKCHG.k==='x',mv=!x&&BKCHG.mv;return {title:x?(en?'Booking cancelled':'예약 취소 안내'):mv?(en?'Your new visit date is set':'방문 일정 변경 완료'):(en?'Booking date changed':'예약 일정 변경 안내'),
+      desc:x?(en?'Please open the link to see the details.':'링크를 열고 취소 내용을 확인해 주세요.'):mv?(en?'Thank you for agreeing. ':'동의해 주셔서 감사합니다. ')+bkMvMd(b.booking_date,en)+' '+bkMvTm(b.booking_time,en):(en?'Please open the link to see the new date.':'링크를 열고 바뀐 일정을 확인해 주세요.'),
       img:(x?'og-cancel':'og-change')+(en?'-en':'')+'.jpg',btn:en?'View notice':'안내 보기'};},
     push:clsPush(getCid,b.customer_name||'','chg'),ch:clsCh(getCust),
     del:BKCHG.del?()=>bkDoDelete(b.__id,b,{reason:'cancel'}):null,noun:'예약',
@@ -5193,6 +5193,19 @@ async function bkChgMsg(b,enO,full){
   // 🔁 변경: 「예약일정이 변경되었습니다. (안내보기 참고)」 + 🪪 작업방문등록 정보 줄 (2026-11-28 대표님 문구) — 고객관리 발송 chg 와 같게
   let wp='';if(!cx){wp=HHCMsg.wpLink(b.status==='confirmed'?b:null,nm,en);try{wp=await hhcShortUrl(wp);}catch(e){}wp='\n'+(en?'🪪 Work permit details':'🪪 작업방문등록 정보')+' 👉 '+wp;}
   let msg;
+  // 📆 고객이 일정 변경 동의 → 「변경 완료」 안내 (2026-12-21 문구 다듬기): 동의 감사 · 기존 → 새 일정 · (회사 사정이면) 사과
+  if(BKCHG.mv&&!cx){
+    const nwK=bkMvMd(b.booking_date)+' '+bkMvTm(b.booking_time),nwE=bkMvMd(b.booking_date,true)+', '+bkMvTm(b.booking_time,true);
+    msg=en
+      ?'Hello, '+nm+' 😊\n\n✅ *Your visit has been rescheduled*\nThank you for agreeing to the change. Your booking has been moved as below.\n'+(BKCHG.od?'Before: '+bkMvMd(BKCHG.od,true)+(BKCHG.ot?', '+bkMvTm(BKCHG.ot,true):'')+'\n':'')+'👉 *New visit: '+nwE+'*'+
+        (co?'\n\nWe are sorry for the trouble of moving your visit at our request, and thank you for understanding 🙏':'')+(dep?'\n💰 Your booking deposit carries over to the new date — please see the notice.':'')+
+        '\n\nWe look forward to seeing you on the new date.\n\n📄 View notice 👉 '+u+wp+'\n'+SIG
+      :'안녕하세요, '+nm+' 고객님 😊\n\n✅ *방문 일정 변경 완료*\n일정 변경에 동의해 주셔서 감사합니다. 아래와 같이 방문 일정을 옮겼습니다.\n'+(ko?'기존 일정: '+ko+'\n':'')+'👉 *새 방문 일정: '+nwK+'*'+
+        (co?'\n\n저희 사정으로 일정을 옮기게 되어 번거롭게 해 드려 죄송합니다. 너그럽게 이해해 주셔서 감사합니다 🙏':'')+(dep?'\n💰 예약보증금은 새 일정에 그대로 적용됩니다 — 안내에서 확인해 주세요.':'')+
+        '\n\n새 일정에 맞춰 찾아뵙겠습니다.\n\n📄 안내 보기 👉 '+u+wp+'\n'+SIG;
+    msg=HHCMsg.applyEdits('mva',en,msg,nm);   // ✏️ 메시지 관리실에서 고친 줄
+    return full?{msg,link:u,long}:msg;
+  }
   if(en)msg='Hello, '+nm+' 😊\n\n'+(cx?'❌ *Booking cancelled*':'🔁 *Booking date changed*')+'\n'+(cx?(enD?'Your booking on '+enD+' has been cancelled.':'Your booking has been cancelled.'):'Your booking date has been changed. (see the notice)')+
     (co?'\nThis is due to our circumstances — we sincerely apologise 🙏':'')+(dep?'\n💰 Your booking deposit settlement is included.':'')+
     '\n\n👉 Please open the link to see the '+(cx?'details':'new date')+'.\n\n📄 View notice 👉 '+u+wp+'\n'+SIG;
