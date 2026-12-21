@@ -2211,14 +2211,15 @@ function rqClsOpen(r,doDel){
   const getCust=()=>cidP||(cidP=(async()=>{try{return window.HHCC_find?await window.HHCC_find(nm0,r.phone):null;}catch(e){return null;}})());
   HHCMsg.clsSheet({
     kkName:()=>getCust().then(m=>(m&&m.name)||nm0||'',()=>nm0||''),   // 💛 카카오톡 단추 = 고객명 복사 (마이페이지 발송과 같게)
-    title:'🗑 의뢰 삭제 · 🗂 접수 정리 안내',noun:'의뢰',en:(r.lang||'ko')==='en',
+    title:'🗑 의뢰 삭제 · 안내 보내기',noun:'의뢰',en:(r.lang||'ko')==='en',
+    cancel:true,   // 📝 삭제 이유 고르기 — 🗂 답변 없음 / 🙏 고객 요청 취소 (2026-12-21)
     sub:[nm0,(r.status==='completed'?'✅ 접수완료':'⏳ 대기중'),rd?'접수 '+rd.slice(5).replace('-','/'):''].filter(Boolean).join(' · '),
     phone:r.phone,
-    build:async en=>{
+    build:async (en,why)=>{
       const m=await getCust(),nm=(m&&m.name)||nm0||(en?'Customer':'고객');
-      const long=HHCMsg.clsUrl({kind:'r',place:nm0,rd,sd,items:ko,itemsEn:enL,cid:m&&m._docId,en});
+      const long=HHCMsg.clsUrl({kind:'r',why,place:nm0,rd,sd,items:ko,itemsEn:enL,cid:m&&m._docId,en});
       let u=long;try{u=await hhcShortUrl(long);}catch(e){}
-      return {long,link:u,msg:HHCMsg.applyEdits('cls',en,HHCMsg.cls({kind:'r',en,name:nm,rd,items:en?enL:ko,link:u}),nm)};
+      return {long,link:u,msg:HHCMsg.applyEdits('cls',en,HHCMsg.cls({kind:'r',why,en,name:nm,rd,items:en?enL:ko,link:u}),nm)};
     },
     push:clsPush(async()=>{const m=await getCust();return m&&m._docId||'';},nm0,'cls'),
     ch:clsCh(getCust),
@@ -2491,7 +2492,7 @@ document.getElementById('req-list').addEventListener('click',async e=>{
   if(delBtn){
     const id=delBtn.dataset.del;
     const r=allRequests.find(x=>x.__id===id);
-    // 🗂 처리 기록 (2026-12-09) — 지우기 전에 closed_log 에 남겨 총괄 고객관리에서 보이게 (reason noreply = 접수 정리 안내 · delete = 그냥 삭제)
+    // 🗂 처리 기록 (2026-12-09) — 지우기 전에 closed_log 에 남겨 총괄 고객관리에서 보이게 (reason noreply = 접수 정리 안내 · custreq = 고객 요청 취소 안내 · delete = 그냥 삭제)
     const _mkDel=reason=>async via=>{
       showLoading(true);
       try{if(r)await addDoc(collection(db,'closed_log'),{kind:'r',src_id:id,customer_name:rqCustName(r)||'',customer_phone:r.phone||'',
@@ -2502,7 +2503,7 @@ document.getElementById('req-list').addEventListener('click',async e=>{
       showLoading(false);
     };
     // 🗂 답이 없는 의뢰(대기중 · 접수완료, 예약 전환 전) → 접수 정리 안내 보내고 삭제 (2026-12-07)
-    if(r&&!r.converted_to_booking&&(r.status==='pending'||r.status==='completed')&&HHCMsg.clsSheet){rqClsOpen(r,_mkDel('noreply'));return;}
+    if(r&&!r.converted_to_booking&&(r.status==='pending'||r.status==='completed')&&HHCMsg.clsSheet){rqClsOpen(r,(via,why)=>_mkDel(why==='c'?'custreq':'noreply')(via));return;}
     showConfirmModal(`'${r?.condo_name||r?.condo||''}' 의뢰를 삭제하시겠습니까?`,_mkDel('delete'));
   }
 });
