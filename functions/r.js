@@ -167,6 +167,13 @@ async function metaFor(env, origin, target){
     return { title: en ? 'Could We Move Your Visit? | Happy Home Care' : '방문 일정 변경 동의 요청 | Happy Home Care',
       desc: en ? 'Pick a new date and tap Agree, or keep your current booking' : '새 일정에 동의하시면 바로 변경됩니다 · 어려우시면 기존 일정 유지',
       image: `${SITE}/og-change${en ? '-en' : ''}.jpg`, w: '1200', h: '630' };
+  // 🙏 고객 요청 취소 안내장 (w=c · 2026-12-21)
+  if (/^\/closed(\.html)?$/i.test(t.pathname) && t.searchParams.get('w') === 'c') {
+    const bk = t.searchParams.get('t') === 'b';
+    return { title: en ? (bk ? 'Booking Cancelled' : 'Request Cancelled') + ' | Happy Home Care' : (bk ? '예약 취소 안내' : '의뢰 취소 안내') + ' | Happy Home Care',
+      desc: en ? 'Cancelled as you requested · request again anytime' : '요청하신 대로 취소했습니다 · 다시 필요하시면 언제든 신청해 주세요',
+      image: `${SITE}/og-closed${en ? '-en' : ''}.jpg`, w: '1200', h: '630' };
+  }
   // 🗂 접수 정리 안내장 (2026-12-07)
   if (/^\/closed(\.html)?$/i.test(t.pathname))
     return { title: en ? 'Request Closed | Happy Home Care' : '접수 정리 안내 | Happy Home Care',

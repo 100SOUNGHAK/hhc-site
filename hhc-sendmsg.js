@@ -366,11 +366,19 @@ function itmKk(en){return {t:en?'Service items updated':'의뢰 품목 · 수량
 //   고객 화면 /closed (closed.html) · 쓰는 곳: request-admin.html 의뢰 삭제 · booking-admin.html 응답 대기 예약 삭제
 //   o.kind : 'r'(의뢰) | 'b'(예약 날짜 고르기) · o.rd : 접수일 YYYY-MM-DD · o.items : 품목 줄 배열 · o.link : 안내장 주소
 //   o.full : (2026-12-08) 예약 — 날짜 선택이 끝나지 않는 사이 가능 일정이 다른 예약으로 마감되어 신청을 삭제 · 연락 주시면 다시 일정 안내
+//   o.why  : (2026-12-21) 'c' = 고객 요청으로 취소 (의뢰 · 예약 취소 안내 · o.full 보다 먼저) · 없으면 답변 없음(접수 정리) 또는 o.full
 function clsD(d,en){var m=/^(\d{4})-(\d{2})-(\d{2})/.exec(String(d||''));if(!m)return '';
   return en?(+m[3])+' '+CS_MN[+m[2]-1]:(+m[2])+'월 '+(+m[3])+'일';}
 function cls(o){
   var en=!!o.en,nm=o.name||'',b=o.kind==='b',d=clsD(o.rd,en);
   var il=(o.items||[]).filter(Boolean).join('\n');il=il?il+'\n':'';
+  if(o.why==='c')return en
+    ?(sHi(en,nm)+'\n\n🙏 *'+(b?'Booking cancelled':'Request cancelled')+'*\n'+
+      'As you asked, we have cancelled your '+(b?'booking request':'request')+(d?' from '+d:'')+'.\n'+il+
+      '\n👉 Whenever you need us again, just send a new request.\n\n'+lk('📄 View notice',o.link)+'\n'+SIG)
+    :(sHi(en,nm)+'\n\n🙏 *'+(b?'예약 취소 안내':'의뢰 취소 안내')+'*\n'+
+      (d?d+(b?' 신청하신 예약을':' 접수하신 의뢰를'):(b?'예약 신청을':'접수하신 의뢰를'))+' 요청하신 대로 취소했습니다.\n'+il+
+      '\n👉 다시 필요하시면 언제든 새로 신청해 주세요.\n\n'+lk('📄 안내 보기',o.link)+'\n'+SIG);
   if(b&&o.full)return en
     ?(sHi(en,nm)+'\n\n📅 *Available dates closed*\n'+
       'Your booking'+(d?' (requested '+d+')':'')+' was not completed, and in the meantime the dates we offered have all been booked, so we have cancelled this booking request.\n'+il+
@@ -388,12 +396,14 @@ function cls(o){
         :(d?d+' 접수하신 ':'')+'의뢰에 답변이 없어 접수를 정리했습니다.')+'\n'+il+
       '\n👉 다시 필요하시면 언제든 새로 신청해 주세요.\n\n'+lk('📄 안내 보기',o.link)+'\n'+SIG);
 }
-function clsKk(en,full){if(full)return {t:en?'Available dates closed':'가능 일정 마감 안내',d:en?'Message us and we will send new available dates.':'연락 주시면 새 가능 일정을 다시 안내해 드립니다.'};
+function clsKk(en,full,why,b){
+  if(why==='c')return {t:en?(b?'Booking cancelled':'Request cancelled'):(b?'예약 취소 안내':'의뢰 취소 안내'),d:en?'Cancelled as you asked · send a new request anytime.':'요청하신 대로 취소했습니다 · 다시 필요하시면 언제든 신청해 주세요.'};
+  if(full)return {t:en?'Available dates closed':'가능 일정 마감 안내',d:en?'Message us and we will send new available dates.':'연락 주시면 새 가능 일정을 다시 안내해 드립니다.'};
   return {t:en?'Request closed':'접수 정리 안내',d:en?'Whenever you need us again, just send a new request.':'다시 필요하시면 언제든 새로 신청해 주세요.'};}
 // 안내장 주소 — o.kind · o.rd · o.sd(안내 보낸 날) · o.items · o.itemsEn · o.cid · o.en
 function clsUrl(o){
   var x=new Date(Date.now()+8*3600e3).toISOString().slice(0,10);
-  var q='t='+(o.kind==='b'?'b':'r')+(o.kind==='b'&&o.full?'&w=f':'')+(o.rd?'&d='+String(o.rd).slice(0,10):'')+(o.sd?'&s='+String(o.sd).slice(0,10):'')+'&x='+x;
+  var q='t='+(o.kind==='b'?'b':'r')+(o.why==='c'?'&w=c':o.kind==='b'&&o.full?'&w=f':'')+(o.rd?'&d='+String(o.rd).slice(0,10):'')+(o.sd?'&s='+String(o.sd).slice(0,10):'')+'&x='+x;
   var it=(o.items||[]).filter(Boolean).slice(0,8),ie=(o.itemsEn||[]).filter(Boolean).slice(0,8);
   if(it.length)q+='&i='+encodeURIComponent(it.join('\n'));
   if(ie.length)q+='&ie='+encodeURIComponent(ie.join('\n'));
@@ -438,6 +448,8 @@ function sendSheet(o){
     '#cls-ov .lgx{display:flex;align-items:center;gap:8px;border:1.5px solid #E4E9F2;border-radius:13px;padding:7px 8px 7px 12px;margin-bottom:10px}'+   /* 🌐 보낼 언어 (2026-12-19) */
     '#cls-ov .lgx .k{font-size:12px;font-weight:900;color:#0E2350;white-space:nowrap}#cls-ov .lgx .lg{background:#EEF1F7;border-radius:11px;padding:3px;gap:4px}'+
     '#cls-ov .lgx .lg span{font-size:12px;font-weight:900;border-radius:9px;padding:8px 12px;white-space:nowrap}'+
+    '#cls-ov .rsx{flex-wrap:wrap}#cls-ov .rg{margin-left:auto;display:flex;background:#EEF1F7;border-radius:11px;padding:3px;gap:4px}'+   /* 📝 삭제 이유 (2026-12-21) */
+    '#cls-ov .rg span{cursor:pointer;font-size:12px;font-weight:900;border-radius:9px;padding:8px 10px;white-space:nowrap;color:#98A1B4}#cls-ov .rg span.on{background:#0E2350;color:#fff}'+
     '#cls-ov .bt{display:grid;grid-template-columns:1.3fr 1.3fr 1fr 1fr 1fr;gap:7px}'+
     '#cls-ov .bt button{display:flex;align-items:center;justify-content:center;gap:5px;padding:12px 6px;font:inherit;font-size:12.5px;font-weight:900;border-radius:12px;white-space:nowrap;border:1px solid #E4E9F2;background:#fff;color:#14192A;cursor:pointer}'+
     '#cls-ov .bt .wa{background:#22c55e;border-color:#22c55e;color:#fff}#cls-ov .bt .kk{background:#FEE500;border-color:#FEE500;color:#3C1E1E}#cls-ov .bt .pn{background:#0E2350;border-color:#0E2350;color:#fff}'+
@@ -476,7 +488,7 @@ function sendSheet(o){
     if(o.read)try{o.read();}catch(_){}   // 입력 칸에 적던 값 살리기
     var cv=CH&&CHL[CH]?CH:'',chB=o.ch?'<button type="button" class="chb '+(cv?cv.toLowerCase():'n')+'" id="cls-chb" title="'+(cv?'연락 경로 : '+CHL[cv]+' (눌러서 변경)':'연락 경로 표시 (눌러서 선택)')+'">'+(cv||'＋')+'</button>':'';
     box.innerHTML='<div class="cb"><h3>'+esc(o.title)+chB+'</h3><p class="cs">'+esc(o.sub||'')+'</p>'+
-      '<div class="lgx"><span class="k">🌐 보낼 언어</span><span class="lg"><span data-l="ko" class="'+(en?'':'on')+'">🇰🇷 한국어</span><span data-l="en" class="'+(en?'on':'')+'">🇬🇧 English</span></span></div>'+
+      (o.top?o.top(en):'')+'<div class="lgx"><span class="k">🌐 보낼 언어</span><span class="lg"><span data-l="ko" class="'+(en?'':'on')+'">🇰🇷 한국어</span><span data-l="en" class="'+(en?'on':'')+'">🇬🇧 English</span></span></div>'+
       (chMenu?'<div class="chm"><b>📞 연락 경로 표시 — 고객관리에도 같이 저장됩니다</b>'+['W','K','O',''].map(function(k){return '<button type="button" data-ch="'+k+'" class="'+(cv===k?'on':'')+'">'+(k?k+' '+CHL[k]:'– 표시 없음')+'</button>';}).join('')+'</div>':'')+
       '<div class="sec"><div class="sh"><i>1</i>이대로 발송됩니다</div><div class="bub"><div id="cls-pv">메시지 만드는 중…</div></div>'+
         '<div class="lkr"><span class="lk" id="cls-lk"></span><button type="button" class="mini" id="cls-cl">🔗 주소 복사</button></div></div>'+
@@ -544,10 +556,20 @@ function sendSheet(o){
 //   o.title · o.sub · o.noun('의뢰'|'예약') · o.en · o.phone · o.build(en) → {msg,link,long} · o.del() · o.push · o.toast
 function clsSheet(o){
   var x={};for(var k in o)x[k]=o[k];
-  x.curLb=o.full?'📅 가능 일정 마감 안내':'🗂 접수 정리 안내';
-  x.kk=function(en){var K=clsKk(en,o.full);return {title:K.t,desc:K.d,img:'og-closed'+(en?'-en':'')+'.jpg',btn:en?'View notice':'안내 보기'};};
-  x.hint='🗑 아래에서 보내기(WhatsApp · 카카오톡 · 앱 알림 · 복사)를 누르면 '+(o.full?'마감 안내':'정리 안내')+'가 나가고 <b>이 '+o.noun+(o.noun==='의뢰'?'가':'이')+' 자동으로 삭제</b>됩니다. 삭제 후에도 고객 안내장은 열립니다.';
-  x.onSent=function(via){return o.del(via||'sent');};   // via = 보낸 방법 (안내 없이 삭제만 → 인자 없음)
+  //   o.cancel : (2026-12-21) 「삭제 이유」 고르기 칸 — 🗂 답변 없음(접수 정리) / 🙏 고객 요청 취소 · o.build(en,why) · o.del(via,why) 로 고른 값이 갑니다
+  var why='',bk=o.noun==='예약';
+  function lb(){return why==='c'?'🙏 '+o.noun+' 취소 안내':o.full?'📅 가능 일정 마감 안내':'🗂 접수 정리 안내';}
+  function ht(){return '🗑 아래에서 보내기(WhatsApp · 카카오톡 · 앱 알림 · 복사)를 누르면 '+(why==='c'?'취소 안내':o.full?'마감 안내':'정리 안내')+'가 나가고 <b>이 '+o.noun+(o.noun==='의뢰'?'가':'이')+' 자동으로 삭제</b>됩니다. 삭제 후에도 고객 안내장은 열립니다.';}
+  x.curLb=lb();x.hint=ht();
+  x.kk=function(en){var K=clsKk(en,o.full,why,bk);return {title:K.t,desc:K.d,img:'og-closed'+(en?'-en':'')+'.jpg',btn:en?'View notice':'안내 보기'};};
+  x.build=function(en){return o.build(en,why);};
+  x.del=function(via){return o.del(via,why);};
+  x.onSent=function(via){return o.del(via||'sent',why);};   // via = 보낸 방법 (안내 없이 삭제만 → 인자 없음)
+  if(o.cancel){
+    x.top=function(){return '<div class="lgx rsx"><span class="k">📝 삭제 이유</span><span class="rg">'+
+      '<span data-why="" class="'+(why?'':'on')+'">'+(o.full?'📅 일정 마감':'🗂 답변 없음')+'</span><span data-why="c" class="'+(why==='c'?'on':'')+'">🙏 고객 요청 취소</span></span></div>';};
+    x.bind=function(box,redraw){[].forEach.call(box.querySelectorAll('[data-why]'),function(b){b.onclick=function(){var v=b.getAttribute('data-why');if(v===why)return;why=v;x.curLb=lb();x.hint=ht();redraw();};});};
+  }
   return sendSheet(x);
 }
 // ══ 📅 날짜 고르기 다시 안내 (2026-12-07) — 날짜 고르기 안내를 보냈는데 고르지 않은 고객에게 한 번 더 ══
