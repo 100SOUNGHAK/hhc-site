@@ -458,6 +458,7 @@ function sendSheet(o){
     '#cls-ov .ex{display:grid;grid-template-columns:1fr 1fr;gap:7px;margin-top:7px}#cls-ov .ex button{min-height:40px;border-radius:11px;font:inherit;font-size:12.5px;font-weight:800;cursor:pointer}'+
     '#cls-ov .ex .x{border:0;background:#EEF1F6;color:#5A6478}#cls-ov .ex .nd{border:1.5px solid #fecaca;background:#fff;color:#b91c1c}'+
     '@media(max-width:520px){#cls-ov .bt{grid-template-columns:1fr 1fr 52px 52px 52px}#cls-ov .bt .t{display:none}#cls-ov .bt button{padding:13px 4px;font-size:13px}}'+
+    '@media(max-width:400px){#cls-ov .bar{padding-left:10px;padding-right:10px}#cls-ov .bt{grid-template-columns:minmax(0,1fr) minmax(0,1fr) 42px 42px 42px;gap:5px}#cls-ov .bt button{padding:13px 2px;font-size:12px;gap:3px;min-width:0}}'+   /* 📱 360px 폭에서 👁 단추 잘림 (2026-12-21) */
     '</style><div class="ci"></div>';
   document.body.appendChild(ov);
   var box=ov.querySelector('.ci'),R=null,seq=0,busy=false,pnN=0,pnDone=false;
