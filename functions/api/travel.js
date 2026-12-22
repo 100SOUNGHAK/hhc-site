@@ -19,6 +19,7 @@
 //      · 스케쥴 「방문 안내 → 🚗 이동중」 메시지용: 지금 내 위치 → 방문 위치 자동차 소요시간
 //      · 구글맵 내비게이션처럼 지금 교통 상황을 반영(TRAFFIC_AWARE) · 저장(캐시)하지 않음
 //      · 방문 위치 좌표가 없으면 lat/lng 대신 daddr=주소 글자
+//      · daddr 이 이름뿐(쉼표·우편번호 없음)인데 60km 를 넘으면 {ok:false, error:'far-guess', km} — 엉뚱한 곳으로 봄 (2026-12-22)
 //
 //  GET /api/travel?mem=1&c={고객문서ID}  → {ok, exempt, warranty, last}   (2026-11-16)
 //      · exempt: 패키지 회원(유효 계약 적립잔액 합계 RM500 초과) · warranty: 마지막 에어컨 서비스 30일 이내
@@ -27,6 +28,7 @@
 //      · loc: 고객관리에 등록된 고객 위치가 있으면 {lat,lng,name,addr,pid,km,minutes,path} (없으면 null) — 2026-11-23
 // ─────────────────────────────────────────────────────────────────────────────
 import { json, fail, rateLimited, originAllowed, getDoc, listAll, batchGet, nn, pn } from './_lib/fs.js';
+import { farGuess } from './_lib/farguess.js';
 
 const ROUTES_URL = 'https://routes.googleapis.com/directions/v2:computeRoutes';
 const TRIM_M = 600;            // 출발지 주변 경로선 자르는 거리 (m)
@@ -144,7 +146,9 @@ async function eta(request, env, q){
   const best = (d.routes || [])[0];   // 구글이 추천하는 첫 경로 = 내비게이션이 안내하는 경로
   if (!best || !best.duration) return json({ ok: false, error: 'no-route' }, 200);
   const minutes = Math.max(1, Math.round(parseInt(String(best.duration), 10) / 60));
-  return json({ ok: true, minutes, km: Math.round((best.distanceMeters || 0) / 100) / 10 });
+  const km = Math.round((best.distanceMeters || 0) / 100) / 10;
+  if (destination.address && farGuess(daddr, best.distanceMeters)) return json({ ok: false, error: 'far-guess', km }, 200);
+  return json({ ok: true, minutes, km });
 }
 
 function parseOrigin(s){
