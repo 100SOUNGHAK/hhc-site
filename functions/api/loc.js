@@ -19,6 +19,8 @@
 //     · 도착 예정은 구글 Routes(교통 반영)로 계산 — 화면이 열려 있을 때만, 150초에 한 번(또는 300m 넘게 움직였을 때)
 //       그 사이에는 지난 계산에서 흐른 시간만큼 빼서 보여 줌
 //     · 도착 후·종료 후에는 차량 위치를 내려보내지 않음 (개인정보)
+//     · 좌표 없이 이름만으로 찾은 곳이 60km 넘게 멀면 엉뚱한 곳으로 보고 도착 예정·목적지를 내보내지 않음 (2026-12-22)
+//       → work_trip.far 에 그 이름을 적어 두고 같은 이름으로는 구글을 다시 부르지 않음. 좌표가 들어오면 정상 계산
 //     · near = 도착 예정 2분 이내 (대표님 결정 2026-12-04)
 //
 //  ④ 관리자 지도 자료  GET /api/loc?pos=1&k={관리자 열쇠}  → {ok, staff:[{id,name,dev,lat,lng,acc,spd,batt,t}]}
@@ -26,6 +28,7 @@
 //  Secrets: GMAPS_SERVER_KEY (Routes) — travel.js 와 같은 키
 import { getDoc, patchDoc, queryEq, json, fail, rateLimited, originAllowed } from './_lib/fs.js';
 import { once, claim, done, adminMove, custMove, hm, trace } from './_lib/move.js';
+import { farGuess } from './_lib/farguess.js';
 
 const ROUTES_URL = 'https://routes.googleapis.com/directions/v2:computeRoutes';
 const TRIP_HOURS = 3;            // 링크 유효 시간
@@ -148,12 +151,16 @@ async function advance(env, token, tr, pos, s, wait){
   let dest = tr.dest && okLL(+tr.dest.lat, +tr.dest.lng) ? { lat: +tr.dest.lat, lng: +tr.dest.lng } : null;
   const daddr = String(tr.daddr || '').trim();
   let eta = tr.eta && tr.eta.calc ? tr.eta : null, etaFail = false;
+  if (!dest && daddr && tr.far === daddr) { eta = null; etaFail = true; }   // 이미 엉뚱한 곳으로 판정된 이름
   const left0 = eta ? eta.sec - (now - eta.calc) / 1000 : Infinity;
   const moved = eta && eta.from ? dist(pos, eta.from) : Infinity;
   const every = left0 <= 600 ? NEAR_EVERY_MS : ETA_EVERY_MS;
-  if ((dest || daddr) && (!eta || now - eta.calc > every || moved > ETA_MOVE_M)) {
+  if ((dest || daddr) && !etaFail && (!eta || now - eta.calc > every || moved > ETA_MOVE_M)) {
     const r = await route(env, pos, dest || { addr: daddr });
-    if (r) {
+    if (r && r.far) {   // 지난 도착 예정도 같은 이름으로 얻은 것이라 함께 지움
+      up.far = daddr; if (tr.eta) up.eta = null;
+      eta = null; etaFail = true;
+    } else if (r) {
       // 🚦 교통 (2026-12-10): sdur = 막히지 않을 때 소요시간, prevAt = 지난 계산의 도착 예정 → 늦어짐 안내
       eta = { calc: now, sec: r.sec, sdur: r.sdur || 0, km: r.km, poly: r.poly, from: { lat: pos.lat, lng: pos.lng }, at: now + r.sec * 1000, prevAt: eta && eta.at ? eta.at : 0 };
       up.eta = eta;
@@ -197,7 +204,7 @@ function lateMin(tr, at){   // 예약 시각 대비 몇 분 늦게 도착 (+ 늦
 }
 
 // ── 구글 Routes: 소요시간 + 경로 선 ──
-async function route(env, from, to){   // to = {lat,lng} 또는 {addr:'주소·콘도명'} (좌표가 없을 때 — 2026-12-04)
+async function route(env, from, to){   // to = {lat,lng} 또는 {addr:'주소·콘도명'} (좌표가 없을 때 — 2026-12-04) · 이름만으로 너무 먼 곳이 잡히면 {far:true}
   if (!env.GMAPS_SERVER_KEY) return null;
   const dst = to.addr ? { address: String(to.addr).slice(0, 200) + ', Malaysia' } : { location: { latLng: { latitude: to.lat, longitude: to.lng } } };
   try {
@@ -215,6 +222,7 @@ async function route(env, from, to){   // to = {lat,lng} 또는 {addr:'주소·�
     const d = await r.json().catch(() => ({}));
     const b = (d.routes || [])[0];
     if (!b || !b.duration) return null;
+    if (to.addr && farGuess(to.addr, b.distanceMeters)) return { far: true };
     const el = b.legs && b.legs[0] && b.legs[0].endLocation && b.legs[0].endLocation.latLng;
     return { sec: parseInt(String(b.duration), 10) || 0, sdur: parseInt(String(b.staticDuration || ''), 10) || 0, km: Math.round((b.distanceMeters || 0) / 100) / 10,
       poly: (b.polyline && b.polyline.encodedPolyline) || '', end: el && okLL(+el.latitude, +el.longitude) ? { lat: +el.latitude, lng: +el.longitude } : null };
@@ -316,9 +324,10 @@ async function departPush(env, token, tr, s){
   if (!(await claim(env, 'dep-' + tr.jk))) { await trace(env, { st: 'dep-already', sid: s.id }); return; }
   let o = null;
   const ps = await getDoc(env, 'work_pos', s.id).catch(() => null);
-  if (s.dev && ps && okLL(+ps.lat, +ps.lng) && Date.now() - (+ps.t || 0) < STALE_MS && (tr.dest || tr.daddr)) {
+  if (s.dev && ps && okLL(+ps.lat, +ps.lng) && Date.now() - (+ps.t || 0) < STALE_MS && (tr.dest || (tr.daddr && tr.far !== tr.daddr))) {
     const r = await route(env, { lat: +ps.lat, lng: +ps.lng }, tr.dest || { addr: tr.daddr });
-    if (r) {
+    if (r && r.far) await patchDoc(env, 'work_trip', token, { far: tr.daddr }).catch(() => {});   // 도착 예정 없이 알림만
+    else if (r) {
       const now = Date.now(), eta = { calc: now, sec: r.sec, km: r.km, poly: r.poly, from: { lat: +ps.lat, lng: +ps.lng }, at: now + r.sec * 1000 };
       const up = { eta }; if (!tr.dest && r.end) { up.dest = r.end; up.destSrc = 'addr'; }
       await patchDoc(env, 'work_trip', token, up).catch(() => {});
