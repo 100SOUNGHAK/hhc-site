@@ -935,6 +935,14 @@ body{font-family:'Pretendard','Apple SD Gothic Neo','Noto Sans KR',-apple-system
 .vlp-r .t b{display:block;font-size:14px;font-weight:800}.vlp-r .t small{display:block;font-size:11.5px;color:var(--ink2);margin-top:2px;line-height:1.45}
 .vlp-r .g{display:flex;flex-direction:column;gap:3px;align-items:flex-end}.vlp-r .g i{font-style:normal;font-size:10.5px;font-weight:800;padding:2px 7px;border-radius:99px;white-space:nowrap;background:#EEF1F6;color:var(--ink2)}
 .vlp-r .g i.d{background:#FFF4D6;color:#92600A}.vlp-r .g i.ap{background:#EAF1FE;color:#1d4ed8}.vlp-r .g i.np{background:#FEF3C7;color:#B45309}
+/* 📍 위치 미등록 일정 (2026-12-22) — .vlp 창을 같이 씀 */
+.vlp-r.lmr{grid-template-columns:46px minmax(0,1fr) auto;cursor:default}
+.lmr .h{font-size:13.5px;font-weight:900;color:var(--ink);font-variant-numeric:tabular-nums;line-height:1.3}
+.lmr .t b,.lmr .t small{overflow-wrap:anywhere}
+.lm-d{display:flex;align-items:baseline;gap:6px;margin:14px 4px 7px;font-size:13.5px;font-weight:900;color:var(--ink)}.lm-d span{font-size:12px;font-weight:700;color:var(--ink3)}
+.lm-b{display:inline-flex;flex-direction:column;align-items:center;justify-content:center;min-height:44px;padding:5px 11px;border:0;border-radius:11px;background:#0E2350;color:#fff;font-family:inherit;font-size:12.5px;font-weight:800;line-height:1.3;white-space:nowrap;text-decoration:none;cursor:pointer}
+.lm-b.wa{background:#EEF1F6;color:#0E2350}.lm-b small{font-size:11px;font-weight:700;color:var(--ink2)}
+.vlp-0 .lm-b{margin-top:12px}
 .vlp-0{text-align:center;padding:36px 10px;color:var(--ink3);font-size:13.5px;font-weight:700;background:#fff;border-radius:12px}
 .vlp-ft{padding:10px 12px calc(12px + env(safe-area-inset-bottom));background:#fff;border-top:1px solid #E4E9F2}
 .vlp-ft button{width:100%;height:50px;border:0;border-radius:13px;background:#16a34a;color:#fff;font-family:inherit;font-size:15px;font-weight:900;cursor:pointer;box-shadow:0 3px 0 #15803d}
@@ -2508,15 +2516,15 @@ function pkgLabel(pid){
 
 // ═══ 로드 & 통합 ═══
 async function fetchColl(name){
-  try{const s=await getDocs(collection(db,name));return s.docs.map(d=>{const x=d.data()||{};x.__id=d.id;return x;});}
-  catch(e){console.warn(name,e.message);return [];}
+  try{const s=await getDocs(collection(db,name));const a=s.docs.map(d=>{const x=d.data()||{};x.__id=d.id;return x;});a.__bad=lmBad(s);return a;}
+  catch(e){console.warn(name,e.message);const a=[];a.__bad=true;return a;}
 }
 const COLL_NAMES=['customers','contracts','invoices','inspections','coupons','requests','bookings','schedules','quotes','memos'];
 window.loadAll=async function(force){
   if(!db)return;
   if(!entries.length)document.getElementById('list').innerHTML='<div class="loading">불러오는 중...</div>';
   const res=await Promise.all(COLL_NAMES.map(fetchColl));
-  COLL_NAMES.forEach((n,i)=>RAW[n]=res[i]);
+  COLL_NAMES.forEach((n,i)=>{RAW[n]=res[i];LM.raw[n]=!res[i].__bad;});
   // 📅 포인트 적립 적용시작일 불러오기
   try{const s=await getDoc(doc(db,'settings','points'));const _pd=(s&&s.exists&&s.exists())?(s.data()||{}):{};PT_START=String(_pd.pt_start||'');REF_RAW=_pd;PT_MEMOS=ptMemosOf(_pd.pt_memos);}catch(e){}
   rebuildAndPaint();
@@ -2571,8 +2579,10 @@ function subscribeAll(){
   _subs=COLL_NAMES.map(n=>onSnapshot(collection(db,n),snap=>{
     window.__hhcReady&&window.__hhcReady();
     RAW[n]=snap.docs.map(d=>{const x=d.data()||{};x.__id=d.id;return x;});
+    LM.raw[n]=!lmBad(snap);
     scheduleRebuild();
-  },err=>console.warn('sub',n,err.message)));
+  },err=>{console.warn('sub',n,err.message);LM.raw[n]=false;lmTouch();}));
+  lmSubscribe();   // 📍 위치 미등록 일정 — 직원 일정표 편집 · 콘도명 저장 위치 (2026-12-22)
   // 🗂 처리 기록 (2026-12-09) — 의뢰·예약을 지울 때 남긴 기록(closed_log): 마감 안내 · 접수 정리 · 취소 안내 · 삭제
   _subs.push(onSnapshot(collection(db,'closed_log'),snap=>{CL_LOG=snap.docs.map(d=>{const x=d.data()||{};x.__id=d.id;return x;});scheduleRebuild();},err=>console.warn('closed_log',err.message)));
   // ✏️ 메시지 관리실에서 고친 문구 (settings/msg_edits) — 바뀌면 바로 발송 창 문구에 반영 (2026-12-05)
@@ -2866,7 +2876,7 @@ function isVVIP(e){return (e.member||'').toUpperCase()==='VVIP';}
 
 // ═══ 렌더 ═══
 const SRC_DEF=[['contracts','계약','ct'],['invoices','인보이스','iv'],['inspections','점검','ip'],['coupons','상품권','cp'],['bookings','예약','bk'],['requests','의뢰','rq'],['quotes','견적','qt'],['schedules','스케줄','sc']];
-function renderAll(){renderStats();renderChips();renderMerge();renderList();if(VL.open)vlPaint();}
+function renderAll(){renderStats();renderChips();renderMerge();renderList();if(VL.open)vlPaint();if(LM.open)lmPaint();}
 function renderStats(){
   const act=entries.filter(e=>!e.inactive);      // 통계는 활성 고객 기준
   const total=act.length;
@@ -2884,6 +2894,7 @@ function renderStats(){
   const nCp=act.filter(x=>x.docs.coupons.length>0).length;
   const nQt=act.filter(x=>x.docs.quotes.length>0).length;
   const nJt=act.filter(x=>!!caJtOf(x)).length;
+  const nNl=act.filter(x=>!x.loc).length;   // 📍 방문 위치 미등록 고객
   // 🌿 정기관리 도래 — 에어컨 인보이스 기준 3개월(3~5개월) · 6개월 이상
   // 💳 미수금 — 청구중(만기 전) · 연체중(만기 지남)
   const nBl=act.filter(x=>billStat(x).bn>0).length;
@@ -2905,6 +2916,9 @@ function renderStats(){
     (()=>{const va=caVisitAll(),nv=va.length,c={d7:0,d3:0,tm:0,td:0};va.forEach(x=>c[x.k]++);   // 🔔 방문 안내 보낼 고객 (2026-11-25)
       const sub=['td','tm','d3','d7'].filter(k=>c[k]).map(k=>VL_K[k].lb+' '+c[k]).join(' · ');
       return '<button type="button" class="td blu'+(nv?'':' zero')+'" onclick="caVisitOpen()"><span class="tn">'+nv+'</span><span class="tl">방문 안내 보낼 고객</span><span class="ts">'+(sub||'7일 전 · 4일 전 · 내일 · 오늘')+'</span></button>';})()+
+    (()=>{const lm=caLocMiss(),n=lm.list.length,f=lm.list[0];   // 📍 위치 미등록 일정 (2026-12-22)
+      return '<button type="button" class="td org'+(lm.st==='ok'&&!n?' zero':'')+'" onclick="caLmOpen()"><span class="tn">'+(lm.st==='ok'?n:lm.st==='err'?'?':'…')+'</span><span class="tl">위치 미등록 일정</span><span class="ts">'+
+        (lm.st==='err'?'확인하지 못함':lm.st==='wait'?'확인 중':f?'가장 빠른 '+esc(lmDay(f.date)):'모두 등록됨')+'</span></button>';})()+
     (badph?todo('badphone','gry',badph,'연락처 불완전','번호 수정'):'')+
     todo('nophone','gry',noph,'연락처 없음','번호 보완')+
     (mergeSug.length?todo('','vio',mergeSug.length,'병합 제안','같은 고객 확인'):'')+
@@ -2913,12 +2927,12 @@ function renderStats(){
   const sg=document.getElementById('ca-seg');
   if(sg)sg.innerHTML=
     seg('all','전체',total)+seg('vvip','VVIP',vvip)+seg('package','패키지',pkg)+(nJt?seg('joint','👥 공동계약',nJt):'')+seg('contract','계약',nCt)+
-    seg('invoice','인보이스',nIv)+seg('inspect','점검',nIp)+seg('coupon','상품권',nCp)+seg('quote','견적',nQt)+
+    seg('invoice','인보이스',nIv)+seg('inspect','점검',nIp)+seg('coupon','상품권',nCp)+seg('quote','견적',nQt)+seg('noloc','📍 위치 미등록',nNl)+
     seg('inactive','비활성',inact);
   const hs=document.getElementById('ca-hs');
   if(hs)hs.textContent='활성 고객 '+total+'명'+(nOd?' · 연체 '+nOd+'명':'')+(inact?' · 비활성 '+inact+'명':'');
 }
-const FILTERS=[['all','전체'],['contract','📑 계약'],['package','📦 패키지'],['joint','👥 공동계약'],['vvip','👑 VVIP'],['invoice','💳 인보이스'],['inspect','🔧 점검'],['coupon','🎫 상품권'],['quote','🧾 견적'],['bill','🧾 청구중'],['overdue','⏰ 연체중'],['care','🌿 청소 후 3개월 경과'],['care3','🌿 3개월 경과'],['care6','🔧 6개월 경과'],['badphone','⚠️ 연락처 불완전'],['nophone','연락처 없음'],['inactive','⏸ 비활성']];
+const FILTERS=[['all','전체'],['contract','📑 계약'],['package','📦 패키지'],['joint','👥 공동계약'],['vvip','👑 VVIP'],['invoice','💳 인보이스'],['inspect','🔧 점검'],['coupon','🎫 상품권'],['quote','🧾 견적'],['bill','🧾 청구중'],['overdue','⏰ 연체중'],['care','🌿 청소 후 3개월 경과'],['care3','🌿 3개월 경과'],['care6','🔧 6개월 경과'],['badphone','⚠️ 연락처 불완전'],['nophone','연락처 없음'],['noloc','📍 위치 미등록'],['inactive','⏸ 비활성']];
 function renderChips(){
   // 필터 칩 줄은 제거됨 — 상단 요약 카드가 같은 필터 역할을 합니다 (요소가 있으면 기존대로 표시)
   const el=document.getElementById('chips');
@@ -2948,6 +2962,7 @@ function passFilter(e){
     case 'overdue':{const b=billStat(e);return b.on>0;}        // ⏰ 연체중 (만기 지남)
     case 'badphone':return phBad(e);
     case 'nophone':return !String(e.phone||'').trim();
+    case 'noloc':return !e.loc;                               // 📍 방문 위치 미등록 (2026-12-22)
     default:return true;
   }
 }
@@ -3551,6 +3566,123 @@ function vlPaint(){
   }
   h+='</div><div class="vlp-ft"><button type="button" class="'+(K?'kk':'')+'" '+(on.length?'':'disabled ')+'onclick="caVisitRun(\'sel\')">'+(K?'💛 카카오톡 차례로 보내기 · ':'💬 WhatsApp 차례로 보내기 · ')+on.length+'명</button><small>한 명씩 차례로 · 보내면 진행 현황에 기록되고 목록에서 빠집니다 · <a href="#" onclick="caVisitTestPush();return false" style="color:#2563EB;font-weight:800">🧪 관리자 알림 시험</a></small></div></div>';
   o.innerHTML=h;
+}
+// ═══ 📍 위치 미등록 일정 (2026-12-22) ═══
+//  · 오늘(말레이시아) 이후 일정 중 직원 화면(work.html)에서 방문 위치가 나오지 않는 일정 = 출발 때 도착 시간이 계산되지 않는 일정
+//  · ⚠ 일정 구성·위치 우선순위·콘도명 나누기는 functions/api/work.js 와 같은 규칙입니다. 그쪽을 고치면 여기도 함께 고칠 것
+//      work_edits.locs[일정] ({off:true} = 일부러 안 씀 → 목록에서 뺌) → 예약·예약형 일정 customer_loc → 전환된 의뢰 loc
+//      → 고객관리 loc (연락처 → 이름·별칭) → settings/work_places (같은 콘도명)
+//  · 읽기만 합니다. 등록은 기존 고객 위치 등록(caLocPick) 또는 직원 일정표에서
+//  · 자료를 하나라도 읽지 못하면 0건이 아니라 「확인하지 못함」
+const LM={open:false,raw:{},ed:{},edOk:undefined,pl:{},plOk:undefined,subs:[]};   // raw[컬렉션] = RAW 를 제대로 읽었는지
+function lmBad(s){return !!(s&&s.metadata&&s.metadata.fromCache&&s.empty);}   // 인터넷이 끊겨 저장본도 없이 빈 결과가 온 경우
+function lmTouch(){if(entries.length)renderStats();if(LM.open)lmPaint();}
+function lmSubscribe(){
+  LM.subs.forEach(u=>{try{u();}catch(e){}});LM.edOk=LM.plOk=undefined;
+  const o={includeMetadataChanges:true};   // 끊겼다가 다시 연결된 것도 알기 위해
+  LM.subs=[
+    onSnapshot(query(collection(db,'work_edits'),where('date','>=',vlToday())),o,s=>{LM.ed={};s.docs.forEach(d=>{LM.ed[d.id]=d.data()||{};});LM.edOk=!lmBad(s);lmTouch();},
+      e=>{console.warn('work_edits',e.message);LM.edOk=false;lmTouch();}),
+    onSnapshot(doc(db,'settings','work_places'),o,d=>{const has=d.exists(),x=has?(d.data()||{}):{};LM.pl=(x.map&&typeof x.map==='object')?x.map:{};LM.plOk=has||!(d.metadata&&d.metadata.fromCache);lmTouch();},
+      e=>{console.warn('work_places',e.message);LM.plOk=false;lmTouch();})];
+}
+// ── work.js 와 같은 규칙 ──
+const LM_UNIT=/(?:#|unit\s*|no\.?\s*)?\b([A-Z]{1,2}\d{0,2}[A-Z]?-\d{1,3}[A-Z]?(?:-\d{1,3}[A-Z]?)?|\d{1,3}[A-Z]?-\d{1,3}[A-Z]?(?:-\d{1,3}[A-Z]?)?)\b/i;
+function lmSplit(s){
+  const str=String(s||'').trim();if(!str)return {place:'',unit:''};
+  const m=LM_UNIT.exec(str);if(!m)return {place:str,unit:''};
+  return {place:(str.slice(0,m.index)+' '+str.slice(m.index+m[0].length)).replace(/[,\s·—–-]+$/,'').replace(/^[,\s·—–-]+/,'').replace(/\s{2,}/g,' ').trim(),unit:m[1].toUpperCase()};
+}
+function lmTime(v){
+  let t=String(v||'').trim();if(!t)return '';
+  if(t.indexOf('|')>=0){const a=t.split('|');t=String(a[1]||a[0]||'').trim();}
+  const m=/(\d{1,2}):(\d{2})/.exec(t);return m?String(m[1]).padStart(2,'0')+':'+m[2]:'';
+}
+function lmFromBk(id,b){
+  const n=lmSplit(b.customer_name),a=lmSplit(b.customer_address);
+  return {id,time_s:lmTime(b.booking_time)||String(b.time_s||''),place:n.place||a.place.split(',')[0].trim()||'—',unit:n.unit||a.unit,addr:String(b.customer_address||'').trim()};
+}
+function lmFromSch(id,s){
+  let title=String(s.title||'').replace(/^✅\s*/,'').trim();
+  const m=title.match(/^(.*?)\s*\(([^()]+)\)\s*$/),n=x=>x.toLowerCase().replace(/\s+/g,' ').trim();
+  if(m&&n(m[1]).endsWith(n(m[2])))title=m[1].trim();
+  const pin=String(s.memo||'').split('\n').map(x=>x.trim()).find(l=>l.indexOf('📍')===0);
+  const addr=String(s.address||(pin?pin.replace('📍','').trim():'')).trim(),p=lmSplit(title),a=lmSplit(addr);
+  return {id,time_s:String(s.time_s||''),place:p.place||title||'—',unit:p.unit||a.unit,addr};
+}
+function lmKey(s){return String(s||'').toUpperCase().replace(/[^A-Z0-9가-힣]/g,'').slice(0,60);}
+function lmLoc(l){
+  if(!l||typeof l!=='object')return false;const a=Number(l.lat),g=Number(l.lng);
+  return isFinite(a)&&isFinite(g)&&a>=0.8&&a<=7.6&&g>=99.5&&g<=119.5;
+}
+// 이 일정의 고객 (고객 위치를 등록하면 이 일정에도 위치가 나오는 고객만 — 아니면 직원 일정표에서 등록)
+function lmEntry(coll,o){
+  const c=entries.filter(e=>e.docs[coll].indexOf(o)>=0);
+  const e=c.find(e=>{const k=entryKeys(e);return !docExtraKeys(o).some(x=>k.indexOf(x)>=0);})||c[0];if(!e)return null;
+  const p=pn(o.customer_phone),n=nn(o.customer_name);
+  const ns=[e.name].concat(e.aliases||[],(e.master&&e.master.aliases)||[]).map(nn);
+  return (p.length>=6&&pn(e.phone)===p)||(n&&ns.indexOf(n)>=0)?e:null;
+}
+// → {st:'ok'|'wait'|'err', list:[{id,date,time_s,place,unit,addr,who,kind,e}]}
+function caLocMiss(){
+  const chk=['customers','bookings','schedules','requests'].map(n=>LM.raw[n]).concat(LM.edOk,LM.plOk);
+  if(chk.some(x=>x===false))return {st:'err',list:[]};
+  if(chk.some(x=>x===undefined))return {st:'wait',list:[]};
+  const T=vlToday(),okD=d=>/^\d{4}-\d{2}-\d{2}$/.test(String(d||''))&&d>=T;
+  const byP={},byN={},rq={};
+  RAW.customers.forEach(c=>{if(!lmLoc(c.loc))return;const p=pn(c.phone);if(p.length>=6)byP[p]=1;[c.name].concat(Array.isArray(c.aliases)?c.aliases:[]).forEach(a=>{const k=nn(a);if(k)byN[k]=1;});});
+  RAW.requests.forEach(r=>{if(r.converted_booking_id&&lmLoc(r.loc))rq[r.converted_booking_id]=1;});
+  const cust=o=>{const p=pn(o.customer_phone);return !!((p.length>=6&&byP[p])||byN[nn(o.customer_name)]);};
+  const out=[],add=(date,j,has,kind,coll,o)=>{
+    const ed=LM.ed[date]||{},own=(ed.locs||{})[j.id];
+    if((own&&own.off)||lmLoc(own)||has||lmLoc(LM.pl[lmKey(j.place)]))return;
+    out.push(Object.assign({},j,{date,kind,who:o?String(o.customer_name||'').trim():'',e:coll?lmEntry(coll,o):null}));
+  };
+  const ed1=(date,j)=>{   // 관리자가 직원 일정표에서 고친 값 — 숨긴 일정이면 null
+    const e=((LM.ed[date]||{}).edits||{})[j.id];if(!e)return j;if(e.hidden)return null;
+    const x=Object.assign({},j,e,{id:j.id});return {id:j.id,time_s:String(x.time_s||''),place:String(x.place||'—'),unit:String(x.unit||''),addr:String(x.addr||'')};
+  };
+  RAW.bookings.forEach(b=>{if(b.status!=='confirmed'||!okD(b.booking_date))return;
+    const j=ed1(b.booking_date,lmFromBk('bk_'+b.__id,b));if(j)add(b.booking_date,j,lmLoc(b.customer_loc)||rq[b.__id]||cust(b),'예약','bookings',b);});
+  RAW.schedules.forEach(s=>{if(s.booking_id||s.type==='holiday'||!okD(s.date)||/^✅/.test(String(s.title||'')))return;
+    const rv=s.type==='reserve',j=ed1(s.date,rv?lmFromBk(s.__id,s):lmFromSch(s.__id,s));
+    if(j)add(s.date,j,rv&&(lmLoc(s.customer_loc)||cust(s)),rv?'예약 일정':s.type==='google'?'구글 캘린더':'스케줄',rv?'schedules':'',s);});
+  Object.keys(LM.ed).forEach(d=>{if(!okD(d))return;(Array.isArray(LM.ed[d].added)?LM.ed[d].added:[]).forEach(x=>{if(!x||!x.id)return;
+    add(d,{id:String(x.id),time_s:String(x.time_s||''),place:String(x.place||'—'),unit:String(x.unit||''),addr:String(x.addr||'')},false,'직원 일정표 추가','',null);});});
+  out.sort((a,b)=>a.date.localeCompare(b.date)||(a.time_s||'99').localeCompare(b.time_s||'99'));
+  return {st:'ok',list:out};
+}
+window.caLocMiss=caLocMiss;   // 확인용
+function lmDay(d){const n=vlDays(d);return (n===0?'오늘 ':n===1?'내일 ':'')+vlWd(d);}
+window.caLmOpen=function(){LM.open=true;lmPaint();};
+window.caLmClose=function(){LM.open=false;const o=document.getElementById('lmp');if(o)o.remove();};
+window.caLmRetry=function(){lmSubscribe();loadAll(true);lmTouch();};
+// 고객 상세의 「📍 방문 위치 등록」과 같은 창 — 지도·확인 창이 가려지지 않게 목록은 잠시 닫았다가 다시 엶
+window.caLmPick=async function(id,date){
+  const x=caLocMiss().list.find(y=>y.id===id&&y.date===date),i=x&&x.e?entries.indexOf(x.e):-1;
+  if(i<0){toast('목록이 바뀌었습니다. 다시 확인해 주세요');lmPaint();return;}
+  caLmClose();
+  try{await caLocPick(i);}finally{caLmOpen();}
+};
+function lmPaint(){
+  if(!LM.open)return;
+  let o=document.getElementById('lmp');
+  if(!o){o=document.createElement('div');o.id='lmp';o.className='vlp';document.body.appendChild(o);}
+  const old=o.querySelector('.vlp-bd'),top=old?old.scrollTop:0,m=caLocMiss(),L=m.list,cnt={};L.forEach(x=>cnt[x.date]=(cnt[x.date]||0)+1);
+  let h='<div class="vlp-in" role="dialog" aria-label="위치 미등록 일정"><div class="vlp-h"><b>📍 위치 미등록 일정</b><span>'+(m.st==='ok'?L.length+'건':'')+'</span><button type="button" onclick="caLmClose()" aria-label="닫기">✕</button></div><div class="vlp-bd">';
+  if(m.st==='wait')h+='<div class="vlp-0">일정과 위치를 확인하는 중입니다…</div>';
+  else if(m.st==='err')h+='<div class="vlp-0">위치 등록 여부를 확인하지 못했습니다<br>인터넷 연결을 확인한 뒤 다시 눌러 주세요<br><button type="button" class="lm-b" onclick="caLmRetry()">다시 확인</button></div>';
+  else if(!L.length)h+='<div class="vlp-0">✅ 오늘 이후 일정에 모두 방문 위치가 있습니다</div>';
+  else{
+    let pd='';
+    h+='<div class="vlp-tm">방문 위치가 없으면 직원이 「출발」을 눌러도 도착 시간이 계산되지 않거나 틀릴 수 있습니다.</div>'+L.map(x=>{
+      const hd=x.date!==pd?'<div class="lm-d">'+esc(lmDay(x.date))+'<span>'+cnt[x.date]+'건</span></div>':'';pd=x.date;
+      const nm=(x.e&&x.e.name)||x.who;
+      return hd+'<div class="vlp-r lmr"><span class="h">'+(esc(x.time_s)||'시간<br>미정')+'</span><span class="t"><b>'+esc(x.place+(x.unit?' '+x.unit:''))+'</b><small>'+(nm?'고객 '+esc(nm):'연결된 고객 없음')+' · '+x.kind+'</small></span>'+
+        (x.e?'<button type="button" class="lm-b" data-id="'+esc(x.id)+'" data-d="'+x.date+'" onclick="caLmPick(this.dataset.id,this.dataset.d)">📍 위치 등록</button>'
+            :'<a class="lm-b wa" href="work-admin.html?d='+x.date+'" target="_blank" rel="noopener">📍 위치 등록<small>직원 일정표 ›</small></a>')+'</div>';}).join('');
+  }
+  o.innerHTML=h+'</div></div>';o.querySelector('.vlp-bd').scrollTop=top;
 }
 // ── 차례로 보내기 (「청소 후 3개월」 발송 창과 같은 모양 · ccq 스타일) ──
 const VLQ={ch:'W',lang:'ko',q:[],pos:0,st:{},prep:{}};
