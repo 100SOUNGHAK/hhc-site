@@ -6872,6 +6872,23 @@ window.openCtLinkModal=async function(){
 };
 setTimeout(function(){try{renderCtBox();}catch(e){}},400);
 
+// 🧷 수정 저장 때 이어받을 정보 (2026-12-22) — 아래 저장은 문서 전체를 덮어쓰므로, 작성 화면에 칸이 없는 정보는 여기서 옮겨 담지 않으면 사라집니다.
+//  · pay_q    : 총괄 고객관리 「결제 대기」 결제 처리 기록 (결제 취소 · 되돌리기 · 오늘 처리한 결제)
+//               작성 화면에서 결제완료를 직접 풀었으면 그 전액 결제 기록은 「취소됨」으로 — 오늘 처리한 결제에 계속 남지 않게
+//  · paidDate : 결제완료 그대로일 때만
+//  · ca_*     : 고객 연결 · 떼어냄 표시 — 고객 이름 · 전화가 그대로일 때만 (고객을 바꾸면 예전처럼 새 고객 기준으로)
+function invKeep(inv,old){
+  if(!old)return inv;
+  if(Array.isArray(old.pay_q)&&old.pay_q.length){
+    var open=old.status==='paid'&&inv.status!=='paid',at=new Date().toISOString();
+    inv.pay_q=old.pay_q.map(function(q){return open&&q&&!q.part&&!q.undone?Object.assign({},q,{undone:true,undone_at:at,undone_by:'인보이스 수정'}):q;});
+  }
+  if(inv.status==='paid'&&old.paidDate)inv.paidDate=old.paidDate;
+  var a=old.customer||{},b=inv.customer||{};
+  if(hccNN(a.name)===hccNN(b.name)&&_dwPn(a.phone)===_dwPn(b.phone))
+    ['ca_link','ca_link_name','ca_link_at','ca_links','ca_links_at','ca_off'].forEach(function(k){if(old[k]!==undefined)inv[k]=old[k];});
+  return inv;
+}
 async function saveInv(){
   if(!DB){showToast('Firebase 연결 중... 잠시 후 다시 시도해주세요.');return null;}
   var inv=getInvData();inv.createdAt=new Date().toISOString();
@@ -6920,7 +6937,10 @@ async function saveInv(){
     //    수정 저장은 지금 상태를 그대로 이어받음 (이미 확정·예전 인보이스는 계속 보임)
     if(ex){if(ex.cust_hidden===true)inv.cust_hidden=true;else delete inv.cust_hidden;if(ex.cust_pub_at)inv.cust_pub_at=ex.cust_pub_at;}
     else inv.cust_hidden=true;
-    if(ex&&ex._docId){await DB.collection('invoices').doc(ex._docId).set(inv);inv._docId=ex._docId;window._invEditDocId=ex._docId;}
+    if(ex&&ex._docId){
+      var _pv0=ex;try{var _os=await DB.collection('invoices').doc(ex._docId).get();if(_os.exists)_pv0=_os.data()||ex;}catch(_e){}   // 방금 다른 화면에서 처리한 것까지 (못 읽으면 목록의 값)
+      invKeep(inv,_pv0);
+      await DB.collection('invoices').doc(ex._docId).set(inv);inv._docId=ex._docId;window._invEditDocId=ex._docId;}
     else{var ref=await DB.collection('invoices').add(inv);inv._docId=ref.id;window._invEditDocId=ref.id;}
     await pkfCommit(inv,ex);   // 🎁 패키지 부가혜택 사용 수량 → 계약서 free_inv
     autoSaveCust(inv.customer);
