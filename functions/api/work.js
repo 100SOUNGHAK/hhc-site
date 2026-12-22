@@ -30,6 +30,9 @@
 //      자료: site_photos/{자동ID} {date,job,cat,url,path,t,tpath,w,h,by,bk,at,taken,del,cname,cphone,place,unit}
 //      Storage: site_photos/{날짜}/{작업ID}/… — 올린 날부터 30일 뒤(del 날짜) 자동으로 지움(요청이 올 때 6시간에 한 번 정리)
 //      직원 화면에는 url · t · cat · mine(내가 올린 것)만. 고객 연락처(cphone)는 관리자 화면에서 고객을 찾을 때만 씀.
+//  · 👁 직원별 사진 보기 (2026-12-22) — settings/work_link.staff[].phown === true 인 직원은 본인이 올린 사진만
+//      · 다른 직원 사진은 주소까지 아예 내려보내지 않고(장수만 siteo:{구분:장수}), 옮기기·지우기도 막음(not-yours)
+//      · 값이 없으면 전체 보기(예전 그대로). 본인 = 같은 열쇠(bk) 또는 같은 직원 ID(sid, 열쇠를 바꿔도 이어짐)
 //  · 📅 날짜 고르기 (2026-11-25): &day=-1|0|1 → 오늘(말레이시아) 기준 어제 · 오늘 · 내일 (직원 열쇠도 가능)
 //      내일은 언제든 바로 보임(2026-11-29 준비 중 없앰). 응답에 today(오늘 날짜) · auto(자동으로 보여 주는 날짜)를 함께 보냄.
 //  · 📍 출발·도착 위치 기록 (2026-11-28) — 직원이 「출발」·「도착」을 누른 순간의 위치와 시각
@@ -227,10 +230,11 @@ const SITE_CATS = ['temp', 'before', 'after', 'etc'];   // etc = 🧾 기타 사
 const KEEP_DAYS = 30;
 const TRACK_DAYS = 90;   // 📍 출발·도착 위치 기록 보관 기간 (2026-11-28)
 async function keyHash(k){ const d = await crypto.subtle.digest('SHA-256', new TextEncoder().encode('hhc-site|' + k)); return Array.from(new Uint8Array(d)).slice(0, 8).map(b => b.toString(16).padStart(2, '0')).join(''); }
-function siteOut(p, bk){ return { id: p.__id, cat: String(p.cat || ''), url: String(p.url || ''), t: String(p.t || p.url || ''), by: String(p.by || ''), at: String(p.at || ''), mine: !!(bk && p.bk === bk) }; }
-function siteByJob(rows, bk){
+function isMine(p, bk, sid){ return !!((bk && p.bk === bk) || (sid && p.sid === sid)); }
+function siteOut(p, bk, sid){ return { id: p.__id, cat: String(p.cat || ''), url: String(p.url || ''), t: String(p.t || p.url || ''), by: String(p.by || ''), at: String(p.at || ''), mine: isMine(p, bk, sid) }; }
+function siteByJob(rows, bk, sid){
   const m = {};
-  for (const p of (rows || [])){ if (!p || !p.job || !PHOTO_OK.test(String(p.url || ''))) continue; (m[p.job] = m[p.job] || []).push(siteOut(p, bk)); }
+  for (const p of (rows || [])){ if (!p || !p.job || !PHOTO_OK.test(String(p.url || ''))) continue; (m[p.job] = m[p.job] || []).push(siteOut(p, bk, sid)); }
   for (const k in m) m[k].sort((a, b) => a.at.localeCompare(b.at));
   return m;
 }
@@ -283,7 +287,7 @@ async function staffOf(env, k){
   if (!st) return null;
   if (st.admin_key && st.admin_key === k) return { admin: true, name: '관리자' };
   const s = (Array.isArray(st.staff) ? st.staff : []).find(x => x && x.key === k && x.off !== true);
-  return s ? { admin: false, name: String(s.name || '') } : null;
+  return s ? { admin: false, name: String(s.name || ''), sid: String(s.id || ''), own: s.phown === true } : null;
 }
 const IMG_OK = /^image\/(jpeg|png|webp)$/;
 
@@ -302,7 +306,8 @@ export async function onRequestPost(context){
       const id = String(q.get('id') || '').slice(0, 60);
       const p = await getDoc(env, 'site_photos', id);
       if (!p) return json({ ok: true, gone: true });
-      // 2026-11-30: 다른 직원이 올린 사진도 지울 수 있게 (예전: 본인 사진만)
+      // 2026-11-30: 다른 직원이 올린 사진도 지울 수 있게 (예전: 본인 사진만) · 2026-12-22: 「본인 사진만」 직원은 본인 것만
+      if (who.own && !isMine(p, bk, who.sid)) return fail('not-yours', 403);
       await Promise.all([stgDel(env, p.path), stgDel(env, p.tpath)]).catch(() => {});
       await deleteDoc(env, 'site_photos', id);
       return json({ ok: true });
@@ -312,7 +317,8 @@ export async function onRequestPost(context){
       if (SITE_CATS.indexOf(cat) < 0) return fail('bad-input');
       const p = await getDoc(env, 'site_photos', id);
       if (!p) return fail('gone', 404);
-      // 2026-11-30: 다른 직원이 올린 사진도 옮길 수 있게 (예전: 본인 사진만)
+      // 2026-11-30: 다른 직원이 올린 사진도 옮길 수 있게 (예전: 본인 사진만) · 2026-12-22: 「본인 사진만」 직원은 본인 것만
+      if (who.own && !isMine(p, bk, who.sid)) return fail('not-yours', 403);
       if (p.imported_at) return fail('imported', 409);   // 이미 보고서에 가져간 사진은 그대로
       await patchDoc(env, 'site_photos', id, { cat, cat_by: who.name, cat_at: new Date().toISOString() });
       return json({ ok: true, cat });
@@ -370,7 +376,7 @@ export async function onRequestPost(context){
     const cid = /^u[a-z0-9]{4,24}$/.test(String(q.get('cid') || '')) ? String(q.get('cid')) : '';
     if (cid){
       const hit = await queryEq(env, 'site_photos', 'cid', cid, 1).catch(() => []);
-      if (hit && hit[0] && hit[0].job === job) return json({ ok: true, again: true, photo: siteOut(hit[0], bk) });
+      if (hit && hit[0] && hit[0].job === job) return json({ ok: true, again: true, photo: siteOut(hit[0], bk, who.sid) });
     }
     const fd = await request.formData();
     const f = fd.get('f'), t = fd.get('t');
@@ -386,11 +392,11 @@ export async function onRequestPost(context){
     }
     const taken = parseInt(fd.get('taken'), 10) || 0;
     const rec = { date, job, cat, url, path: dir + '.jpg', t: turl, tpath, w: Math.max(0, parseInt(fd.get('w'), 10) || 0), h: Math.max(0, parseInt(fd.get('h'), 10) || 0),
-      by: who.name, bk, cid, at: new Date().toISOString(), taken: taken > 0 ? new Date(taken).toISOString() : '', del: addDays(ymd(myNow()), KEEP_DAYS),
+      by: who.name, bk, sid: who.sid || '', cid, at: new Date().toISOString(), taken: taken > 0 ? new Date(taken).toISOString() : '', del: addDays(ymd(myNow()), KEEP_DAYS),
       cname: info.cname.slice(0, 120), cphone: info.cphone.slice(0, 40), place: info.place.slice(0, 120), unit: info.unit.slice(0, 40) };
     const d = await createDoc(env, 'site_photos', rec);
     if (context.waitUntil) context.waitUntil(cleanup(env).catch(() => {}));
-    return json({ ok: true, photo: siteOut(Object.assign({}, rec, { __id: d && d.__id }), bk) });
+    return json({ ok: true, photo: siteOut(Object.assign({}, rec, { __id: d && d.__id }), bk, who.sid) });
   }catch(e){
     return fail(e.message === 'env-missing' ? 'server-not-configured' : 'server-error', 500);
   }
@@ -450,6 +456,7 @@ export async function onRequestGet(context){
     if (!isAdmin && !staff) return fail('bad-key', 403);
     const who = staff ? String(staff.name || '') : '';
     const custOn = !!(staff && staff.cust === true);   // 📨 고객 안내 직접 보내기 켠 링크
+    const phOwn = !!(staff && staff.phown === true);   // 👁 본인이 올린 현장 사진만 보이는 직원 (2026-12-22)
     const mpiOn = !!(staff && staff.mpi === true);     // 📲 고객 폰에 마이페이지 설치 QR — 관리자가 고른 직원만 (2026-12-13)
 
     const day = (isAdmin && pick) ? pick : auto;          // 날짜 지정(&d=)은 관리자 열쇠만
@@ -496,7 +503,7 @@ export async function onRequestGet(context){
     const bySort = (x, y) => (x.time_s || '99').localeCompare(y.time_s || '99');
     base.sort(bySort);
     const bk = await keyHash(k);
-    const site = siteByJob(sp, bk);
+    const site = siteByJob(sp, bk, staff ? String(staff.id || '') : '');
     if (context.waitUntil) context.waitUntil(cleanup(env).catch(() => {}));
     if (isAdmin && q.get('raw')){
       base.forEach(j => { if (reqLoc[j.id]) j.rloc = reqLoc[j.id]; });
@@ -515,7 +522,10 @@ export async function onRequestGet(context){
     }
     for (const x of added) jobs.push(clean(x));
     jobs.forEach(j => { const l = locOf(j); if (l) j.loc = l; const ph = cleanPhotos(photos[j.id]); if (ph.length) j.photos = ph;
-      if (site[j.id]) j.site = site[j.id].map(x => ({ id: x.id, cat: x.cat, url: x.url, t: x.t, mine: x.mine })); });
+      const all = site[j.id]; if (!all) return;
+      const see = phOwn ? all.filter(x => x.mine) : all;
+      if (see.length) j.site = see.map(x => ({ id: x.id, cat: x.cat, url: x.url, t: x.t, mine: x.mine }));
+      if (see.length < all.length){ j.siteo = {}; all.forEach(x => { if (!x.mine) j.siteo[x.cat] = (j.siteo[x.cat] || 0) + 1; }); } });   // 가려진 사진은 장수만
     jobs.sort(bySort);
     if (custOn || mpiOn){   // 📨 고객 이름·연락처·언어·연락 경로 (고객 안내 켠 링크에만) · 📲 마이페이지 설치 QR (고른 직원만)
       const src = {};
@@ -541,7 +551,7 @@ export async function onRequestGet(context){
       for (const key of Object.keys(R)) if (/^v:/.test(key) && Array.isArray(R[key])) ve[key] = R[key];
       if (Object.keys(ve).length) ext.me = ve;
     }
-    return json(Object.assign({ ok: true, date: day.date, mode: day.mode, at: Date.now(), staff: who, cust: custOn, jobs }, ext));
+    return json(Object.assign({ ok: true, date: day.date, mode: day.mode, at: Date.now(), staff: who, cust: custOn, phown: phOwn, jobs }, ext));
   }catch(e){
     return fail(e.message === 'env-missing' ? 'server-not-configured' : 'server-error', 500);
   }
