@@ -14,7 +14,7 @@
    work-admin.html — 직원 일정표 관리 (관리자 앱 「일정 → 직원 일정표」 탭)
    2026-11-13 v1 링크 1개 → v2 직원별 링크 + 일정 편집
    · 직원 링크: settings/work_link { staff:[{id,name,key,created_at,updated_at}], admin_key, updated_at }
-     staff[].phown=true → 그 직원은 본인이 올린 현장 사진만 봄 (없으면 전체 보기, 2026-12-22)
+     staff[].phown=true → 그 직원은 본인이 올린 현장 사진만 봄 · phby=true → 전체 사진을 올린 직원별로 묶어서 봄 (둘 다 없으면 전체 보기, 2026-12-22)
        직원마다 /work?k=열쇠. 열쇠를 바꾸거나 삭제하면 그 직원 링크·설치 아이콘만 막힘. 일정 내용은 모두 같음.
        admin_key 는 이 화면 전용(날짜 지정·원본 조회) — 직원에게 보내지 않음.
    · 일정 편집: work_edits/{YYYY-MM-DD} { edits:{작업ID:{…}|{hidden:true}}, added:[…], updated_at, by }
@@ -276,7 +276,7 @@ body{background:#EEF2F8}
 .wa-cuo.on{background:linear-gradient(180deg,#EFFAF4,#E4F5EC);border-color:#BFE6D3}.wa-cuo.on b{color:#0B7A57}
 .wa-pho{margin-top:8px;border-radius:12px;padding:10px 12px;background:#F6F8FC;border:1px solid #E6EBF3}
 .wa-pho b{display:block;font-size:13px;color:var(--n)}.wa-pho small{display:block;font-size:11.5px;color:var(--ink3);line-height:1.45;margin-top:6px}
-.wa-pho .g{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-top:8px}
+.wa-pho .g{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin-top:8px}
 .wa-pho button{border:0;border-radius:9px;min-height:44px;padding:8px 6px;font-size:13px;font-weight:800;cursor:pointer;background:#fff;color:var(--ink2);box-shadow:0 0 0 1px var(--line)}
 .wa-pho button[aria-pressed="true"]{background:var(--n);color:#fff;box-shadow:none}
 .wa-pho button:disabled{opacity:.6;cursor:default}
@@ -678,6 +678,8 @@ $('#tl').addEventListener('click',e=>{
   if(t==='copy'){(navigator.clipboard?navigator.clipboard.writeText(TL.url):Promise.reject()).then(()=>toast('✓ 링크를 복사했습니다')).catch(()=>toast('링크를 길게 눌러 복사하세요'));}
   if(t==='open')window.open(TL.url,'_blank','noopener');
 });
+const phMode=s=>s.phown?'phown':s.phby?'phby':'phall';   // 👁 현장 사진 보기 권한: 전체 · 직원별 구분 · 본인만 (2026-12-22)
+function phSet(s,m){delete s.phown;delete s.phby;if(m!=='phall')s[m]=true;}
 function renderStaff(){
   const L=LINK.staff||[];
   $('#s-cnt').textContent=L.length+'명';
@@ -686,8 +688,8 @@ function renderStaff(){
       <div class="wa-url">${esc(staffUrl(s))}</div>
       ${devHtml(s)}
       <div class="wa-pho"><b>👁 현장 사진 보기 권한</b>
-        <div class="g" role="group" aria-label="현장 사진 보기 권한"><button type="button" data-a="phall" aria-pressed="${!s.phown}">전체 사진 보기</button><button type="button" data-a="phown" aria-pressed="${!!s.phown}">본인 사진만 보기</button></div>
-        <small>${s.phown?'이 링크로 올린 사진만 보이고, 다른 직원 사진은 볼 수도 지울 수도 없습니다':'같은 일정에 올라온 모든 직원 사진이 보이고, 옮기거나 지울 수 있습니다'}</small></div>
+        <div class="g" role="group" aria-label="현장 사진 보기 권한"><button type="button" data-a="phall" aria-pressed="${phMode(s)==='phall'}">전체</button><button type="button" data-a="phby" aria-pressed="${phMode(s)==='phby'}">직원별 구분</button><button type="button" data-a="phown" aria-pressed="${phMode(s)==='phown'}">본인 사진만</button></div>
+        <small>${s.phown?'이 링크로 올린 사진만 보이고, 다른 직원 사진은 볼 수도 지울 수도 없습니다':s.phby?'모든 직원 사진이 올린 사람 이름별로 나뉘어 보이고, 옮기거나 지울 수 있습니다':'같은 일정에 올라온 모든 직원 사진이 보이고, 옮기거나 지울 수 있습니다'}</small></div>
       <div class="wa-cuo${s.cust?' on':''}"><span><b>📨 고객 안내 직접 보내기</b><small>${s.cust?'켜짐 — 「출발」 때 고객에게 이동중·이른 방문·지연 안내와 위치 링크를 보낼 수 있습니다 (이 링크에 고객 연락처가 보입니다)':'꺼짐 — 대표·관리자가 쓰는 링크에만 켜세요'}</small></span><button type="button" data-a="cust">${s.cust?'끄기':'켜기'}</button></div>
       <div class="wa-cuo${s.notify?' on':''}"><span><b>🔔 관리자 앱에 전송</b><small>${s.notify?'켜짐 — 출발 · 도착 2분 전 · 도착(버튼 또는 자동 감지) 때 관리자 앱에 알림. 누르면 실시간 이동 화면':'꺼짐 — 이 직원의 출발·도착을 관리자 앱 알림으로 받으려면 켜세요'}</small></span><button type="button" data-a="notify">${s.notify?'끄기':'켜기'}</button></div>
       <div class="wa-cuo${s.capp?' on':''}"><span><b>📲 앱 고객 자동 발송</b><small>${s.capp?'켜짐 — 마이페이지 앱 알림을 켠 고객에게 출발(위치 링크) · 도착 2분 전 알림이 자동으로 갑니다':'꺼짐 — 위치 앱(📡)이 연결된 직원만 쓸 수 있습니다'}</small></span><button type="button" data-a="capp">${s.capp?'끄기':'켜기'}</button></div>
@@ -713,11 +715,11 @@ $('#s-list').addEventListener('click',async e=>{
     if(on&&!await ask(s.name+' 링크에 고객 안내를 켤까요?','이 링크의 작업일정에 고객 이름·전화번호가 함께 내려갑니다.\n대표님이나 관리자가 쓰는 링크(공용 링크·Alex)에만 켜 주세요.','켜기'))return;
     if(on)s.cust=true;else delete s.cust;s.updated_at=new Date().toISOString();
     try{await saveLink();renderStaff();toast(on?'✓ '+s.name+' — 고객 안내를 켰습니다 (작업일정을 한 번 새로 열어 주세요)':'✓ '+s.name+' — 고객 안내를 껐습니다');}catch(err){if(on)delete s.cust;else s.cust=true;toast('저장하지 못했습니다: '+err.message);} }
-  if(a==='phall'||a==='phown'){ const on=a==='phown',was=!!s.phown;if(on===was)return;   // 👁 현장 사진 보기 권한 (2026-12-22)
+  if(a==='phall'||a==='phby'||a==='phown'){ const was=phMode(s);if(a===was)return;   // 👁 현장 사진 보기 권한 (2026-12-22)
     b.closest('.wa-pho').querySelectorAll('button').forEach(x=>x.disabled=true);
-    if(on)s.phown=true;else delete s.phown;
-    try{await saveLink();toast('✓ '+s.name+' — '+(on?'본인이 올린 사진만 보입니다':'모든 직원 사진이 보입니다'));}
-    catch(err){if(was)s.phown=true;else delete s.phown;toast('저장하지 못했습니다: '+err.message);}
+    phSet(s,a);
+    try{await saveLink();toast('✓ '+s.name+' — '+({phown:'본인이 올린 사진만 보입니다',phby:'사진이 올린 직원별로 나뉘어 보입니다',phall:'모든 직원 사진이 보입니다'})[a]);}
+    catch(err){phSet(s,was);toast('저장하지 못했습니다: '+err.message);}
     renderStaff();return; }
   if(a==='notify'||a==='capp'||a==='mpi'){ const on=!s[a];
     if(a==='capp'&&on&&!s.dev){toast('먼저 「📡 위치 앱 연결」을 해 주세요 — 고객에게 보낼 위치 링크가 필요합니다');return;}

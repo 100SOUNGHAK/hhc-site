@@ -32,6 +32,7 @@
 //      직원 화면에는 url · t · cat · mine(내가 올린 것)만. 고객 연락처(cphone)는 관리자 화면에서 고객을 찾을 때만 씀.
 //  · 👁 직원별 사진 보기 (2026-12-22) — settings/work_link.staff[].phown === true 인 직원은 본인이 올린 사진만
 //      · 다른 직원 사진은 주소까지 아예 내려보내지 않고(장수만 siteo:{구분:장수}), 옮기기·지우기도 막음(not-yours)
+//      · staff[].phby === true 인 직원은 전체 사진을 올린 직원 이름별로 묶어서 봄 → 사진마다 by(이름)를 함께 보냄 (phown 이 먼저)
 //      · 값이 없으면 전체 보기(예전 그대로). 본인 = 같은 열쇠(bk) 또는 같은 직원 ID(sid, 열쇠를 바꿔도 이어짐)
 //  · 📅 날짜 고르기 (2026-11-25): &day=-1|0|1 → 오늘(말레이시아) 기준 어제 · 오늘 · 내일 (직원 열쇠도 가능)
 //      내일은 언제든 바로 보임(2026-11-29 준비 중 없앰). 응답에 today(오늘 날짜) · auto(자동으로 보여 주는 날짜)를 함께 보냄.
@@ -457,6 +458,7 @@ export async function onRequestGet(context){
     const who = staff ? String(staff.name || '') : '';
     const custOn = !!(staff && staff.cust === true);   // 📨 고객 안내 직접 보내기 켠 링크
     const phOwn = !!(staff && staff.phown === true);   // 👁 본인이 올린 현장 사진만 보이는 직원 (2026-12-22)
+    const phBy = !!(staff && staff.phby === true && !phOwn);   // 👥 올린 직원별로 묶어서 보는 직원 (2026-12-22)
     const mpiOn = !!(staff && staff.mpi === true);     // 📲 고객 폰에 마이페이지 설치 QR — 관리자가 고른 직원만 (2026-12-13)
 
     const day = (isAdmin && pick) ? pick : auto;          // 날짜 지정(&d=)은 관리자 열쇠만
@@ -505,6 +507,12 @@ export async function onRequestGet(context){
     const bk = await keyHash(k);
     const site = siteByJob(sp, bk, staff ? String(staff.id || '') : '');
     if (context.waitUntil) context.waitUntil(cleanup(env).catch(() => {}));
+    if (phBy){   // 올린 사람 이름 = 지금 직원 목록의 이름 (이름을 바꿔도 한 사람으로 묶임) · 목록에 없으면 올릴 때 이름
+      const nm = {};
+      for (const s of st.staff){ if (!s || !s.key) continue; const n = String(s.name || ''); if (s.id) nm['s' + s.id] = n; nm['k' + await keyHash(String(s.key))] = n; }
+      const byId = {}; for (const p of (sp || [])) if (p) byId[p.__id] = nm['s' + p.sid] || nm['k' + p.bk] || String(p.by || '');
+      for (const id in site) site[id].forEach(x => { x.by = byId[x.id]; });
+    }
     if (isAdmin && q.get('raw')){
       base.forEach(j => { if (reqLoc[j.id]) j.rloc = reqLoc[j.id]; });
       return json({ ok: true, date: day.date, mode: day.mode, at: Date.now(), base, edits, added, locs, places, photos, site, track: trackByJob(tk) });
@@ -524,7 +532,7 @@ export async function onRequestGet(context){
     jobs.forEach(j => { const l = locOf(j); if (l) j.loc = l; const ph = cleanPhotos(photos[j.id]); if (ph.length) j.photos = ph;
       const all = site[j.id]; if (!all) return;
       const see = phOwn ? all.filter(x => x.mine) : all;
-      if (see.length) j.site = see.map(x => ({ id: x.id, cat: x.cat, url: x.url, t: x.t, mine: x.mine }));
+      if (see.length) j.site = see.map(x => Object.assign({ id: x.id, cat: x.cat, url: x.url, t: x.t, mine: x.mine }, phBy ? { by: x.by } : {}));
       if (see.length < all.length){ j.siteo = {}; all.forEach(x => { if (!x.mine) j.siteo[x.cat] = (j.siteo[x.cat] || 0) + 1; }); } });   // 가려진 사진은 장수만
     jobs.sort(bySort);
     if (custOn || mpiOn){   // 📨 고객 이름·연락처·언어·연락 경로 (고객 안내 켠 링크에만) · 📲 마이페이지 설치 QR (고른 직원만)
@@ -551,7 +559,7 @@ export async function onRequestGet(context){
       for (const key of Object.keys(R)) if (/^v:/.test(key) && Array.isArray(R[key])) ve[key] = R[key];
       if (Object.keys(ve).length) ext.me = ve;
     }
-    return json(Object.assign({ ok: true, date: day.date, mode: day.mode, at: Date.now(), staff: who, cust: custOn, phown: phOwn, jobs }, ext));
+    return json(Object.assign({ ok: true, date: day.date, mode: day.mode, at: Date.now(), staff: who, cust: custOn, phown: phOwn, phby: phBy, jobs }, ext));
   }catch(e){
     return fail(e.message === 'env-missing' ? 'server-not-configured' : 'server-error', 500);
   }
