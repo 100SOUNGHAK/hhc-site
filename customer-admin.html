@@ -9250,6 +9250,7 @@ window.caMemoDel=async function(idx,mid){
 //      일부 : payments 에 {amt,date} 추가 · paidAmount = 합계 · 「청구중」 유지 (잔액이 0 이 되면 결제완료)
 //  · 처리 기록 : 인보이스 pay_q [{at,by,amt,m,date,part,prev}] — prev = 처리 전 값 → 「되돌리기」·「결제 취소」로 그대로 복원
 //  · 인보이스 작성 화면(hhc-invoice)·마이페이지는 그대로 — 같은 필드(status·paidDate·payments·paidAmount·payMix)를 읽습니다
+//  · 항목 본문(고객명 ›) → 고객 상세 — 결제 대기 창은 그대로 두고 위에 열어 「‹ 목록」이면 보던 자리로 돌아옴 · 그래서 #pq-ov 는 상세 배경(#drawer-mask 900)보다 한 칸 아래 (2026-12-23)
 const PQ_MTH=[['transfer','🏦','이체'],['cash','💵','현금'],['card','💳','카드'],['qr','📱','QR']];
 const PQ={f:'',q:'',cur:null,s:null,undoId:null,tmr:null};
 (function(){
@@ -9262,7 +9263,7 @@ const PQ={f:'',q:'',cur:null,s:null,undoId:null,tmr:null};
 .pq-bar small{display:block;font-size:11px;font-weight:700;opacity:.75;margin-top:2px}
 .pq-bar small em{font-style:normal;color:#FCA5A5;font-weight:900}
 .pq-bar .g{flex-shrink:0;background:#C9A44C;color:#0E2350;font-weight:900;font-size:12.5px;border-radius:9px;padding:7px 11px}
-#pq-ov{position:fixed;inset:0;z-index:900;background:#f4f6fa;overflow:auto;-webkit-overflow-scrolling:touch;display:none}
+#pq-ov{position:fixed;inset:0;z-index:899;background:#f4f6fa;overflow:auto;-webkit-overflow-scrolling:touch;display:none}
 #pq-ov.on{display:block}
 #pq-ov .pq-w{max-width:560px;margin:0 auto;padding:calc(10px + env(safe-area-inset-top)) 12px calc(90px + env(safe-area-inset-bottom))}
 .pq-top{display:flex;align-items:center;gap:8px;margin-bottom:10px}
@@ -9288,7 +9289,9 @@ const PQ={f:'',q:'',cur:null,s:null,undoId:null,tmr:null};
 .pq-it{background:#fff;border-radius:14px;padding:12px 12px 12px 14px;margin-bottom:8px;display:flex;align-items:center;gap:10px;box-shadow:0 1px 2px rgba(14,35,80,.06),0 8px 18px -8px rgba(14,35,80,.16)}
 .pq-it.mt{box-shadow:0 0 0 2px var(--ok),0 8px 18px -8px rgba(5,150,105,.35)}
 .pq-m{flex:1;min-width:0;cursor:pointer}
-.pq-nm{font-size:15px;font-weight:900;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--ink)}
+.pq-nm{display:flex;align-items:baseline;gap:5px;font-size:15px;font-weight:900;color:var(--ink)}
+.pq-nm span{min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pq-nm i{flex-shrink:0;font-style:normal;color:var(--ink3)}
 .pq-sub{font-size:11.5px;color:var(--ink3);margin-top:3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .pq-tg{display:flex;gap:5px;margin-top:6px;flex-wrap:wrap}
 .pq-tg span{font-size:10.5px;font-weight:800;border-radius:6px;padding:2px 7px}
@@ -9411,7 +9414,7 @@ window.caPqDraw=function(){
   const lab=PQ.f==='od'?'연체':PQ.f==='bl'?'청구중':'전체';
   document.getElementById('pq-list').innerHTML=a.length?('<div class="pq-sec"><span>'+lab+' '+a.length+'건</span><span>연체 · 기한 순</span></div>'+a.map(x=>{
     const late=pqLate(x),dd=String(x.due||''),pd=invPaid(x),id=esc(x.__id),it=invItemLine(x);
-    return '<div class="pq-it'+(mt.indexOf(x)>=0?' mt':'')+'"><div class="pq-m" onclick="caPqSh(\''+id+'\')"><div class="pq-nm">'+esc(pqName(x))+'</div>'+
+    return '<div class="pq-it'+(mt.indexOf(x)>=0?' mt':'')+'"><div class="pq-m" title="고객 상세 열기" onclick="caPqCust(\''+id+'\')"><div class="pq-nm" role="link"><span>'+esc(pqName(x))+'</span><i aria-hidden="true">›</i></div>'+
       '<div class="pq-sub">'+esc(x.id||x.__id)+(it?' · '+esc(it):'')+'</div><div class="pq-tg">'+
       (mt.indexOf(x)>=0?'<span class="mt">✓ 금액 일치</span>':'')+
       (late?'<span class="od">⏰ 연체'+(/^\d{4}-\d{2}-\d{2}$/.test(dd)?' '+pqDays(dd,caToday())+'일':'')+'</span>':(dd?'<span class="bl">기한 '+pqMd(dd)+'</span>':'<span class="bl">발행 '+pqMd(x.date)+'</span>'))+
@@ -9424,6 +9427,12 @@ window.caPqDraw=function(){
     return '<div class="pq-dr"><span class="ck">✓</span><div class="m"><div>'+esc(pqName(d.x))+' · '+pqRM(r.amt)+(r.part?' (일부)':'')+'</div><div>'+esc(r.ml||'')+' · '+pqMd(r.date)+' 입금 · '+esc(r.by||'')+' '+t+'</div></div>'+
       '<button onclick="caPqCancel(\''+esc(d.x.__id)+'\','+d.i+')">결제 취소</button></div>';
   }).join('')+'</div>'):'';
+};
+// 고객 상세 열기 — 목록 순서가 바뀌었을 수 있어 누르는 순간 고객을 다시 찾습니다 (2026-12-23)
+window.caPqCust=function(id){
+  const x=(RAW.invoices||[]).find(z=>z.__id===id),o=x&&pqOwner(x);
+  if(!o){toast('⚠️ 이 인보이스의 고객을 찾지 못했습니다');return;}
+  openDrawer(o.idx);document.getElementById('drawer').scrollTop=0;   // 앞서 본 고객의 스크롤 위치가 남지 않게
 };
 // ── 📤 결제 재안내 (2026-12-22) ──
 //  · 「재안내」 → 기존 발송 창이 이 인보이스의 결제 확인 요청 문구로 열림 → 왓츠앱 · 카카오톡 · 앱 알림 · 복사 중 골라 보냄 (자동 발송 없음)
