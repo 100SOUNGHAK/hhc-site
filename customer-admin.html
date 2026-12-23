@@ -3570,8 +3570,8 @@ function vlPaint(){
 // ═══ 📍 위치 미등록 일정 (2026-12-22) ═══
 //  · 오늘(말레이시아) 이후 일정 중 직원 화면(work.html)에서 방문 위치가 나오지 않는 일정 = 출발 때 도착 시간이 계산되지 않는 일정
 //  · ⚠ 일정 구성·위치 우선순위·콘도명 나누기는 functions/api/work.js 와 같은 규칙입니다. 그쪽을 고치면 여기도 함께 고칠 것
-//      work_edits.locs[일정] ({off:true} = 일부러 안 씀 → 목록에서 뺌) → 예약·예약형 일정 customer_loc → 전환된 의뢰 loc
-//      → 고객관리 loc (연락처 → 이름·별칭) → settings/work_places (같은 콘도명)
+//      work_edits.locs[일정] ({off:true} = 일부러 안 씀 → 목록에서 뺌) → 예약·예약형·메모장(수리·커튼 재설치) 일정 customer_loc → 전환된 의뢰 loc
+//      → 고객관리 loc (연락처 → 이름·별칭) → settings/work_places (같은 콘도명 → 제목 앞머리 표시를 뗀 콘도명)
 //  · 읽기만 합니다. 등록은 기존 고객 위치 등록(caLocPick) 또는 직원 일정표에서
 //  · 자료를 하나라도 읽지 못하면 0건이 아니라 「확인하지 못함」
 const LM={open:false,raw:{},ed:{},edOk:undefined,pl:{},plOk:undefined,subs:[]};   // raw[컬렉션] = RAW 를 제대로 읽었는지
@@ -3611,6 +3611,9 @@ function lmFromSch(id,s){
   return {id,time_s:String(s.time_s||''),place:p.place||title||'—',unit:p.unit||a.unit,addr};
 }
 function lmKey(s){return String(s||'').toUpperCase().replace(/[^A-Z0-9가-힣]/g,'').slice(0,60);}
+// 메모장 일정 제목의 앞머리 표시(「🛠」·「🧺 커튼 재설치 ·」)를 뗀 콘도명 — ⚠ 같은 규칙 4곳: functions/api/work.js · work-admin.html · work.html (barePlace)
+function lmBare(s){return String(s||'').replace(/^\s*(?:🛠\uFE0F?|🧺\s*커튼 재설치)\s*(?:·\s*)?/u,'').trim();}
+function lmCustJob(s){return !!(s&&!s.booking_id&&(s.type==='reserve'||s.type==='repair'||s.memo_id));}   // work.js custJob 과 같은 규칙
 function lmLoc(l){
   if(!l||typeof l!=='object')return false;const a=Number(l.lat),g=Number(l.lng);
   return isFinite(a)&&isFinite(g)&&a>=0.8&&a<=7.6&&g>=99.5&&g<=119.5;
@@ -3635,7 +3638,7 @@ function caLocMiss(){
   const cust=o=>{const p=pn(o.customer_phone);return !!((p.length>=6&&byP[p])||byN[nn(o.customer_name)]);};
   const out=[],add=(date,j,has,kind,coll,o)=>{
     const ed=LM.ed[date]||{},own=(ed.locs||{})[j.id];
-    if((own&&own.off)||lmLoc(own)||has||lmLoc(LM.pl[lmKey(j.place)]))return;
+    if((own&&own.off)||lmLoc(own)||has||lmLoc(LM.pl[lmKey(j.place)])||lmLoc(LM.pl[lmKey(lmBare(j.place))]))return;
     out.push(Object.assign({},j,{date,kind,who:o?String(o.customer_name||'').trim():'',e:coll?lmEntry(coll,o):null}));
   };
   const ed1=(date,j)=>{   // 관리자가 직원 일정표에서 고친 값 — 숨긴 일정이면 null
@@ -3645,8 +3648,8 @@ function caLocMiss(){
   RAW.bookings.forEach(b=>{if(b.status!=='confirmed'||!okD(b.booking_date))return;
     const j=ed1(b.booking_date,lmFromBk('bk_'+b.__id,b));if(j)add(b.booking_date,j,lmLoc(b.customer_loc)||rq[b.__id]||cust(b),'예약','bookings',b);});
   RAW.schedules.forEach(s=>{if(s.booking_id||s.type==='holiday'||!okD(s.date)||/^✅/.test(String(s.title||'')))return;
-    const rv=s.type==='reserve',j=ed1(s.date,rv?lmFromBk(s.__id,s):lmFromSch(s.__id,s));
-    if(j)add(s.date,j,rv&&(lmLoc(s.customer_loc)||cust(s)),rv?'예약 일정':s.type==='google'?'구글 캘린더':'스케줄',rv?'schedules':'',s);});
+    const rv=s.type==='reserve',cj=lmCustJob(s),j=ed1(s.date,rv?lmFromBk(s.__id,s):lmFromSch(s.__id,s));
+    if(j)add(s.date,j,cj&&(lmLoc(s.customer_loc)||cust(s)),rv?'예약 일정':cj?(/^\s*🧺/u.test(String(s.title||''))?'커튼 재설치':'수리'):s.type==='google'?'구글 캘린더':'스케줄',cj?'schedules':'',s);});
   Object.keys(LM.ed).forEach(d=>{if(!okD(d))return;(Array.isArray(LM.ed[d].added)?LM.ed[d].added:[]).forEach(x=>{if(!x||!x.id)return;
     add(d,{id:String(x.id),time_s:String(x.time_s||''),place:String(x.place||'—'),unit:String(x.unit||''),addr:String(x.addr||'')},false,'직원 일정표 추가','',null);});});
   out.sort((a,b)=>a.date.localeCompare(b.date)||(a.time_s||'99').localeCompare(b.time_s||'99'));

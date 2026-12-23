@@ -19,6 +19,7 @@
 //                  · 예전에 전환된 예약은 requests.loc 를 converted_booking_id 로 찾아 씀
 //               ③ 고객관리에 등록한 고객 위치 (customers.loc — 연락처, 없으면 이름·별칭으로 찾음) (2026-11-16)
 //               ④ settings/work_places.map[콘도명 키] (관리자가 「같은 콘도명이면 다음에도」로 저장한 위치)
+//               (2026-12-23) 메모장 수리·커튼 재설치 일정도 예약형 일정처럼 ②③ 고객 위치를 씀 · ④는 제목 앞 「🛠」「🧺 커튼 재설치 ·」를 뗀 콘도명으로도 찾음
 //  · 📎 첨부 사진 (2026-11-17) — work_edits/{날짜}.photos[작업ID] = [{id,url,t,w,h,name,path,tpath}]
 //      워크퍼밋 등. 직원 화면에는 url(원본) · t(작은 그림) · w · h · name 만 보냄. Storage 주소만 허용.
 //  · 📷 직원 현장 사진 (2026-11-24) — 직원이 일정마다 온도측정 · 세척 전 · 세척 후 사진을 올림(여러 직원 가능)
@@ -165,6 +166,11 @@ function clean(j){
 // ── 📍 방문 위치 ──
 // 콘도명 → 저장 위치 키 (work-admin.html placeKey 와 같은 규칙)
 function placeKey(s){ return String(s || '').toUpperCase().replace(/[^A-Z0-9가-힣]/g, '').slice(0, 60); }
+// 메모장 일정 제목의 앞머리 표시(「🛠」·「🧺 커튼 재설치 ·」)를 뗀 콘도명 (2026-12-23)
+//   ⚠ 같은 규칙 4곳: functions/api/work.js · customer-admin.html(lmBare) · work-admin.html · work.html — 고치면 함께 고칠 것
+function barePlace(s){ return String(s || '').replace(/^\s*(?:🛠\uFE0F?|🧺\s*커튼 재설치)\s*(?:·\s*)?/u, '').trim(); }
+// 고객이 연결된 일정(예약 미러 제외): 예약형 · 메모장 수리·커튼 재설치 → 고객 위치를 씀 (schedule.html sxLoc 과 같은 규칙)
+function custJob(s){ return !!(s && !s.booking_id && (s.type === 'reserve' || s.type === 'repair' || s.memo_id)); }
 function cleanLoc(l, src){
   if (!l || typeof l !== 'object') return null;
   const lat = Number(l.lat), lng = Number(l.lng);
@@ -469,12 +475,12 @@ export async function onRequestGet(context){
     const bkIds = bRows.filter(b => b && b.status === 'confirmed').map(b => b.__id);
     const reqLoc = {};
     for (const b of bRows){ const l = b && b.status === 'confirmed' && cleanLoc(b.customer_loc, b.customer_loc && b.customer_loc.from === 'request' ? 'req' : 'bk'); if (l) reqLoc['bk_' + b.__id] = l; }
-    for (const s of sRows){ const l = s && !s.booking_id && s.type === 'reserve' && cleanLoc(s.customer_loc, 'bk'); if (l) reqLoc[s.__id] = l; }
+    for (const s of sRows){ const l = custJob(s) && cleanLoc(s.customer_loc, 'bk'); if (l) reqLoc[s.__id] = l; }
     // ② 예전 전환 예약의 의뢰 위치 · ③ 고객관리 고객 위치 — 두 조회를 동시에
     const missBk = bkIds.filter(id => !reqLoc['bk_' + id]);
     const needC = [];
     for (const b of bRows){ if (b && b.status === 'confirmed' && !reqLoc['bk_' + b.__id]) needC.push(['bk_' + b.__id, b]); }
-    for (const s of sRows){ if (s && !s.booking_id && s.type === 'reserve' && !reqLoc[s.__id]) needC.push([s.__id, s]); }
+    for (const s of sRows){ if (custJob(s) && !reqLoc[s.__id]) needC.push([s.__id, s]); }
     const [rq, cidx] = await Promise.all([
       missBk.length ? queryIn(env, 'requests', 'converted_booking_id', missBk, 50).catch(() => []) : [],
       needC.length ? custLocIndex(env).catch(() => null) : null
@@ -520,7 +526,7 @@ export async function onRequestGet(context){
     const locOf = j => {
       const own = locs[j.id];
       if (own && own.off) return null;
-      return cleanLoc(own, 'job') || reqLoc[j.id] || cleanLoc(places[placeKey(j.place)], 'place') || null;
+      return cleanLoc(own, 'job') || reqLoc[j.id] || cleanLoc(places[placeKey(j.place)], 'place') || cleanLoc(places[placeKey(barePlace(j.place))], 'place') || null;
     };
     const jobs = [];
     for (const j of base){
