@@ -969,9 +969,9 @@ async function wlSync(jid,loc,v){
     HHCLS.setDb(db);
     let o=null;
     if(/^bk_/.test(jid)){const d=await getDoc(doc(db,'bookings',jid.slice(3)));o=d.exists()?d.data():null;}
-    else if(!/^ad_|^add|^gcal_|^gtask_/.test(jid)){const d=await getDoc(doc(db,'schedules',jid));o=d.exists()?d.data():null;if(o&&(o.type!=='reserve'||o.booking_id))o=null;}
+    else if(!/^ad_|^add|^gcal_|^gtask_/.test(jid)){const d=await getDoc(doc(db,'schedules',jid));o=d.exists()?d.data():null;if(o&&(o.booking_id||!(o.type==='reserve'||o.type==='repair'||o.memo_id)))o=null;}   // 메모장 수리·커튼 재설치도 고객을 앎 (work.js custJob 과 같은 규칙, 2026-12-23)
     if(!o||!(o.customer_phone||o.customer_name)){
-      const nm=v?((v.place&&v.place!=='—'?v.place:'')+' '+(v.unit||'')).trim():'';
+      const nm=v?((v.place&&v.place!=='—'?barePlace(v.place):'')+' '+(v.unit||'')).trim():'';
       if(nm)await HHCLS.proposeAdmin({name:nm,loc,via:'work',skip:{work:DAY+'|'+jid},needCust:true});
       return;
     }
@@ -980,14 +980,19 @@ async function wlSync(jid,loc,v){
 }
 // 콘도명 → 저장 위치 키 (functions/api/work.js placeKey 와 같은 규칙)
 function placeKey(s){return String(s||'').toUpperCase().replace(/[^A-Z0-9가-힣]/g,'').slice(0,60);}
+// 메모장 일정 제목의 앞머리 표시(「🛠」·「🧺 커튼 재설치 ·」)를 뗀 콘도명 (2026-12-23)
+//   ⚠ 같은 규칙 4곳: functions/api/work.js · customer-admin.html(lmBare) · work-admin.html · work.html — 고치면 함께 고칠 것
+function barePlace(s){return String(s||'').replace(/^\s*(?:🛠\uFE0F?|🧺\s*커튼 재설치)\s*(?:·\s*)?/u,'').trim();}
+// 같은 콘도명 저장 위치: 적힌 그대로의 키 먼저, 없으면 앞머리 표시를 뗀 이름
+function placeLoc(s){const ok=p=>p&&isFinite(p.lat)?p:null;return ok(RAW.places[placeKey(s)])||ok(RAW.places[placeKey(barePlace(s))]);}
 // 직원 화면에 실제로 쓰일 위치: 이 일정에 등록 > 고객이 의뢰서에서 확정 > 같은 콘도명 저장 위치
 function effLoc(j,own){
   const o=own!==undefined?own:RAW.locs[j.id];
   if(o&&o.off)return null;
   if(o&&isFinite(o.lat))return {...o,src:'job'};
   if(j.rloc)return {...j.rloc,src:(j.rloc.src==='bk'||j.rloc.src==='cust')?j.rloc.src:'req'};
-  const p=RAW.places[placeKey(j.place)];
-  return p&&isFinite(p.lat)?{...p,src:'place'}:null;
+  const p=placeLoc(j.place);
+  return p?{...p,src:'place'}:null;
 }
 function sameAsSrc(v,b){
   if(!b)return false;
@@ -1000,7 +1005,7 @@ function renderLoc(){
   if(!ED)return;
   const place=$('#f-pl').value.trim();
   const cur=effLoc({id:ED.id,rloc:ED.rloc,place},ED.own);
-  const k=placeKey(place),saved=RAW.places[k];
+  const k=placeKey(place),saved=placeLoc(place);
   let h='';
   if(cur){
     h=`<div class="wa-lc"><i>🧭</i><div style="flex:1;min-width:0"><div class="n">${esc(cur.name||'지도에서 고른 위치')}</div>${cur.addr?'<div class="a">'+esc(cur.addr)+'</div>':''}<span class="s ${cur.src}">${LC_SRC[cur.src]}</span></div></div>
