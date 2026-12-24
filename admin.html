@@ -3453,7 +3453,9 @@ async function connectFirebase(cfg){
     window._db=db;
     unsub=onSnapshot(collection(db,'contracts'),snap=>{
       window.__hhcReady&&window.__hhcReady();
+      const _uhPrev=currentEditId&&allContracts.find(x=>x.__id===currentEditId);
       allContracts=snap.docs.map(d=>({...d.data(),__id:d.id}));
+      try{usageMergeRemote(_uhPrev,allContracts.find(x=>x.__id===currentEditId));}catch(_){}   // 🧾 인보이스에서 확정한 차감 줄 받기
       try{hccLoad();}catch(_){}   // 📤 공유 메시지의 🏠 MY PAGE 링크용 고객 목록 미리 받기 (2026-11-24)
       setTimeout(()=>{ctBackfillNo();},1500);   // 예전 계약에 계약서번호 한 번 붙이기
       allContracts.sort((a,b)=>(b.created_at||'').localeCompare(a.created_at||''));
@@ -5282,6 +5284,23 @@ async function saveContract(){
     _isSaving=false;
   }
   clearContractDraft();
+}
+
+// ── 🧾 이 계약서를 열어 둔 사이 인보이스 작성 화면에서 「계약내역 반영」을 확정한 줄 받기 (2026-12-24) ──
+//  안 받으면 여기서 저장할 때 예전 목록으로 덮어써 차감 기록이 사라짐. 인보이스가 연결된 줄(inv_id)만,
+//  직전에 받은 서버 내용과 비교해 새로 생기거나 바뀐 것만 반영 — 이 화면에서 고친 줄은 건드리지 않음.
+function usageMergeRemote(prev,now){
+  if(!prev||!now||prev.usage_history===now.usage_history)return;
+  const old=jtHist(prev),S=JSON.stringify;let ch=0;
+  jtHist(now).forEach(u=>{
+    if(!u||!u.inv_id||u.id==null)return;
+    const o=old.find(x=>String(x.id)===String(u.id));
+    if(o&&S(o)===S(u))return;
+    const i=currentUsageHistory.findIndex(x=>String(x.id)===String(u.id));
+    if(i>=0){if(o&&S(currentUsageHistory[i])===S(o)){currentUsageHistory[i]=u;ch++;}}
+    else if(!o&&!currentUsageHistory.some(x=>String(x.inv_id||'')===String(u.inv_id))){currentUsageHistory.push(u);ch++;}
+  });
+  if(ch)renderUsage();
 }
 
 // ── 이용내역 즉시 저장 (서비스마다 추가 후 바로 반영) ──
