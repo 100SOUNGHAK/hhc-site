@@ -3455,7 +3455,7 @@ function parts5(u,i){
   return '<div class="v5-3d pm2" data-v5s="'+i+'">'+stage+(hot.length?'<div class="v5-ps">'+hot.map(function(k){return '<button type="button" data-v5p="'+k+'" aria-pressed="false">'+tag(k)+'</button>';}).join('')+'</div>':'<p class="v5-hint">'+w5('hint')+'</p>')+'<div class="v5-pd" aria-live="polite"></div></div>';
 }
 /* 집 배치도 (2026-12-24) — 보고서에 floorplan 이 있을 때만 에어컨 목록 위에 나옴. 그림 · 핀은 /hhc-floorplan.js(HHCFloor.report), 상태 · 이름 · 온도차는 아래 목록과 같은 함수
-   없거나 형식이 이상하거나, 놓인 핀이 없거나, 파일을 못 불러오면 빈 글자 → 화면은 예전과 똑같음. 되돌리기: 이 묶음 · units5 의 plan5() · draw 의 FP · click 의 data-fp · 맨 아래 script 줄 삭제 */
+   없거나 형식이 이상하거나, 놓인 핀이 없거나, 파일을 못 불러오면 빈 글자 → 화면은 예전과 똑같음. 되돌리기: 이 묶음 · units5 의 plan5() · ordU · pickFP · draw 의 FP · click 의 data-fp · 맨 아래 script 줄 삭제 */
 var FP=-1;
 /* 핀을 눌렀을 때 한 줄: 가장 중요한 발견 내용 하나. 자세한 것은 목록에 */
 function line5(u){
@@ -3469,10 +3469,23 @@ function line5(u){
 function fpU(){return U.map(function(u){var s=sOf(u);return {label:u.label,name:unitName(u),st:s,stT:w5('st')[s],dt:u.dt!=null?deg(u.dt):null,line:line5(u)};});}
 function plan5(){if(!window.HHCFloor||!DATA||!DATA.floorplan)return '';try{return HHCFloor.report(DATA.floorplan,fpU(),{en:LANG==='en',pdf:!!ST.pdf,sel:FP});}catch(e){return '';}}
 window.addEventListener('hhcfloor',function(){if(typeof DATA!=='undefined'&&DATA&&DATA.floorplan&&V5())render(true);});
+/* 배치도에서 고른 에어컨은 목록 맨 위 = 「자세히 보기」 카드 바로 아래에 펼쳐 둔다. 나머지는 원래 순서 (2026-12-24) */
+function ordU(){var L=U.map(function(u,i){return i;});return FP<0||ST.pdf||!U[FP]?L:[FP].concat(L.filter(function(i){return i!==FP;}));}
+function pickFP(i){
+  FP=i;HHCFloor.select(i,fpU()[i],LANG==='en');
+  if(!document.getElementById('v5u'+i)){MORE.units=1;render(true);}   /* 접어 둔 정상 에어컨이면 목록을 펼침 */
+  U.forEach(function(u,j){if(j!==i&&OPEN[j])openU(j,false);});
+  var e=document.getElementById('v5u'+i);if(!e)return;var box=e.parentNode,end=box.querySelector(':scope>.v5-more');
+  ordU().forEach(function(j){var n=document.getElementById('v5u'+j);if(n)box.insertBefore(n,end);});
+  openU(i,true);
+  /* 상세 카드 머리가 아래 버튼줄에 가리면 보일 만큼만 올림 */
+  var bar=document.getElementById('b-wa').getBoundingClientRect().top,lim=(bar>innerHeight/2?bar:innerHeight)-24,over=e.getBoundingClientRect().top+150-lim;
+  if(over>0)window.scrollBy({top:over,behavior:reduce()?'instant':'smooth'});
+}
 function units5(){
   if(!U.length)return '';
   var F=hidden();
-  return sec('s-units',w5('units'),f(w5('nu'),{n:U.length}).replace('1 units','1 unit'),plan5()+'<div class="v5-face">'+U.map(function(u,i){if(F.h[i])return '';var on=ST.pdf||!!OPEN[i],s=sOf(u),m=unitModel(u),g=ST.pdf?'div':'button';
+  return sec('s-units',w5('units'),f(w5('nu'),{n:U.length}).replace('1 units','1 unit'),plan5()+'<div class="v5-face">'+ordU().map(function(i){var u=U[i];if(F.h[i])return '';var on=ST.pdf||!!OPEN[i],s=sOf(u),m=unitModel(u),g=ST.pdf?'div':'button';
     return '<div class="v5-u'+(on?' on':'')+'" id="v5u'+i+'"><'+g+' class="v5-uh"'+(ST.pdf?'':' type="button" data-v5u="'+i+'" aria-expanded="'+on+'" aria-controls="v5d'+i+'"')+'><span><span class="v5-un">'+esc(unitName(u))+'</span>'+(m?'<span class="v5-um">'+esc(m)+'</span>':'')+'</span><span class="v5-ur"><span class="v5-uv num">'+(u.dt!=null?deg(u.dt):'–')+'</span><span class="v5-st '+s+'"><i></i>'+w5('st')[s]+'</span></span>'+(ST.pdf?'':ic('down'))+'</'+g+'><div class="v5-ud" id="v5d'+i+'"'+(on?'':' inert')+'><div>'+detail5(u,i)+'</div></div></div>';}).join('')+
     (F.n?'<div class="v5-more">'+foldBtn(F,'u')+'</div>':'')+'</div>');
 }
@@ -3643,7 +3656,7 @@ document.getElementById('app').addEventListener('click',function(e){
   if(!V5())return;var x,q=function(s){return e.target.closest(s);};
   if(x=q('[data-z]')){zc.textContent=x.getAttribute('data-c')||'';return;}   /* 크게 보기 자체는 기존 처리 */
   if(ST.pdf)return;
-  if(x=q('[data-fp]')){FP=+x.getAttribute('data-fp');HHCFloor.select(FP,fpU()[FP],LANG==='en');return;}
+  if(x=q('[data-fp]')){pickFP(+x.getAttribute('data-fp'));return;}
   if(x=q('[data-v5go]')){var i=+x.dataset.v5go;if(!document.getElementById('v5u'+i)){MORE.units=1;render(true);}openU(i,true);goTo(document.getElementById('v5u'+i));return;}
   if(x=q('[data-v5u]')){openU(+x.dataset.v5u,x.getAttribute('aria-expanded')!=='true');return;}
   if(x=q('.v5-3d [data-v5p],.v5-3d [data-p]')){pick(+q('[data-v5s]').dataset.v5s,x.dataset.v5p||x.getAttribute('data-p'));return;}
