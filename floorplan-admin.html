@@ -119,7 +119,7 @@ p,h1,h2,h3{text-wrap:pretty;overflow-wrap:anywhere}
   setTimeout(function(){if(ready)return;post({hhcStuck:1,soft:navigator.onLine===false||document.visibilityState!=='visible'?1:undefined});},40000);
 })();
 </script>
-<script src="/hhc-floorplan.js?v=20261224"></script>
+<script src="/hhc-floorplan.js?v=20261224c"></script>
 <script type="module">
 import { initializeApp } from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-app.js';
 import { getFirestore, collection, doc, getDoc, getDocs, setDoc, updateDoc, runTransaction, deleteField, FieldPath } from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js';
@@ -176,6 +176,7 @@ function plans(k){
 }
 const plan=(k,pid)=>plans(k).find(p=>p.pid===pid)||null;
 const unit=(k,u)=>{const U=obj(ALL&&own(ALL,k)&&ALL[k].units);return own(U,u)&&U[u]&&typeof U[u]==='object'?U[u]:null;};
+const house=k=>!!F.street(cname(k)),nm=k=>house(k)?'길 이름':'콘도명';   /* 주택은 길 이름 + 집 번호로 저장 */
 const cname=k=>String(ALL&&own(ALL,k)&&ALL[k].name||k);
 const same=(a,b)=>JSON.stringify(F.bare(a))===JSON.stringify(F.bare(b));
 const similar=k=>k.length<3?[]:Object.keys(ALL||{}).filter(x=>x!==k&&x.length>2&&(x.includes(k)||k.includes(x))&&plans(x).length);
@@ -231,30 +232,32 @@ function go(v){V=v;SAY='';LOOK=ADD=REN=null;HID=false;render();scrollTo({top:0})
 function vList(){
   const has=Object.keys(ALL).some(k=>plans(k).length);
   if(!has)return '<div class="fl-card"><p>아직 저장한 배치도가 없습니다. 자주 가는 콘도부터 하나 만들어 보세요. 다음 점검보고서부터 바로 쓸 수 있습니다.</p><div class="fl-go">'+btn('new','새 배치도 만들기','fp-btn')+'</div></div>';
-  return '<div class="fl-top"><input class="fl-in" id="q" type="search" placeholder="콘도명으로 찾기" aria-label="콘도명으로 찾기" autocomplete="off" value="'+esc(Q)+'">'+btn('new','새 배치도 만들기','fp-btn')+'</div><div id="rows"></div>';
+  return '<div class="fl-top"><input class="fl-in" id="q" type="search" placeholder="콘도명 · 길 이름으로 찾기" aria-label="콘도명 · 길 이름으로 찾기" autocomplete="off" value="'+esc(Q)+'">'+btn('new','새 배치도 만들기','fp-btn')+'</div><div id="rows"></div>';
 }
 function rows(){
   const e=$('rows');if(!e)return;const q=F.condoKey(Q),L=Object.keys(ALL).map(k=>({k,n:cname(k),P:plans(k)})).filter(x=>x.P.length&&(!q||x.k.includes(q)||F.condoKey(x.n).includes(q))).sort((a,b)=>a.n.localeCompare(b.n,'ko',{numeric:true}));
   e.innerHTML=L.length?'<ul class="fl-l">'+L.map(x=>{const on=x.P.filter(p=>!p.off),u=on.reduce((s,p)=>s+p.units.length,0);
-    return '<li><button type="button" data-a="'+esc('open|'+x.k)+'">'+F.mini((on[0]||x.P[0]).rooms)+'<div><b>'+esc(x.n)+'</b><small>'+(on.length?'배치도 '+on.length+'개 · '+(u?u+'집에서 씀':'동호수 없음'):'숨긴 배치도 '+x.P.length+'개')+'</small></div>'+GO+'</button></li>';}).join('')+'</ul>':
+    return '<li><button type="button" data-a="'+esc('open|'+x.k)+'">'+F.mini((on[0]||x.P[0]).rooms)+'<div><b>'+esc(x.n)+'</b><small>'+(F.storey((on[0]||x.P[0]).rooms)?F.storey((on[0]||x.P[0]).rooms)+' · ':'')+(on.length?'배치도 '+on.length+'개 · '+(u?u+'집에서 씀':'동호수 없음'):'숨긴 배치도 '+x.P.length+'개')+'</small></div>'+GO+'</button></li>';}).join('')+'</ul>':
     '<div class="fl-card"><p>「'+esc(Q.trim())+'」 콘도에는 아직 배치도가 없습니다.</p><div class="fl-row">'+btn('newq','이 이름으로 만들기')+'</div></div>';
 }
 
 /* 새 배치도 */
 function vNew(){
   return btn('list',BK+'콘도 목록','fp-b2 fl-back')+'<div class="fl-h"><h2>새 배치도 만들기</h2></div><div class="fl-card"><div class="fl-f">'+
-    '<label>콘도명<input class="fl-in" id="nc" maxlength="60" autocomplete="off" placeholder="예: THE PARK" value="'+esc(NEW.condo)+'"><small>고객 주소에 적는 이름과 같게 적어 주세요. 띄어쓰기와 대소문자는 달라도 됩니다.</small></label>'+
-    '<label>동호수 (선택)<input class="fl-in" id="nu" maxlength="30" autocomplete="off" placeholder="예: D-31-07" value="'+esc(NEW.unit)+'"><small>적어 두면 이 집의 새 점검보고서에 자동으로 들어갑니다.</small></label>'+
-    '</div><div id="tips"></div><div class="fl-go">'+btn('draw','배치도 그리기','fp-btn')+'</div></div>';
+    '<label>콘도명 · 길 이름<input class="fl-in" id="nc" maxlength="80" autocomplete="off" placeholder="예: THE PARK" value="'+esc(NEW.condo)+'"><small>고객 주소에 적는 이름과 같게 적어 주세요. 띄어쓰기와 대소문자는 달라도 됩니다.</small></label>'+
+    '<label>동호수 · 집 번호 (선택)<input class="fl-in" id="nu" maxlength="30" autocomplete="off" placeholder="예: D-31-07" value="'+esc(NEW.unit)+'"><small>적어 두면 이 집의 새 점검보고서에 자동으로 들어갑니다.</small></label>'+
+    '</div><p class="fl-dim" style="margin-top:12px">주택은 길 이름과 동네, 집 번호를 적어 주세요. 예: Jalan Kiara 3, Mont Kiara / 12</p><div id="tips"></div><div class="fl-go">'+btn('draw','배치도 그리기','fp-btn')+'</div></div>';
 }
 function tips(){
   const e=$('tips');if(!e)return;const k=F.condoKey(NEW.condo),u=F.unitKey(NEW.unit);let h='';
   if(NEW.err)h+='<div class="fl-tip wn" role="alert"><p>'+esc(NEW.err)+'</p></div>';
   const s=k&&!own(ALL,k)?F.home(NEW.condo,'',x=>own(ALL,x)):null;
-  if(s&&s.unit&&s.condo&&F.condoKey(s.condo)!==k)h+='<div class="fl-tip"><p>콘도명과 동호수가 함께 적힌 것 같습니다.</p><div class="fl-row">'+btn('split','콘도명 '+esc(s.condo)+' · 동호수 '+esc(s.unit)+' 로 나누기','fp-b2',' style="white-space:normal;text-align:left;padding:8px 14px"')+'</div></div>';
+  if(s&&s.unit&&s.condo&&F.condoKey(s.condo)!==k)h+='<div class="fl-tip"><p>'+(F.street(s.condo)?'길 이름과 집 번호가':'콘도명과 동호수가')+' 함께 적힌 것 같습니다.</p><div class="fl-row">'+btn('split',(F.street(s.condo)?'길 이름 '+esc(s.condo)+' · 집 번호 ':'콘도명 '+esc(s.condo)+' · 동호수 ')+esc(s.unit)+' 로 나누기','fp-b2',' style="white-space:normal;text-align:left;padding:8px 14px"')+'</div></div>';
+  /* 주택: 같은 길 이름 · 같은 번호가 다른 동네에도 있어, 길과 동네가 다 있어야 새 보고서에서 자동으로 찾음 */
+  else if(F.street(NEW.condo)?!F.home('1, '+NEW.condo,'').condo:F.area(NEW.condo.trim())&&/^\s*(?:no\.?\s*)?\d+[a-z]?\s*$/i.test(NEW.unit))h+='<div class="fl-tip"><p>주택은 '+(F.street(NEW.condo)?'길 이름 뒤에 동네 이름도':'동네 이름 앞에 길 이름도')+' 적어 주세요. 그래야 새 점검보고서에서 이 집을 자동으로 찾습니다. 예: Jalan Kiara 3, Mont Kiara</p></div>';
   if(k&&plans(k).length){const P=plans(k),n=u&&unit(k,u),p=n&&plan(k,n.pid);
     h+='<div class="fl-tip'+(p?' wn':'')+'"><p>'+(p?esc(F.josa(NEW.unit.trim(),'은','는'))+' 지금 「'+esc(p.name)+'」 배치도를 씁니다. 새로 만들어 저장하면 이 집은 새 배치도로 바뀝니다.':
-      esc(cname(k))+'에는 이미 배치도 '+P.length+'개가 있습니다. 같은 모양이면 새로 만들지 말고 동호수만 더해 주세요.')+'</p><div class="fl-row">'+btn('open|'+k,'있는 배치도 보기')+'</div></div>';}
+      esc(cname(k))+'에는 이미 배치도 '+P.length+'개가 있습니다. 같은 모양이면 새로 만들지 말고 '+(house(k)?'집 번호만':'동호수만')+' 더해 주세요.')+'</p><div class="fl-row">'+btn('open|'+k,'있는 배치도 보기')+'</div></div>';}
   else{const S=similar(k);if(S.length)h+='<div class="fl-tip"><p>혹시 이 콘도인가요?</p><div class="fl-row">'+S.slice(0,6).map(x=>btn('pick|'+x,esc(cname(x)))).join('')+'</div></div>';}
   if(e._h!==h)e.innerHTML=e._h=h;
 }
@@ -262,36 +265,36 @@ function tips(){
 /* 콘도 하나 */
 function vCondo(k){
   const P=plans(k),on=P.filter(p=>!p.off),off=P.filter(p=>p.off),bad=Object.keys(obj(ALL[k].plans)).length-P.length;
-  return btn('list',BK+'콘도 목록','fp-b2 fl-back')+(REN?renBox():'<div class="fl-h fl-hr"><h2>'+esc(cname(k))+'</h2>'+btn('ren','콘도명 고치기')+'</div>')+
+  return btn('list',BK+(house(k)?'목록':'콘도 목록'),'fp-b2 fl-back')+(REN?renBox():'<div class="fl-h fl-hr"><h2>'+esc(cname(k))+'</h2>'+btn('ren',nm(k)+' 고치기')+'</div>')+
     (on.length?on.map(p=>card(k,p)).join(''):'<div class="fl-card"><p>배치도를 모두 숨겨 두었습니다. 점검보고서 목록에도 나오지 않습니다.</p></div>')+
     (HID?off.map(p=>card(k,p)).join(''):'')+
     (bad?'<p class="fl-dim fl-more" style="padding:0 4px">읽을 수 없는 배치도가 '+bad+'개 있습니다.</p>':'')+
     '<div class="fl-row fl-more">'+btn('more','배치도 더 만들기')+(off.length&&!HID?btn('hid','숨긴 배치도 '+off.length+'개 보기'):'')+'</div>';
 }
-function renBox(){return '<div class="fl-card fl-ren"><div class="fl-f1"><label for="rn">콘도명<input class="fl-in" id="rn" maxlength="60" autocomplete="off" value="'+esc(REN.txt)+'"></label></div>'+
+function renBox(){return '<div class="fl-card fl-ren"><div class="fl-f1"><label for="rn">'+nm(V.k)+'<input class="fl-in" id="rn" maxlength="80" autocomplete="off" value="'+esc(REN.txt)+'"></label></div>'+
   '<p class="fl-dim">고객 주소에 적는 이름과 같게 적어 주세요. 새 점검보고서는 고친 이름으로 찾습니다. 이미 저장한 보고서는 바뀌지 않습니다.</p>'+(REN.err?'<p class="fl-err" role="alert">'+esc(REN.err)+'</p>':'')+
   '<div class="fl-row">'+btn('rsave','저장','fp-btn')+btn('rcancel','그만두기')+'</div></div>';}
 const area=p=>p.area?Number(p.area).toLocaleString('en-US')+' sq ft':'';
 function card(k,p){
   const at=x=>p.pid+'|'+x,lk=LOOK&&LOOK.pid===p.pid?LOOK:null,ad=ADD&&ADD.pid===p.pid,u=lk&&p.units.find(x=>x.k===lk.u);
-  let h='<section class="fl-card fl-p" data-p="'+esc(p.pid)+'"><h3>'+esc(p.name)+'</h3><p class="fl-dim">'+(p.off?'숨긴 배치도입니다. 점검보고서에 나오지 않습니다.':[area(p),p.units.length?p.units.length+'집에서 씀':'아직 이 배치도를 쓰는 집이 없습니다'].filter(Boolean).join(' · '))+'</p>'+
+  let h='<section class="fl-card fl-p" data-p="'+esc(p.pid)+'"><h3>'+esc(p.name)+'</h3><p class="fl-dim">'+(p.off?'숨긴 배치도입니다. 점검보고서에 나오지 않습니다.':[F.storey(p.rooms),area(p),p.units.length?p.units.length+'집에서 씀':'아직 이 배치도를 쓰는 집이 없습니다'].filter(Boolean).join(' · '))+'</p>'+
     '<div class="fl-2"><div class="fl-pic"><div data-pic></div>'+(lk?'<p class="fl-cap">'+esc(lk.t)+' · '+(lk.flip?'좌우를 뒤집은 모습':'그린 그대로의 모습')+'</p>':'')+
     (u&&!ad&&!p.off?'<div class="fl-tip"><p>'+esc(u.t)+'의 방향이 반대면 좌우를 뒤집어 저장해 주세요.</p><div class="fl-row">'+btn('uflip','좌우 뒤집기','fp-b2',' aria-pressed="'+lk.flip+'"')+btn('usave','저장','fp-b2',lk.flip===u.flip?' disabled':'')+btn('udel','이 집 빼기','fp-b2 fp-del')+'</div></div>':'')+'</div><div>';
   if(p.off)h+='<div class="fl-row">'+btn('show|'+p.pid,'다시 보이기')+'</div>';
   else{
     h+='<h4>이 배치도를 쓰는 집</h4>';
-    h+=ad?addBox(k,p):'<div class="fl-row">'+btn('add|'+p.pid,'동호수 더하기')+'</div>';
+    h+=ad?addBox(k,p):'<div class="fl-row">'+btn('add|'+p.pid,house(k)?'집 번호 더하기':'동호수 더하기')+'</div>';
     if(p.units.length)h+='<div class="fl-row">'+p.units.map(x=>btn('unit|'+at(x.k),esc(x.t)+(x.flip?' <small>좌우 반대</small>':''),'fp-b2 fl-u',' aria-pressed="'+!!(u&&u.k===x.k)+'"')).join('')+'</div>';
-    else if(!ad)h+='<p class="fl-dim" style="margin-top:10px">동호수를 더해 두면 그 집의 새 점검보고서에 자동으로 들어갑니다. 더하지 않아도 보고서에서 골라 쓸 수 있습니다.</p>';
+    else if(!ad)h+='<p class="fl-dim" style="margin-top:10px">'+(house(k)?'집 번호를':'동호수를')+' 더해 두면 그 집의 새 점검보고서에 자동으로 들어갑니다. 더하지 않아도 보고서에서 골라 쓸 수 있습니다.</p>';
     h+='<h4>배치도</h4><div class="fl-row">'+btn('edit|'+p.pid,'방 배치 · 이름 · 면적 고치기')+btn('copy|'+p.pid,'복사해서 새로 만들기')+btn('hide|'+p.pid,'목록에서 숨기기','fp-b2 fp-del')+'</div>';
   }
   return h+'</div></div></section>';
 }
 function addBox(k,p){
-  return '<div class="fl-tip fl-add"><label for="au"><b>더할 동호수</b></label><small>여러 집은 쉼표로 나눠 적어 주세요.</small><div class="fl-t"><input class="fl-in" id="au" maxlength="400" autocomplete="off" placeholder="예: D-31-07, D-31-08" value="'+esc(ADD.txt)+'">'+btn('apush','넣기','fp-b2',' style="height:52px;flex:none"')+'</div>'+
+  return '<div class="fl-tip fl-add"><label for="au"><b>더할 '+(house(k)?'집 번호':'동호수')+'</b></label><small>여러 집은 쉼표로 나눠 적어 주세요.</small><div class="fl-t"><input class="fl-in" id="au" maxlength="400" autocomplete="off" placeholder="'+(house(k)?'예: 12, 14':'예: D-31-07, D-31-08')+'" value="'+esc(ADD.txt)+'">'+btn('apush','넣기','fp-b2',' style="height:52px;flex:none"')+'</div>'+
     (ADD.err?'<small class="wn" role="alert">'+esc(ADD.err)+'</small>':'')+
     (ADD.rows.length?'<ul>'+ADD.rows.map((r,i)=>{const o=unit(k,r.u),q=o&&plan(k,o.pid),w=q&&(q.pid===p.pid?'이미 이 배치도를 쓰는 집입니다':'지금은 「'+q.name+'」 배치도를 씁니다. 저장하면 바뀝니다');
-      return '<li>'+F.mini(p.rooms,r.flip)+'<div><b>'+esc(r.t)+'</b>'+(w?'<small'+(q.pid===p.pid?'':' class="wn"')+'>'+esc(w)+'</small>':'<small>'+(r.flip?'좌우를 뒤집은 모습':'그린 그대로의 모습')+'</small>')+'</div><span>'+btn('aflip|'+i,'좌우 뒤집기','fp-b2',' aria-pressed="'+r.flip+'" aria-label="'+esc(r.t)+' 좌우 뒤집기"')+btn('arm|'+i,'빼기','fp-b2 fp-del',' aria-label="'+esc(r.t)+' 빼기"')+'</span></li>';}).join('')+'</ul>':'')+
+      return '<li>'+F.mini(p.rooms,r.flip)+'<div><b>'+esc(r.t)+'</b>'+(F.storey(p.rooms)?'<small>'+F.storey(p.rooms)+' · 1층 그림</small>':'')+(w?'<small'+(q.pid===p.pid?'':' class="wn"')+'>'+esc(w)+'</small>':'<small>'+(r.flip?'좌우를 뒤집은 모습':'그린 그대로의 모습')+'</small>')+'</div><span>'+btn('aflip|'+i,'좌우 뒤집기','fp-b2',' aria-pressed="'+r.flip+'" aria-label="'+esc(r.t)+' 좌우 뒤집기"')+btn('arm|'+i,'빼기','fp-b2 fp-del',' aria-label="'+esc(r.t)+' 빼기"')+'</span></li>';}).join('')+'</ul>':'')+
     (ADD.tip?'<small role="status">'+esc(ADD.tip)+'</small>':'')+'<div class="fl-row">'+btn('asave',ADD.rows.length?ADD.rows.length+'집 저장':'저장','fp-btn')+btn('acancel','그만두기')+'</div></div>';
 }
 /* 배치도 그림(방 이름 포함) — 점검보고서와 같은 그림. 고른 집이 있으면 그 집에서 보이는 방향 */
@@ -311,18 +314,18 @@ function saveNew(c){   /* c={k,name(콘도명),unit,rooms,pname,area} */
     L.push([['plans',c.pid],item(c,own(obj(own(ALL,c.k)&&ALL[c.k].plans),c.pid)?c.pname:uniq(c.k,c.pname))]);
     if(put)L.push([['units',u],{pid:c.pid,flip:false,pins:q?keep(q.rooms,c.rooms,old.pins):old&&old.pid===c.pid?obj(old.pins):{},unit:c.unit,updated_at:now()}]);
     await write(c.k,L);V={v:'condo',k:c.k};NEW={condo:'',unit:''};LOOK=ADD=null;scrollTo({top:0});
-    return put?'저장했습니다. '+c.unit+' 새 점검보고서에 자동으로 들어갑니다.':'저장했습니다. 점검보고서에서 골라 쓸 수 있습니다.';
+    return put?'저장했습니다. '+(house(c.k)?'이 집의':c.unit)+' 새 점검보고서에 자동으로 들어갑니다.':'저장했습니다. 점검보고서에서 골라 쓸 수 있습니다.';
   }});
 }
 function drawNew(){
   const name=NEW.condo.trim(),k=F.condoKey(name),u=NEW.unit.trim();
-  NEW.err=!name?'콘도명을 적어 주세요.':!k?'콘도명은 한글이나 영문으로 적어 주세요.':u&&!okUnit(u)?'동호수를 확인해 주세요. 예: D-31-07':'';
+  NEW.err=!name?'콘도명이나 길 이름을 적어 주세요.':!k?'이름은 한글이나 영문으로 적어 주세요.':u&&!okUnit(u)?'동호수나 집 번호를 확인해 주세요. 예: D-31-07':'';
   if(NEW.err){tips();$(!name||!k?'nc':'nu').focus();return;}
   draw({rooms:null,name:'',area:0,done:v=>saveNew({k,name:own(ALL,k)?cname(k):name,unit:u,rooms:v.rooms,pname:v.name,area:v.area})});
 }
 const okUnit=u=>/\d/.test(u)&&!!F.unitKey(u);
 /* 다른 배치도로 옮길 때: 이름 · 자리 · 크기가 똑같은 방에 있던 핀만 남김. 나머지는 비워 두면 보고서에서 설치 위치대로 다시 놓임 */
-function keep(from,to,pins){const o={},P=obj(pins);Object.keys(P).forEach(l=>{const p=P[l];if(!p||!isFinite(p.x)||!isFinite(p.y))return;const a=F.roomAt(from,p.x,p.y),b=F.roomAt(to,p.x,p.y);if(a&&b&&same([a],[b]))o[l]=p;});return o;}
+function keep(from,to,pins){const o={},P=obj(pins);Object.keys(P).forEach(l=>{const p=P[l];if(!p||!isFinite(p.x)||!isFinite(p.y))return;const a=F.at(from,p),b=F.at(to,p);if(a&&b&&same([a],[b]))o[l]=p;});return o;}
 function edit(k0,p){
   let k=k0;
   draw({rooms:p.rooms,name:p.name,area:p.area,done:v=>{
@@ -347,7 +350,7 @@ function push(){
   const T=[];ADD.txt.split(/[,;\n，、]+/).forEach(s=>{s=s.trim().replace(/\s+/g,' ');if(!s)return;const w=s.split(' ');if(w.length>1&&w.every(x=>/\d.*[-\/].*\d/.test(x)))T.push(...w);else T.push(s);});
   const bad=[];ADD.err=ADD.tip='';
   T.forEach(t=>{t=t.slice(0,30);const u=F.unitKey(t);if(!okUnit(t)){bad.push(t);return;}if(ADD.rows.some(r=>r.u===u))return;const o=unit(V.k,u);ADD.rows.push({u,t,flip:!!(o&&o.pid===ADD.pid&&o.flip===true)});});
-  ADD.txt=bad.join(', ');if(bad.length)ADD.err='동호수를 확인해 주세요. 예: D-31-07';else if(!T.length)ADD.err='동호수를 적어 주세요.';
+  ADD.txt=bad.join(', ');const hs=house(V.k);if(bad.length)ADD.err=hs?'집 번호를 확인해 주세요. 예: 12':'동호수를 확인해 주세요. 예: D-31-07';else if(!T.length)ADD.err=hs?'집 번호를 적어 주세요.':'동호수를 적어 주세요.';
   return !ADD.err;
 }
 const look=()=>{const r=ADD.rows[ADD.rows.length-1];LOOK=r?{pid:ADD.pid,u:r.u,t:r.t,flip:r.flip}:null;};
@@ -401,15 +404,15 @@ function merge(a,b){   /* a 를 b(이미 있는 콘도)에 합침. 배치도는 
 }
 function saveName(){
   const name=REN.txt.trim().replace(/\s+/g,' '),nk=F.condoKey(name),was=cname(V.k),pid=(plans(V.k)[0]||{}).pid;let k=V.k,seen=null;
-  REN.err=!name?'콘도명을 적어 주세요.':!nk?'콘도명은 한글이나 영문으로 적어 주세요.':'';if(REN.err){render();$('rn').focus();return;}
+  const nt=(F.street(name)?'길 이름':'콘도명')+'을';REN.err=!name?nm(V.k)+'을 적어 주세요.':!nk?nm(V.k)+'은 한글이나 영문으로 적어 주세요.':'';if(REN.err){render();$('rn').focus();return;}
   if(name===was){REN=null;render();return;}
-  save({t:'「'+name+'」 콘도명을',run:async function(){
+  save({t:'「'+name+'」 '+nt,run:async function(){
     const job=this,done=(d,t)=>{GEN++;if(k!==nk)delete ALL[k];if(d)ALL[nk]=d;V={v:'condo',k:nk};REN=null;scrollTo({top:0});return t;};
     k=await track(k,pid);const cur=own(ALL,k)?cname(k):'';
-    if(cur===name&&k===nk)return done(null,'콘도명을 「'+name+'」 이름으로 바꿨습니다.');   /* 앞선 저장이 늦게 닿은 것 */
+    if(cur===name&&k===nk)return done(null,nt+' 「'+name+'」 이름으로 바꿨습니다.');   /* 앞선 저장이 늦게 닿은 것 */
     if(k===nk&&seen!=null)return done(null,'「'+cur+'」 콘도에 합쳤습니다.');
     if(cur!==was){REN=null;return cur?'그사이 콘도명이 「'+cur+'」 이름으로 바뀌어 저장하지 않았습니다. 다시 확인해 주세요.':'그사이 없어진 콘도입니다. 콘도 목록에서 다시 확인해 주세요.';}
-    if(k===nk){await write(k,[[['name'],name]]);return done(null,'콘도명을 「'+name+'」 이름으로 바꿨습니다.');}
+    if(k===nk){await write(k,[[['name'],name]]);return done(null,nt+' 「'+name+'」 이름으로 바꿨습니다.');}
     let off=false;
     const r=await wait(runTransaction(db,async tx=>{
       const A=doc(db,'floorplans',k),B=doc(db,'floorplans',nk),a=await tx.get(A),b=await tx.get(B);if(off)throw new Error('시간 초과');
@@ -422,7 +425,7 @@ function saveName(){
       F.ask({t:'이미 있는 콘도입니다. 합칠까요?',p:'이 콘도의 배치도 '+n+'개'+(u?'와 집 '+u+'곳을':'를')+' 「'+N+'」 콘도로 옮기고, 「'+was+'」 이름은 목록에서 없앱니다. 이름이 겹치는 배치도는 뒤에 숫자를 붙입니다.'+
         (D.length?' 양쪽에 다 있는 '+D.slice(0,8).join(', ')+(D.length>8?' 외 '+(D.length-8)+'집':'')+' 집은 「'+N+'」에 저장된 내용을 남기고, 이 콘도에서 정한 배치도 · 방향 · 에어컨 자리는 지웁니다.':'')+' 합친 뒤에는 되돌릴 수 없습니다.',
         a:['그만두기',()=>{PEND=null;render();}],b:['합치기',()=>{seen=r.ask;save(job);}],del:true});return 'ask';}
-    return done(r.doc,r.full?'「'+String(r.doc.name||nk)+'」 콘도에 합쳤습니다.':'콘도명을 「'+name+'」 이름으로 바꿨습니다.');
+    return done(r.doc,r.full?'「'+String(r.doc.name||nk)+'」 콘도에 합쳤습니다.':nt+' 「'+name+'」 이름으로 바꿨습니다.');
   }});
 }
 

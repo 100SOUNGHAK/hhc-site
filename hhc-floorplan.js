@@ -6,6 +6,7 @@
    이 파일은 서버에 아무것도 보내지 않고, 읽지도 않음. 자료 모양(점검보고서 문서의 floorplan 칸):
      {v:1, w:12, h:10, rooms:[{n,x,y,w,h}], flip:false, pins:{A1:{x,y}}, pid}
      x · y 는 칸 단위(핀은 소수 가능), 핀은 항상 「뒤집기 전」 기준. 뒤집기는 그릴 때만
+     층이 여럿인 집: 방과 핀에 층 번호 f 가 붙음 — 0 지하 · 2 2층 · 3 3층 · 9 다락. 1층은 f 를 넣지 않음(층이 하나인 배치도는 예전과 똑같은 자료)
    되돌리기: 두 화면에서 이 파일을 부르는 script 줄만 지우면 배치도가 없던 화면과 같음(저장된 floorplan 은 그대로 남음) */
 (function(){
 'use strict';
@@ -24,26 +25,41 @@ var MANY={'주방':1,'욕실':1,'베란다':1,'다용도실':1,'사무실':1,'�
 var OPEN={'거실|복도':1,'거실|현관':1,'복도|현관':1,'복도|복도':1};   /* 이 사이에는 벽을 그리지 않음 */
 /* 방 이름 → 영어 (inspect.html IN_EN_WORD 와 같은 이름. 욕실은 그 사전에 없어 여기에만 있음) */
 var EN={'안방':'Master Bedroom','거실':'Living Room','방':'Room','주방':'Kitchen','복도':'Hallway','현관':'Entry','베란다':'Balcony','욕실':'Bath','다용도실':'Utility','서재':'Study','사무실':'Office','회의실':'Meeting Room'};
+function listed(n){return NAMES.indexOf(n)>=0;}   /* 목록에서 고른 이름인지. 아니면 직원이 직접 적은 이름 */
+function fold(s){return String(s||'').normalize('NFC').toLowerCase().replace(/\s+/g,'');}   /* 띄어쓰기 · 대소문자만 다르면 같은 이름 */
 function enName(s){var m=/^(.*?)\s*(\d*)$/.exec(String(s));return EN[m[1]]?EN[m[1]]+(m[2]?' '+m[2]:''):String(s);}
 
+/* ══ 층 ══ 번호마다 이름이 정해져 있어 방 자료만 있으면 어느 층인지 알 수 있음(층 목록을 따로 저장하지 않음). 영어는 말레이시아 방식: 1층 Ground Floor, 2층 First Floor */
+var FK={0:'지하',1:'1층',2:'2층',3:'3층',9:'다락'},FE={0:'Basement',1:'Ground Floor',2:'First Floor',3:'Second Floor',9:'Attic'},FL=[0,1,2,3,9];
+function fl(r){return r.f==null?1:r.f;}
+function levels(R){return FL.filter(function(f){return R.some(function(r){return fl(r)===f;});});}   /* 아래층부터 */
+function onF(R,f){return R.filter(function(r){return fl(r)===f;});}
+function multi(R){return Array.isArray(R)&&R.some(function(r){return !!r&&r.f!=null&&r.f!==1;});}
+function pin(x,y,f){var p={x:x,y:y};if(f!=null&&f!==1)p.f=f;return p;}
+function at(R,p){return roomAt(levels(R).length<2&&p.f==null?R:onF(R,fl(p)),p.x,p.y);}   /* 핀이 놓인 방 */
+/* 목록에 붙이는 한마디: 「2층 주택」. 층이 하나면 빈 글자 */
+function storey(R){var L=levels(R);if(L.length<2)return '';var t=Math.max.apply(null,[1].concat(L.filter(function(f){return f<9;})));return [t>1?t+'층 주택':'주택',L.indexOf(0)>=0?'지하':'',L.indexOf(9)>=0?'다락':''].filter(Boolean).join(' · ');}
+
 /* ══ 자료 확인 ══ 모양이 조금이라도 이상하면 null (그리지 않음) */
-function meet(a,b){return a.x<b.x+b.w&&b.x<a.x+a.w&&a.y<b.y+b.h&&b.y<a.y+a.h;}
+function meet(a,b){return fl(a)===fl(b)&&a.x<b.x+b.w&&b.x<a.x+a.w&&a.y<b.y+b.h&&b.y<a.y+a.h;}
 function rooms(L){
-  if(!Array.isArray(L)||!L.length||L.length>60)return null;var out=[];
+  if(!Array.isArray(L)||!L.length||L.length>300)return null;var out=[],many={};
   for(var i=0;i<L.length;i++){var r=L[i];if(!r||typeof r!=='object'||typeof r.n!=='string'||!r.n.trim())return null;
     var q=[r.x,r.y,r.w,r.h];if(!q.every(function(v){return num(v)&&v===Math.floor(v);})||r.x<0||r.y<0||r.w<1||r.h<1||r.x+r.w>GC||r.y+r.h>GR)return null;
-    var o={id:'r'+i,n:r.n.trim().slice(0,20),x:r.x,y:r.y,w:r.w,h:r.h};if(out.some(function(p){return meet(p,o);}))return null;out.push(o);}
+    if(r.f!==undefined&&FL.indexOf(r.f)<0)return null;many[fl(r)]=(many[fl(r)]||0)+1;if(many[fl(r)]>60)return null;
+    var o={id:'r'+i,n:r.n.trim().slice(0,20),x:r.x,y:r.y,w:r.w,h:r.h};if(fl(r)!==1)o.f=r.f;if(out.some(function(p){return meet(p,o);}))return null;out.push(o);}
   return out;
 }
 function read(d){
   if(!d||typeof d!=='object'||d.v!==1||d.w!==GC||d.h!==GR)return null;var R=rooms(d.rooms);if(!R)return null;
-  var P={};if(d.pins&&typeof d.pins==='object'&&!Array.isArray(d.pins))Object.keys(d.pins).slice(0,99).forEach(function(k){var p=d.pins[k];if(p&&num(p.x)&&num(p.y)&&p.x>=0&&p.x<=GC&&p.y>=0&&p.y<=GR&&roomAt(R,p.x,p.y))P[k]={x:p.x,y:p.y};});
+  var P={};if(d.pins&&typeof d.pins==='object'&&!Array.isArray(d.pins))Object.keys(d.pins).slice(0,99).forEach(function(k){var p=d.pins[k];if(p&&num(p.x)&&num(p.y)&&p.x>=0&&p.x<=GC&&p.y>=0&&p.y<=GR&&at(R,p))P[k]=pin(p.x,p.y,p.f);});
   return {rooms:R,flip:d.flip===true,pins:P,pid:typeof d.pid==='string'?d.pid:''};
 }
-function copy(a){return a.map(function(r){return {id:r.id,n:r.n,x:r.x,y:r.y,w:r.w,h:r.h};});}
-function bare(a){return a.map(function(r){return {n:r.n,x:r.x,y:r.y,w:r.w,h:r.h};});}
+function wf(o,r){if(fl(r)!==1)o.f=r.f;return o;}
+function copy(a){return a.map(function(r){return wf({id:r.id,n:r.n,x:r.x,y:r.y,w:r.w,h:r.h},r);});}
+function bare(a){return a.map(function(r){return wf({n:r.n,x:r.x,y:r.y,w:r.w,h:r.h},r);});}
 /* 보고서에 넣을 자료. 콘도명 · 동호수 · 직원이 붙인 배치도 이름은 넣지 않음(고객에게 그대로 내려가는 문서) */
-function out(s){var P={};Object.keys(s.pins).sort().forEach(function(k){var p=s.pins[k];P[k]={x:r2(p.x),y:r2(p.y)};});
+function out(s){var P={};Object.keys(s.pins).sort().forEach(function(k){var p=s.pins[k];P[k]=pin(r2(p.x),r2(p.y),p.f);});
   var o={v:1,w:GC,h:GR,rooms:bare(s.rooms),flip:!!s.flip,pins:P};if(s.pid)o.pid=s.pid;return o;}
 function byId(a,id){return a.filter(function(r){return r.id===id;})[0]||null;}
 function roomAt(R,x,y){x=Math.min(GC-.001,x);y=Math.min(GR-.001,y);return R.filter(function(r){return x>=r.x&&x<r.x+r.w&&y>=r.y&&y<r.y+r.h;})[0]||
@@ -62,17 +78,65 @@ function canon(loc){   /* → {b 기본 이름, d 숫자} · 뜻을 모르면 nu
   if(/^(?:작은방|방|침실|room|bedroom|smallroom)(?!\d)/.test(s))return {b:'방',d:0};
   return null;
 }
+/* 방 이름 전체가 아는 말이면(「마스터룸」 = 안방) {b,d}, 아니면 null(「아이방」 · 「안방 욕실」은 그 이름 그대로의 방). 목록 이름은 늘 자기 자신 */
+var BS={};
+function base(n){
+  if(own(BS,n))return BS[n];var s=fold(n),c=null,m;
+  SYN.some(function(q){m=/^\u0001(\d?)$/.exec(s.replace(q[1],'\u0001'));if(m)c={b:q[0],d:+m[1]};return !!m;});
+  if(!c&&(m=/^(?:작은)?(?:방|침실|룸|room|bed(?:room)?|br)(\d)$/.exec(s)||/^(\d)번?(?:방|침실)$/.exec(s)))c={b:'방',d:+m[1]};
+  if(!c&&/^(?:작은방|방|침실|room|bedroom|smallroom)$/.test(s))c={b:'방',d:0};
+  return BS[n]=c;
+}
+function bn(n){var c=base(n);return c?c.b:n;}
+function wet(n){return !!WET[bn(n)];}
+/* 「아이방 창가」 · 「매장2」 → 직접 적은 방 「아이방」 · 「매장」 */
+function under(f,n){if(f.length<=n.length||f.indexOf(n)!==0)return false;var t=f.slice(n.length);return /^\d+$/.test(t)?!/\d$/.test(n):n.length>1&&/[가-힣]$/.test(n);}
+/* 설치 위치에 적힌 층: 「2층 거실」 · 「2F Living」 · 「거실(2층)」 → {f 층 번호, rest 층을 뺀 이름}. 층이 안 적혔으면 null
+   f=null 은 층 이야기지만 몇 층인지 모름(「1st floor」 는 나라마다 다름) · 'up' · 'dn' = 위층 · 아래층 · -1 = 없는 층이거나 서로 다른 층이 함께 적힘 */
+function floorIn(loc){
+  var s=' '+String(loc||'').normalize('NFC')+' ',L=[];
+  function cut(re,f){s=s.replace(re,function(m,a){L.push(typeof f==='function'?f(a):f);return ' ';});}
+  cut(/\d+(?:st|nd|rd|th)\s*(?:floor|fl)(?![a-z])|(?:first|second|third)\s*floor|level\s*\d+|복층|중층|mezzanine/ig,null);
+  cut(/(?:반)?지하\s*(?:1?\s*층|실)?|basement/ig,0);cut(/다락(?:방(?!\s*\d)|층)?|attic/ig,9);
+  cut(/(\d{1,2})\s*층/g,function(a){return +a>=1&&+a<=3?+a:-1;});cut(/[ (]([일이삼])\s*층/g,function(a){return '일이삼'.indexOf(a)+1;});
+  cut(/(?:윗|위)\s*층|upstairs|upper\s*floor/ig,'up');cut(/(?:아래|아랫|밑)\s*층|downstairs|lower\s*floor/ig,'dn');
+  s=s.replace(/([^0-9a-z])(\d)\s*\/?\s*f(?:l|loor)?(?![a-z0-9])/ig,function(m,b,a){L.push(+a>=1&&+a<=3?+a:-1);return b+' ';}).replace(/([^a-z])(?:g\s*\/?\s*f(?![a-z0-9])|ground(?:\s*(?:floor|fl))?(?![a-z]))/ig,function(m,b){L.push(1);return b+' ';});
+  if(!L.length)return null;
+  return {f:L.every(function(x){return x===L[0];})?L[0]:-1,rest:s.replace(/[()\[\]]/g,' ').replace(/\s+/g,' ').replace(/^[\s\-_\/·,.]+|[\s\-_\/·,.]+$/g,'')};
+}
 function roomFor(R,loc){
-  var s=String(loc||'').trim(),a=R.filter(function(r){return r.n===s;});if(a.length===1)return a[0];
+  var L=levels(R),s=String(loc||'').trim(),f=fold(s),a,q,T;if(L.length<2)return roomIn(R,s);if(!f)return null;
+  a=R.filter(function(r){return fold(r.n)===f;});if(a.length===1)return a[0];
+  q=floorIn(s);if(!q)return roomIn(R,s);
+  if(q.f===null)T=R;else if(typeof q.f==='string')T=L.length===2?onF(R,L[q.f==='up'?1:0]):R.filter(function(r){return fl(r)!==(q.f==='up'?L[0]:L[L.length-1]);});
+  else T=onF(R,q.f);
+  if(!T.length)return roomIn(R.filter(function(r){return !base(r.n);}),s);   /* 없는 층: 「다락방」처럼 직접 적은 방 이름일 때만 */
+  return q.rest?roomIn(T,q.rest):T.length===1?T[0]:null;
+}
+/* 같은 이름의 방이 다른 층에도 있는지 → 있으면 위치 이름에 층을 붙임 */
+function twin(R,r){var c=base(r.n);return R.some(function(q){if(fl(q)===fl(r))return false;var b=base(q.n);return fold(q.n)===fold(r.n)||!!(b&&c&&b.b===c.b&&b.d===c.d);});}
+/* 층이 여럿인 보고서에서 메모 글과 견줄 낱말: 「2층 거실」을 「2층」 · 「거실」로 쪼개면 다른 층 에어컨까지 맞아 버림. 그 이름이 한 곳뿐이면 이름만으로도 */
+function toks(loc,plan,all){
+  if(!plan||!multi(plan.rooms))return null;var q=floorIn(loc);if(!q||!own(FK,q.f)||!q.rest)return null;
+  var a=fold(FK[q.f]),b=fold(q.rest),n=(all||[]).filter(function(x){return fold(x).indexOf(b)>=0;}).length;return [a+b,b+a].concat(n===1?[b]:[]);
+}
+/* 글 속의 층을 영어로(층이 여럿인 보고서에서만 부름) */
+function floorEn(s){return String(s==null?'':s).replace(/(?:반)?지하(?:\s*1?\s*층|실)?[ ]*/g,FE[0]+' ').replace(/다락(?:방(?!\s*\d)|층)?[ ]*/g,FE[9]+' ').replace(/(^|[^\d])([123])\s*층[ ]*/g,function(m,a,n){return a+(/[가-힣]/.test(a)?' ':'')+FE[n]+' ';}).replace(/ +(?=[)\]:,.]|$)/gm,'');}
+function roomIn(R,loc){
+  var s=String(loc||'').trim(),f=fold(s),a=R.filter(function(r){return r.n===s;});if(a.length===1)return a[0];if(!f)return null;
+  a=R.filter(function(r){return fold(r.n)===f;});if(a.length)return a.length===1?a[0]:null;
+  a=R.filter(function(r){return !base(r.n)&&under(f,fold(r.n));}).sort(function(p,q){return fold(q.n).length-fold(p.n).length;});if(a.length)return a[1]&&fl(a[1])!==fl(a[0])&&fold(a[1].n)===fold(a[0].n)?null:a[0];
   var c=canon(s);if(!c)return null;
-  if(c.b==='방')a=R.filter(function(r){return c.d?r.n==='방'+c.d:/^방\d$/.test(r.n);});
-  else a=R.filter(function(r){return r.n===c.b;});
+  a=R.filter(function(r){var q=base(r.n);return q&&q.b===c.b;});
+  if(c.d){var same=a.filter(function(r){return base(r.n).d===c.d;});a=same.length||c.b==='방'?same:a.filter(function(r){return !base(r.n).d;});}
   return a.length===1?a[0]:null;
 }
 
 /* ══ 콘도명 · 동호수 나누기 ══ 확실하지 않으면 빈칸으로 둠 */
-function condoKey(s){return String(s||'').toUpperCase().replace(/[^A-Z0-9가-힣]/g,'').slice(0,60);}   /* work-admin.html · functions/api/work.js placeKey 와 같은 규칙 */
-function unitParts(u){return String(u||'').toUpperCase().replace(/[동호층]/g,' ').split(/[^A-Z0-9]+/).filter(Boolean).map(function(x){return x.replace(/^0+(?=[0-9A-Z])/,'');});}
+function condoKey(s){   /* work-admin.html · functions/api/work.js placeKey 와 같은 규칙. 길 이름으로 시작하면(주택) 길 번호의 / 를 남김: SS2/24 와 SS22/4 는 다른 길 */
+  var t=street(s);if(!t)return String(s||'').toUpperCase().replace(/[^A-Z0-9가-힣]/g,'').slice(0,60);
+  return t.toUpperCase().replace(/\s*\/\s*/g,'-').replace(/(\d[A-Z]?)[^A-Z0-9가-힣]+(?=\d)/g,'$1-').replace(/[^A-Z0-9가-힣\-]/g,'').replace(/([A-Z])-(?=[A-Z])/g,'$1').slice(0,90);}
+function unitParts(u){return String(u||'').toUpperCase().replace(/^\s*(?:NO\.?|#)\s*(?=\d)/,'').replace(/[동호층]/g,' ').split(/[^A-Z0-9]+/).filter(Boolean).map(function(x){return x.replace(/^0+(?=[0-9A-Z])/,'');});}
 function unitKey(u){return unitParts(u).join('-').slice(0,40);}   /* A-05-07 = a 5 7 */
 /* 같은 동 · 같은 라인: D-31-07 과 D-25-07, 25-08 과 12-08 */
 function sameLine(a,b){var x=unitParts(a),y=unitParts(b),n=x.length;if(n!==y.length||n<2||n>3||x[n-1]!==y[n-1]||x.join()===y.join())return false;return n===3?x[0]===y[0]:/^\d/.test(x[0])&&/^\d/.test(y[0]);}
@@ -102,10 +166,50 @@ function split1(src){
   if(unit&&tower&&!/^[A-Z]/.test(unit)&&unit.split('-').length<3)unit=tower+'-'+unit;
   return {condo:names[0]||'',unit:unit};
 }
+/* ══ 주택 주소 ══ 「12, Jalan Kiara 3, Mont Kiara」 → 이름 「Jalan Kiara 3, Mont Kiara」 + 집 번호 「12」
+   같은 길 이름 · 같은 번호가 다른 동네에도 있으므로, 동네까지 또렷하고 뜻 모르는 말이 하나도 없을 때만 나눔. 아니면 빈칸(직원이 직접 적음) */
+var ST={jalan:'Jalan',jln:'Jalan',jl:'Jalan',lorong:'Lorong',lrg:'Lorong',persiaran:'Persiaran',psn:'Persiaran',lebuh:'Lebuh',leboh:'Lebuh',lebuhraya:'Lebuhraya',lingkaran:'Lingkaran',changkat:'Changkat',solok:'Solok'},
+  STR=/^(jalan|jln|jl|lorong|lrg|persiaran|psn|lebuhraya|lebuh|leboh|lingkaran|changkat|solok)(?:\.\s*|\s+)(\S.*)$/i,
+  /* U = 이름만으로 한 곳인 동네, C = 시 · 구처럼 넓어서 같은 길 이름이 여럿일 수 있는 곳, W = 주 · 나라(버림) */
+  AU=['Mont Kiara','Bangsar','Bangsar South','Sri Hartamas','Desa ParkCity','Bukit Bintang','Damansara Heights','Bukit Damansara','Ara Damansara','Mutiara Damansara','Kota Damansara','Bandar Sri Damansara','Bandar Utama','Taman Tun Dr Ismail','Dutamas','Setia Eco Park','Setia Alam','Kota Kemuning','Tropicana','Bandar Kinrara','Bandar Sunway','Bukit Jelutong','Bukit Tunku','Country Heights','Sierramas','Taman Desa'],
+  AC=['Kuala Lumpur','Petaling Jaya','Subang Jaya','Shah Alam','Klang','Puchong','Cheras','Ampang','Kajang','Bangi','Cyberjaya','Putrajaya','Sunway','Segambut','Sentul','Setapak','Damansara','Seri Kembangan','Semenyih','Rawang','Sungai Buloh','Batu Caves','Selayang','Gombak','Kepong','Nilai','Seremban','Melaka','Johor Bahru','Iskandar Puteri','George Town','Ipoh'],
+  AN={mk:'Mont Kiara',montkiara:'Mont Kiara','몽키아라':'Mont Kiara','방사':'Bangsar',hartamas:'Sri Hartamas','하타마스':'Sri Hartamas',ttdi:'Taman Tun Dr Ismail',kl:'Kuala Lumpur',klcity:'Kuala Lumpur','쿠알라룸푸르':'Kuala Lumpur',pj:'Petaling Jaya',subang:'Subang Jaya','암팡':'Ampang',jb:'Johor Bahru'},
+  AW=/^(?:wp|w\.p\.|wilayah persekutuan(?: kuala lumpur)?|federal territory|selangor(?: darul ehsan)?|malaysia|말레이시아|johor|penang|pulau pinang|perak|melaka|negeri sembilan)$/i,
+  EST=/^(?:taman|kampung|kg\.?|bandar|seksyen|section|sek\.?|ss|usj|pju|pjs)\s*[a-z0-9][a-z0-9 .'\/]*$/i,HN='(?:no\\.?\\s*|#\\s*)?(\\d{1,4}[a-z]{0,2})';
+function area(g){if(/\d/.test(g))return null;var k=g.toLowerCase().replace(/[^a-z가-힣]/g,'');if(own(AN,k))g=AN[k];k=g.toLowerCase().replace(/[^a-z가-힣]/g,'');
+  function f(L){return L.filter(function(x){return x.toLowerCase().replace(/ /g,'')===k;})[0];}var a=f(AU);if(a)return {k:'U',n:a};a=f(AC);return a?{k:'C',n:a}:null;}
+function house(src){
+  var s=String(src||'').normalize('NFKC').replace(/[‐‑‒–—―−]/g,'-').replace(/^[^\w가-힣#(]+/,'').replace(/(?:\+?6?0)1\d[\s-]?\d{3,4}[\s-]?\d{4}/g,' '),G=s.split(/[,;\n|·]+/).map(function(g){return g.replace(/\s+/g,' ').trim();}).filter(Boolean),no='',m,q,st,nm,pc='',U='',C='',E='';
+  if(!G.length)return null;
+  if(m=new RegExp('^'+HN+'$','i').exec(G[0])){no=m[1];G.shift();}
+  else if((m=new RegExp('^'+HN+'\\s+(?=[a-z])','i').exec(G[0]))&&STR.test(G[0].slice(m[0].length))){no=m[1];G[0]=G[0].slice(m[0].length);}
+  if(!G.length||!(m=STR.exec(G.shift())))return null;
+  st=ST[m[1].toLowerCase()];nm=m[2];
+  if(m=/^(.*?\S)\s+(\d{5})(?=\s|$)\s*(.*)$/.exec(nm)){nm=m[1];G.unshift(m[2]+' '+m[3]);}
+  /* 번호가 길 이름 뒤에 있으면 No 가 붙은 것만. 두 번 나오면 어느 것인지 모름 */
+  if(m=/^(.*?\S)\s+(?:no\.?\s*|#\s*)(\d{1,4}[a-z]{0,2})$/i.exec(nm)){if(no)return null;no=m[2];nm=m[1];}
+  else if(G[0]&&(m=/^(?:no\.?\s*|#\s*)(\d{1,4}[a-z]{0,2})$/i.exec(G[0]))){if(no)return null;no=m[1];G.shift();}
+  if(!no)return null;
+  if(!G.length||/^\d{5}\b/.test(G[0]))for(q=nm.split(' '),m=1;m<q.length&&m<5;m++)if(/\d[a-z]?$/i.test(q.slice(0,m).join(' '))&&area(q.slice(m).join(' '))){G.unshift(q.slice(m).join(' '));nm=q.slice(0,m).join(' ');break;}   /* 쉼표 없이 이어 적은 동네 */
+  if(!/^[a-z0-9][a-z0-9 .'\/]*$/i.test(nm)||BLDG.test(nm)||/\b(?:tower|block|blk|level|floor|unit|lot|no|off)\b/i.test(nm))return null;
+  for(var i=0;i<G.length;i++){
+    var g=G[i].replace(/[()\[\]]/g,' ').replace(/(^|\s)(\d{5})(?=\s|$)/,function(a,b,p){if(pc&&pc!==p)no='';pc=p;return ' ';}).replace(/\s+/g,' ').trim();if(!g||AW.test(g))continue;
+    m=area(g);if(m&&m.k==='U')U=U||m.n;else if(m){if(C&&C!==m.n)return null;C=m.n;}else if(EST.test(g)&&!BLDG.test(g)){if(E)return null;E=g;}else return null;}   /* 모르는 말(콘도 이름일 수 있음) */
+  if(!no)return null;
+  if(E&&nm.replace(/ /g,'').toUpperCase().indexOf(E.replace(/ /g,'').toUpperCase()+'/')===0)E='';   /* Jalan SS2/24 의 SS2 */
+  q=U?[U]:E&&(C||pc)?[E,C||pc]:C&&/\d[a-z]?\s*\/\s*\d/i.test(nm)?[C]:C&&pc?[pc+' '+C]:null;
+  return q?{condo:[st+' '+nm].concat(q).join(', '),unit:no.toUpperCase()}:null;
+}
+/* 길 이름으로 시작하면 같은 말로 맞춘 이름(Jln → Jalan · MK → Mont Kiara), 아니면 빈 글자 */
+function street(s){s=String(s||'').normalize('NFKC').replace(/\s+/g,' ').trim();var m=STR.exec(s),h=m&&house('1, '+s);return !m?'':h?h.condo:ST[m[1].toLowerCase()]+' '+m[2];}
 /* known(키) → 보관함에 있는 콘도인지. sure=false 면 이름만으로는 콘도인지 알 수 없음 */
 function home(addr,client,known){
   var a=split1(addr),c=split1(client),k=function(n){return !!(known&&n&&known(condoKey(n)));};
-  if(a.condo&&(a.unit||BLDG.test(a.condo)||k(a.condo)))return a;
+  /* 「12-1, Jalan …, Bandar …」: 동네 이름은 콘도가 아님 */
+  if(a.condo&&/^\d+[A-Z]?(?:-\d+[A-Z]?)?$/.test(a.unit)&&(area(a.condo)||EST.test(a.condo))&&/(?:^|[\s,])(?:jalan|jln|lorong|lrg|persiaran|lebuh)[\s.]/i.test(addr))return {condo:'',unit:a.unit};
+  if(a.condo&&(a.unit||BLDG.test(a.condo)))return a;
+  var h=!a.unit&&!c.unit&&house(addr);if(h)return h;
+  if(k(a.condo))return a;
   if(c.condo&&c.unit&&(!/^[가-힣]{2,4}(?:\s*(?:님|고객님|사장님|대표님))?$/.test(c.condo)||k(c.condo)))return c;
   return {condo:'',unit:a.unit||c.unit};
 }
@@ -113,32 +217,35 @@ function home(addr,client,known){
 /* ══ 그림 ══ */
 function line(d,x,a,b,cls){return '<path class="'+cls+'" d="'+(d==='h'?'M'+a+' '+x+'H'+b:'M'+x+' '+a+'V'+b)+'"/>';}
 /* 방 목록 → 그림 자료. 칸 경계를 훑어 바깥은 굵은 벽, 맞닿은 변은 얇은 벽 한 줄 */
-function build(R){
-  var x0=99,y0=99,x1=0,y1=0;R.forEach(function(r){x0=Math.min(x0,r.x);y0=Math.min(y0,r.y);x1=Math.max(x1,r.x+r.w);y1=Math.max(y1,r.y+r.h);});
+function build(R,all){   /* all = 집 전체(모든 층) — 층마다 같은 크기 · 같은 자리로 그림 */
+  var x0=99,y0=99,x1=0,y1=0;(all||R).forEach(function(r){x0=Math.min(x0,r.x);y0=Math.min(y0,r.y);x1=Math.max(x1,r.x+r.w);y1=Math.max(y1,r.y+r.h);});
   var bw=x1-x0,bh=y1-y0,W=Math.max(bw,8)*GU+16,H=Math.max(bh,6)*GU+16,ox=(W-bw*GU)/2-x0*GU,oy=(H-bh*GU)/2-y0*GU,walls=[];
   function at(x,y){return R.filter(function(r){return x>=r.x&&x<r.x+r.w&&y>=r.y&&y<r.y+r.h;})[0]||null;}
-  function kind(a,b){if(a===b)return 0;if(!a||!b)return 1;return OPEN[[a.n,b.n].sort().join('|')]?0:2;}
+  function kind(a,b){if(a===b)return 0;if(!a||!b)return 1;return OPEN[[bn(a.n),bn(b.n)].sort().join('|')]?0:2;}
   function scan(d,i,n,get,oi,oj){var k=0,from=0;for(var j=0;j<=n;j++){var c=j<n?get(j):0;if(c!==k){if(k)walls.push([d,i*GU+oi,from*GU+oj,j*GU+oj,k]);k=c;from=j;}}}
   for(var y=0;y<=GR;y++)scan('h',y,GC,function(j){return kind(at(j,y-1),at(j,y));},oy,ox);
   for(var x=0;x<=GC;x++)scan('v',x,GR,function(j){return kind(at(x-1,j),at(x,j));},ox,oy);
   walls.sort(function(a,b){return b[4]-a[4];});
-  return {w:W,h:H,ox:ox,oy:oy,walls:walls,rooms:R};
+  return {w:W,h:H,ox:ox,oy:oy,walls:walls,rooms:R,all:all||R};
 }
 function svg(P,o){
   o=o||{};var s='';
   P.rooms.forEach(function(r){var at='x="'+(r.x*GU+P.ox)+'" y="'+(r.y*GU+P.oy)+'" width="'+r.w*GU+'" height="'+r.h*GU+'"',tn=o.tint&&o.tint[r.id];
-    s+='<rect class="fp-r'+(tn?' '+tn:WET[r.n]?' wet':'')+'" '+at+'/>';if(o.hl===r.id)s+='<rect class="fp-r hl" '+at+'/>';});
+    s+='<rect class="fp-r'+(tn?' '+tn:wet(r.n)?' wet':'')+'" '+at+'/>';if(o.hl===r.id)s+='<rect class="fp-r hl" '+at+'/>';});
   P.walls.forEach(function(w){var th=w[4]===1?3.5:1.75;s+=line(w[0],w[1],w[2]-th,w[3]+th,w[4]===1?'fp-w1':'fp-w2');});
   return '<svg class="fp-svg'+(o.mini?' fp-mini':'')+'" viewBox="0 0 '+P.w+' '+P.h+'" aria-hidden="true"><g'+(o.flip?' transform="translate('+P.w+' 0) scale(-1 1)"':'')+'>'+s+'</g></svg>';
 }
 function px(P,x,flip){var v=(x*GU+P.ox)/P.w*100;return flip?100-v:v;}
 function py(P,y){return (y*GU+P.oy)/P.h*100;}
-/* 그림 + 방 이름(핀이 없는 방만) */
+/* 영어 화면의 방 이름: 목록 이름은 위 사전, 직접 적은 이름은 고객 화면이 에어컨 위치에 쓰는 번역(o.tr) 그대로 */
+function shown(n,o){if(!o.en)return n;var e=enName(n);return e!==n||!o.tr?e:o.tr(n)||n;}
+/* 그림 + 방 이름(핀이 없는 방만). data-cu = 직접 적은 이름이 쓸 수 있는 높이(그림 높이에 대한 비율) */
 function plane(P,o){
   return svg(P,o)+P.rooms.map(function(r){if(o.has&&o.has[r.id])return '';
-    return '<span class="fp-rn'+(r.w<=2?' fp-tiny':'')+'" style="width:'+r2((r.w*GU-6)/P.w*100)+'%;left:'+r2(px(P,r.x+r.w/2,o.flip))+'%;top:'+r2(py(P,r.y+r.h/2))+'%">'+esc(o.en?enName(r.n):r.n)+'</span>';}).join('');
+    return '<span class="fp-rn'+(r.w<=2?' fp-tiny':'')+'"'+(listed(r.n)?'':' data-cu="'+r2((r.h*GU-6)/P.h)+'"')+' style="width:'+r2((r.w*GU-6)/P.w*100)+'%;left:'+r2(px(P,r.x+r.w/2,o.flip))+'%;top:'+r2(py(P,r.y+r.h/2))+'%">'+esc(shown(r.n,o))+'</span>';}).join('');
 }
-function frame(P,pdf){return 'aspect-ratio:'+P.w+'/'+P.h+';width:'+(pdf?Math.round(Math.min(440,320*P.w/P.h)):'min(100%,'+Math.round(560*P.w/P.h)+'px)')+(pdf?'px':'');}
+function frame(P,pdf){   /* pdf = 그림의 가장 큰 높이(px), 화면이면 없음 */
+  return 'aspect-ratio:'+P.w+'/'+P.h+';width:'+(pdf?Math.round(Math.min(440,pdf*P.w/P.h)):'min(100%,'+Math.round(560*P.w/P.h)+'px)')+(pdf?'px':'');}
 /* 고객 화면 기호: 정상(흰 바탕 체크) · 조치 완료(초록 바탕 체크) · 관리 권장(노랑 느낌표) · 정비 필요(빨강 렌치) · 측정 불가(노랑 줄) */
 var CHK='<path d="M4.8 10.600l3.6 3.5 6.8-7.7"/>',IC={ok:CHK,done:CHK,care:'<path d="M10 4v7.200M10 15.600v.1"/>',na:'<path d="M5.4 10h9.200"/>'};
 function icon(k,s){return k==='bad'?'<svg width="'+s+'" height="'+s+'" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M21.3 6.600a5.8 5.8 0 0 1-7.7 7.200l-6.7 6.700a2.4 2.4 0 0 1-3.4-3.400l6.7-6.700a5.8 5.8 0 0 1 7.2-7.700l-3.5 3.5.6 2.7 2.7.6z"/></svg>':
@@ -146,22 +253,37 @@ function icon(k,s){return k==='bad'?'<svg width="'+s+'" height="'+s+'" viewBox="
 function mark(k,s){return '<span class="fp-dot fp-'+k+'">'+icon(k,s)+'</span>';}
 var WARN='<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4L2.8 19.500h18.400zM12 10v4.500M12 17v.1"/></svg>';
 
+/* 직접 적은 이름이 방 밖으로 넘치면 글자를 줄이고, 그래도 넘치면(긴 영어 번역) 방 안에서 자름. 목록 이름은 건드리지 않음 */
+function squeeze(e,w,h){
+  var s=e.style;s.fontSize=s.lineHeight=s.maxHeight=s.overflow=s.overflowWrap='';if(!w||!h)return;
+  function over(){return e.offsetHeight>h+1||e.scrollWidth>w+1;}
+  function size(z){s.fontSize=z+'px';s.lineHeight=z+2+'px';return !over();}
+  if(/[A-Za-z]{4}/.test(e.textContent)){s.overflowWrap='normal';if(!over()||[11,10,9].some(size))return;s.fontSize=s.lineHeight=s.overflowWrap='';}   /* 영어 낱말은 가운데서 끊기보다 글자를 먼저 줄임 */
+  if(over()&&![11,10,9].some(size)){s.maxHeight=Math.max(1,Math.floor(h/11))*11+'px';s.overflow='hidden';}
+}
+function snug(s){[].forEach.call(s.querySelectorAll('.fp-rn[data-cu]'),function(e){squeeze(e,e.clientWidth,+e.getAttribute('data-cu')*s.clientHeight);});}
 /* 이름표가 도면 밖으로 나가거나 다른 핀 · 이름표와 겹치지 않게: 아래가 막히면 위로 */
 function fit(s){
-  if(!s||!s.isConnected)return;var R=s.getBoundingClientRect();if(!R.width)return;
+  if(s&&!s.classList.contains('fp-stage')){[].forEach.call(s.querySelectorAll('.fp-stage'),fit);return;}   /* 층마다 따로 */
+  if(!s||!s.isConnected)return;var R=s.getBoundingClientRect();if(!R.width)return;snug(s);
   var A=[].slice.call(s.querySelectorAll('.fp-pin')),done=[],dots=A.map(function(b){return b.querySelector('.fp-dot').getBoundingClientRect();}),names=[].map.call(s.querySelectorAll('.fp-rn'),function(e){return e.getBoundingClientRect();});
   function hit(a,b){return a.left<b.right-1&&a.right>b.left+1&&a.top<b.bottom-1&&a.bottom>b.top+1;}
+  function deep(a,b){return Math.min(Math.min(a.right,b.right)-Math.max(a.left,b.left),Math.min(a.bottom,b.bottom)-Math.max(a.top,b.top));}   /* 겹친 깊이(px) */
   A.forEach(function(b,i){
     var e=b.querySelector('.fp-lb'),best=null,rw=+b.getAttribute('data-rw')||0;
     e.classList.remove('two');if(rw&&e.offsetWidth>rw*R.width-4&&/\s/.test(e.textContent.replace(/\u00a0/g,'')))e.classList.add('two');   /* 좁은 방: 긴 이름은 두 줄 */
-    ['','up'].forEach(function(o){
-      if(best&&!best.n)return;
-      b.classList.toggle('up',o==='up');e.style.setProperty('--dx','0px');
-      var r=e.getBoundingClientRect(),dx=Math.max(0,R.left+4-r.left)-Math.max(0,r.right-R.right+4),q={left:r.left+dx,right:r.right+dx,top:r.top,bottom:r.bottom};
-      var n=done.filter(function(x){return hit(q,x);}).length+dots.filter(function(x,j){return j!==i&&hit(q,x);}).length+(q.bottom>R.bottom||q.top<R.top?1:0)+names.filter(function(x){return hit(q,x);}).length*.5;
-      if(!best||n<best.n)best={n:n,o:o,dx:dx,q:q};
+    e.classList.remove('cut');e.style.maxWidth='';if(b.hasAttribute('data-cu')){var mw=Math.max(90,rw*R.width-4);if(e.offsetWidth>mw||e.scrollWidth>e.clientWidth+1){e.classList.add('cut');e.style.maxWidth=mw+'px';}}   /* 직접 적은 방의 긴 이름(띄어쓰기 없음)은 방 너비에서 줄을 바꿈 */
+    /* 아래 → 위. 직접 적은 방의 긴 이름은 두 곳 다 막히면 핀 옆으로도 */
+    ['','up'].concat(b.hasAttribute('data-cu')?['r','l']:[]).forEach(function(o){
+      if(best&&(!best.n||(o.length===1&&best.n<.8)))return;
+      b.classList.toggle('up',o==='up');e.style.setProperty('--dx','0px');e.style.setProperty('--dy','0px');
+      var r=e.getBoundingClientRect(),d=dots[i],sx=o==='r'?d.right+3-r.left:o==='l'?d.left-3-r.right:0,dy=sx?(d.top+d.bottom-r.top-r.bottom)/2:0,l=r.left+sx,g=r.right+sx,dx=sx+Math.max(0,R.left+4-l)-Math.max(0,g-R.right+4),q={left:r.left+dx,right:r.right+dx,top:r.top+dy,bottom:r.bottom+dy};
+      var dt=dots.filter(function(x,j){return j!==i&&hit(q,x);}),nm=names.filter(function(x){return hit(q,x);}),cu=b.hasAttribute('data-cu'),
+        n=done.filter(function(x){return hit(q,x);}).length+(cu?dt.reduce(function(c,x){return c+Math.min(1.5,.2+deep(q,x)/12);},0):dt.length)+(q.bottom>R.bottom||q.top<R.top?cu?3:1:0)+nm.length*.5;
+      if(sx)n+=(hit(q,d)?2:0)+nm.filter(function(x){return deep(q,x)<Math.min(x.width,x.height)-1||q.left>x.left+3||q.right<x.right-3;}).length;   /* 방 이름을 반쯤 가리면 읽을 수 없는 글자가 남음 */
+      if(!best||n<best.n)best={n:n,o:o,dx:dx,dy:dy,q:q};
     });
-    b.classList.toggle('up',best.o==='up');e.style.setProperty('--dx',best.dx+'px');done.push(best.q);
+    b.classList.toggle('up',best.o==='up');e.style.setProperty('--dx',best.dx+'px');e.style.setProperty('--dy',best.dy+'px');done.push(best.q);
   });
 }
 function fitAll(){[].forEach.call(document.querySelectorAll('.fp-stage'),fit);}
@@ -170,24 +292,28 @@ if(document.fonts){if(document.fonts.ready)document.fonts.ready.then(fitAll);if(
 function lbl(s){return esc(String(s).replace(/ (\d)$/,'\u00a0$1'));}
 
 /* ══ 고객 화면 ══
-   A = 에어컨 목록(아래 「에어컨별 상태」 목록과 같은 순서) [{label,name,st,stT,dt,line}] · o = {en,pdf,sel}
+   A = 에어컨 목록(아래 「에어컨별 상태」 목록과 같은 순서) [{label,name,st,stT,dt,line}] · o = {en,pdf,sel, tr(이름) 직접 적은 방 이름의 영어}
    놓인 핀이 하나도 없거나 자료가 이상하면 '' → 화면은 예전과 똑같음. 「자세히 보기」는 inspect.html 의 data-v5go 를 그대로 씀 */
 var TX={ko:{hint:'배치도에서 에어컨을 누르면 결과를 볼 수 있습니다',simp:'간이 배치도 · 실제 크기와 다를 수 있습니다',rest:'배치도에 표시되지 않은 에어컨은 아래 목록에서 보실 수 있습니다.',plan:'집 배치도. 에어컨 위치와 상태 표시',dt:'온도차',see:'자세히 보기'},
   en:{hint:'Tap an AC on the layout to see its result',simp:'Simplified layout · not to scale',rest:'AC units not marked here are in the list below.',plan:'Home layout with AC positions and status',dt:'Cooling drop',see:'See details'}};
 function report(d,A,o){
-  var s=read(d);if(!s)return '';var P=build(s.rooms),t=TX[o.en?'en':'ko'],tint={},has={},used={},L=[];
-  A.forEach(function(u,i){var p=own(s.pins,u.label)?s.pins[u.label]:null;if(!p||used[u.label])return;used[u.label]=1;var r=roomAt(s.rooms,p.x,p.y);
+  var s=read(d);if(!s)return '';var V=levels(s.rooms),mf=V.length>1,PS={},t=TX[o.en?'en':'ko'],tint={},has={},used={},L=[];
+  A.forEach(function(u,i){var p=own(s.pins,u.label)?s.pins[u.label]:null;if(!p||used[u.label])return;used[u.label]=1;var r=at(s.rooms,p);
     has[r.id]=1;if(u.st==='bad')tint[r.id]='bad';else if((u.st==='care'||u.st==='na')&&tint[r.id]!=='bad')tint[r.id]='wn';L.push({u:u,i:i,p:p,r:r});});
   if(!L.length)return '';
-  var pn=L.map(function(x){var u=x.u,g=o.pdf?'span':'button',on=!o.pdf&&o.sel===x.i;
-    return '<'+g+(o.pdf?'':' type="button" data-fp="'+x.i+'" aria-pressed="'+on+'" aria-label="'+esc(u.name+', '+u.stT)+'"')+' class="fp-pin '+u.st+'" data-rw="'+r2(x.r.w*GU/P.w)+'" style="left:'+r2(px(P,x.p.x,s.flip))+'%;top:'+r2(py(P,x.p.y))+'%">'+mark(u.st,u.st==='bad'?22:20)+'<span class="fp-lb">'+lbl(u.name)+'</span></'+g+'>';}).join('');
+  V.forEach(function(f){PS[f]=build(mf?onF(s.rooms,f):s.rooms,s.rooms);});
+  function pins(L){return L.map(function(x){var u=x.u,P=PS[fl(x.r)],g=o.pdf?'span':'button',on=!o.pdf&&o.sel===x.i;
+    return '<'+g+(o.pdf?'':' type="button" data-fp="'+x.i+'" aria-pressed="'+on+'" aria-label="'+esc(u.name+', '+u.stT)+'"')+' class="fp-pin '+u.st+'"'+(listed(x.r.n)?'':' data-cu')+' data-rw="'+r2(x.r.w*GU/P.w)+'" style="left:'+r2(px(P,x.p.x,s.flip))+'%;top:'+r2(py(P,x.p.y))+'%">'+mark(u.st,u.st==='bad'?22:20)+'<span class="fp-lb">'+lbl(mf?bareName(u.name,fl(x.r),o.en):u.name)+'</span></'+g+'>';}).join('');}
+  function board(P,id,name,pn){return '<div class="fp-stage"'+id+' role="group" aria-label="'+name+t.plan+'" style="'+frame(P,o.pdf&&(V.length>2?240:320))+'">'+plane(P,{flip:s.flip,tint:tint,has:has,en:o.en,tr:o.tr})+pn+'</div>';}
   var kinds=['ok','done','care','na','bad'].filter(function(k){return L.some(function(x){return x.u.st===k;});});
-  return '<div class="v5-face fp-root fp-cust'+(o.en?' en':'')+'" id="fpCust">'+(o.pdf?'':'<p class="fp-hint">'+t.hint+'</p>')+
-    '<div class="fp-stage" id="fpStage" role="group" aria-label="'+t.plan+'" style="'+frame(P,o.pdf)+'">'+plane(P,{flip:s.flip,tint:tint,has:has,en:o.en})+pn+'</div>'+
+  return '<div class="v5-face fp-root fp-cust'+(o.en?' en':'')+(mf?' fp-mf':'')+'" id="fpCust">'+(o.pdf?'':'<p class="fp-hint">'+t.hint+'</p>')+
+    (!mf?board(PS[V[0]],' id="fpStage"','',pins(L)):'<div class="fp-fls" id="fpStage">'+V.map(function(f){var n=(o.en?FE:FK)[f];return '<div class="fp-lv"><h3 class="fp-fh">'+n+'</h3>'+board(PS[f],'',n+', ',pins(L.filter(function(x){return fl(x.r)===f;})))+'</div>';}).join('')+'</div>')+
     '<ul class="fp-lg">'+kinds.map(function(k){return '<li>'+mark(k,k==='bad'?13:12)+esc(L.filter(function(x){return x.u.st===k;})[0].u.stT)+'</li>';}).join('')+'</ul>'+
     '<p class="fp-simp">'+t.simp+(A.length>L.length?'<br>'+t.rest:'')+'</p>'+
     (o.pdf?'':'<div class="fp-sum" id="fpSum" aria-live="polite">'+sum(A[o.sel],o.sel,o.en)+'</div>')+'</div>';
 }
+/* 층 제목 아래 핀 이름표에서는 같은 층 이름을 뺌: 「2층 거실」 → 「거실」 */
+function bareName(s,f,en){s=String(s);if(en)return s.indexOf(FE[f]+' ')===0?s.slice(FE[f].length+1):s;var q=floorIn(s);return q&&q.f===f&&q.rest?q.rest:s;}
 /* 핀 아래 짧은 요약 — 자세한 내용은 목록에 있으므로 한 줄만 */
 function sum(u,i,en){if(!u)return '';var t=TX[en?'en':'ko'];
   return '<div><h3>'+esc(u.name)+'</h3><p class="fp-st '+u.st+'">'+mark(u.st,u.st==='bad'?13:12)+esc(u.stT)+(u.dt!=null?'<span>'+t.dt+' <b>'+esc(u.dt)+'</b></span>':'')+'</p>'+(u.line?'<p class="fp-line">'+esc(u.line)+'</p>':'')+'</div><button type="button" class="fp-b2" data-v5go="'+i+'">'+t.see+'</button>';}
@@ -214,23 +340,37 @@ function into(R,x,y,m){
 }
 /* 배치도를 고친 뒤: 핀을 그 방 안 같은 비율 자리로. 방이 없어졌으면 null */
 function carry(old,R,p){
-  var a=roomAt(old,p.x,p.y),b=a&&(byId(R,a.id)||R.filter(function(r){return r.n===a.n;})[0]);if(!b)return null;var m=.44;
-  return {x:lim(b.x+(p.x-a.x)/a.w*b.w,b.x+m,b.x+b.w-m),y:lim(b.y+(p.y-a.y)/a.h*b.h,b.y+m,b.y+b.h-m)};
+  var a=at(old,p),b=a&&(byId(R,a.id)||R.filter(function(r){return r.n===a.n&&fl(r)===fl(a);})[0]);if(!b)return null;var m=.44;
+  return pin(lim(b.x+(p.x-a.x)/a.w*b.w,b.x+m,b.x+b.w-m),lim(b.y+(p.y-a.y)/a.h*b.h,b.y+m,b.y+b.h-m),b.f);
 }
 
 /* ══ 직원용: 핀을 끌어 옮기는 배치도 ══
-   el 안에 그림. cb = {name(라벨,방) 놓았을 때 이름 미리보기, place(라벨,{x,y}) 놓음, next() 눌러서 놓을 라벨 또는 ''} */
+   el 안에 그림. cb = {name(라벨,방) 놓았을 때 이름 미리보기, place(라벨,{x,y,f}) 놓음, next() 눌러서 놓을 라벨 또는 '', pick(라벨) 핀을 눌러 고름(층이 여럿일 때만)}
+   층이 여럿이면 el 안에 층마다 제목과 그림을 1층부터 차례로. 다른 층으로는 핀을 누른 다음 그 층 그림을 눌러 옮김 */
 function stage(el,cb){
-  var S=null,P=null,PIN={},moved=false;el.classList.add('fp-stage','fp-move');
+  var A=null,M={};
+  return {draw:function(s,units){
+    var L=levels(s.rooms);
+    if(L.length<2){Object.keys(M).forEach(function(f){el.removeChild(M[f].e);});M={};el.classList.remove('fp-fls');(A=A||one(el,cb)).draw(s,units);return;}
+    if(A)A.off();el.classList.add('fp-fls');Object.keys(M).forEach(function(f){if(L.indexOf(+f)<0){el.removeChild(M[f].e);delete M[f];}});
+    L.forEach(function(f,i){var m=M[f],d;if(!m){m=M[f]={e:document.createElement('div')};m.e.className='fp-lv';m.e.innerHTML='<div class="fp-fh" role="heading" aria-level="4">'+FK[f]+'</div>';d=m.e.appendChild(document.createElement('div'));d.setAttribute('role','group');d.setAttribute('aria-label',FK[f]+' 배치도');m.s=one(d,cb,f);}
+      if(el.children[i]!==m.e)el.insertBefore(m.e,el.children[i]||null);m.s.draw(s,units);});}};
+}
+function one(el,cb,fn){   /* fn = 층 번호. 층이 하나뿐인 배치도면 없음 */
+  var S=null,P=null,PIN={},moved=false;
+  function go(k,p){cb.place(k,p?pin(p.x,p.y,fn):null);}
+  function off(){S=null;el.classList.remove('fp-stage','fp-move','fp-aim');el.style.cssText='';el.innerHTML='';PIN={};}
   function draw(s,units){
-    S=s;P=build(s.rooms);el.style.cssText=frame(P);base();
+    el.classList.add('fp-stage','fp-move');S=s;
+    if(fn!=null){S={rooms:onF(s.rooms,fn),flip:s.flip,pins:{}};Object.keys(s.pins).forEach(function(k){if(fl(s.pins[k])===fn)S.pins[k]=s.pins[k];});}
+    P=build(S.rooms,s.rooms);el.style.cssText=frame(P);base();
     var keep={};units.forEach(function(u){var p=S.pins[u.label];if(!p)return;keep[u.label]=1;var b=PIN[u.label]||(PIN[u.label]=make(u.label));if(b.parentNode!==el)el.appendChild(b);put(b,p);
-      b.querySelector('.fp-lb').textContent=u.loc||u.label;var r=roomAt(S.rooms,p.x,p.y);b.setAttribute('data-rw',r?r2(r.w*GU/P.w):0);b.setAttribute('aria-label',u.label+' '+(u.loc||'')+'. 끌거나 화살표 키로 옮기기');});
+      b.querySelector('.fp-lb').textContent=u.loc||u.label;var r=roomAt(S.rooms,p.x,p.y);b.setAttribute('data-rw',r?r2(r.w*GU/P.w):0);b.toggleAttribute('data-cu',!!r&&!listed(r.n));b.setAttribute('aria-label',u.label+' '+(u.loc||'')+'. 끌거나 화살표 키로 옮기기'+(fn!=null?'. 누른 다음 다른 층을 누르거나 Page Up, Page Down 키를 누르면 층을 옮깁니다':''));if(fn!=null)b.setAttribute('aria-pressed',cb.next()===u.label);else b.removeAttribute('aria-pressed');});
     Object.keys(PIN).forEach(function(k){if(!keep[k]&&PIN[k].parentNode)el.removeChild(PIN[k]);});
     el.classList.toggle('fp-aim',!!cb.next());fit(el);
   }
   function base(hl){[].slice.call(el.children).forEach(function(e){if(!e.classList.contains('fp-pin'))el.removeChild(e);});
-    var has={};Object.keys(S.pins).forEach(function(k){var p=S.pins[k],r=roomAt(S.rooms,p.x,p.y);if(r)has[r.id]=1;});el.insertAdjacentHTML('afterbegin',plane(P,{flip:S.flip,hl:hl,has:has}));}
+    var has={};Object.keys(S.pins).forEach(function(k){var p=S.pins[k],r=roomAt(S.rooms,p.x,p.y);if(r)has[r.id]=1;});el.insertAdjacentHTML('afterbegin',plane(P,{flip:S.flip,hl:hl,has:has}));snug(el);}
   function put(b,p){b.style.left=px(P,p.x,S.flip)+'%';b.style.top=py(P,p.y)+'%';}
   function box(){return el.getBoundingClientRect();}
   function cell(x,y){   /* 화면 px → 칸. 그림 밖 · 빈 칸으로는 못 나감 */
@@ -251,19 +391,22 @@ function stage(el,cb){
     b.addEventListener('pointermove',function(e){
       if(!g||e.pointerId!==g.id||(!g.p&&Math.abs(e.clientX-g.x)+Math.abs(e.clientY-g.y)<4))return;if(!g.p)b.classList.add('drag');
       var R=box();g.p=cell(e.clientX-g.ox-R.left,e.clientY-g.oy-R.top);put(b,g.p);var r=roomAt(S.rooms,g.p.x,g.p.y);if(r&&r!==g.rm){g.rm=r;base(r.id);b.querySelector('.fp-lb').textContent=cb.name(k,r);}});
-    function end(ok){return function(e){if(!g||e.pointerId!==g.id)return;var p=g.p;g=null;moved=!!p;b.classList.remove('drag');if(p)cb.place(k,ok?apart(k,p):null);};}
+    function end(ok){return function(e){if(!g||e.pointerId!==g.id)return;var p=g.p;g=null;moved=!!p;b.classList.remove('drag');if(p)go(k,ok?apart(k,p):null);};}
     b.addEventListener('pointerup',end(true));b.addEventListener('pointercancel',end(false));
     b.addEventListener('keydown',function(e){
+      var U={PageUp:1,PageDown:-1}[e.key];if(U&&fn!=null){   /* 위층 · 아래층의 같은 자리로 */
+        e.preventDefault();e.stopPropagation();var w=el.closest('.fp-fls'),L=levels(P.all),f=L[L.indexOf(fn)+U];if(f==null)return;var t=into(onF(P.all,f),S.pins[k].x,S.pins[k].y);cb.place(k,pin(t.x,t.y,f));w=w&&w.querySelector('.fp-pin[data-l="'+k+'"]');if(w)w.focus();return;}
       var d={ArrowLeft:[-1,0],ArrowRight:[1,0],ArrowUp:[0,-1],ArrowDown:[0,1]}[e.key];if(!d)return;e.preventDefault();e.stopPropagation();
       var R=box(),p=S.pins[k],x=px(P,p.x,S.flip)*R.width/100,y=py(P,p.y)*R.height/100,s=e.shiftKey?24:8,q,n=1,c=R.width/P.w*GU;
       do{q=cell(x+d[0]*s*n,y+d[1]*s*n);}while((Math.abs(q.x-p.x)+Math.abs(q.y-p.y))*c<1&&++n<40);
-      cb.place(k,q);if(b.isConnected)b.focus({preventScroll:true});});
+      go(k,q);if(b.isConnected)b.focus({preventScroll:true});});
     return b;
   }
   el.addEventListener('click',function(e){
-    var pn=e.target.closest('.fp-pin');if(pn&&(moved||!e.detail)){moved=false;return;}   /* 끌고 난 뒤의 누름 · 키보드는 제외 */
-    var k=S&&cb.next();if(!k)return;var R=box();cb.place(k,apart(k,cell(e.clientX-R.left,e.clientY-R.top)));});
-  return {draw:draw};
+    var pn=e.target.closest('.fp-pin');if(pn&&(moved||(!e.detail&&fn==null))){moved=false;return;}   /* 끌고 난 뒤의 누름 · 키보드는 제외 */
+    if(!S||(pn&&fn!=null&&cb.pick&&cb.pick(pn.getAttribute('data-l'))))return;
+    var k=cb.next();if(!k||(pn&&!e.detail))return;var R=box();go(k,apart(k,cell(e.clientX-R.left,e.clientY-R.top)));});
+  return {draw:draw,off:off};
 }
 
 /* ══ 확인 창 ══ o = {t 제목, p 설명, a:[큰 단추, 할 일], b:[작은 단추, 할 일], del 작은 단추가 지우는 일} */
@@ -286,6 +429,10 @@ var PRE=[
   {t:'방 4개',s:'안방, 방1, 방2, 방3',r:[['안방',0,0,3,4],['방1',3,0,3,3],['방2',6,0,3,3],['방3',9,0,3,3],['욕실',0,4,3,3],['복도',3,3,9,2],['욕실',3,5,2,2],['거실',5,5,7,3],['다용도실',0,7,2,3],['주방',2,7,3,3],['현관',5,8,2,2],['베란다',7,8,5,2]]}
 ];
 function preRooms(i){return PRE[i].r.map(function(q,n){return {id:'p'+i+'_'+n,n:q[0],x:q[1],y:q[2],w:q[3],h:q[4]};});}
+/* 위층 기본 배치. 방 이름은 다른 층에 없는 것부터 써서 설치 위치 이름이 겹치지 않게 */
+var UP=[['',0,0,5,4],['',5,0,4,4],['',9,0,3,4],['욕실',0,4,3,2],['복도',3,4,9,2],['',0,6,5,4],['욕실',5,6,3,4],['베란다',8,6,4,4]];
+function upRooms(has){var L=NAMES.slice(0,5).filter(function(n){return has.indexOf(n)<0;}),i=5;while(L.length<4){if(has.indexOf('방'+i)<0)L.push('방'+i);i++;}
+  return UP.map(function(q){return {id:'u'+(ED.n++),n:q[0]||L.shift(),x:q[1],y:q[2],w:q[3],h:q[4]};});}
 /* 놓을 자리 판정: move 빈 자리 · swap 자리 바꿈 · same 그대로 · no 겹침 */
 function plan(R,id,x,y,cx,cy){
   var me=byId(R,id),t={x:lim(x,0,GC-me.w),y:lim(y,0,GR-me.h),w:me.w,h:me.h};if(t.x===me.x&&t.y===me.y)return {k:'same',t:t};
@@ -311,27 +458,38 @@ function sized(R,id,k,gx,gy){
   var a=copy(R),r=byId(a,id),s1=edge(a,id,k[1]==='w'?'l':'r',k[1]==='w'?r.x-gx:gx-r.x-r.w),s2=edge(a,id,k[0]==='n'?'t':'b',k[0]==='n'?r.y-gy:gy-r.y-r.h);
   return {a:a,stop:s1&&s1!=='self'?s1:s2||s1};
 }
-/* ED: 여는 동안만 있음. base=취소 확인 기준, mark=기본 배치 바꿀 때 확인 기준 */
+/* ED: 여는 동안만 있음. base=취소 확인 기준, mk=층마다 기본 배치 바꿀 때 확인 기준
+   rooms=지금 보는 층(f)의 방, all={층 번호:방} 집 전체. 방에는 층 번호를 적지 않다가 마칠 때 붙임 */
 var ED=null,EL={},D=null,$={},HS=null,TG=null;
 function sig(r){return JSON.stringify(copy(r));}
 function formSig(){return $.nm.value.trim()+'|'+$.ar.value.replace(/\D/g,'');}
-function dirty(){return !!ED.base&&(sig(ED.rooms)!==ED.base||formSig()!==ED.form);}
+function lv(){ED.all[ED.f]=ED.rooms;return FL.filter(function(f){return own(ED.all,f);});}
+function whole(){var o=[];lv().forEach(function(f){copy(ED.all[f]).forEach(function(r){if(f!==1)r.f=f;o.push(r);});});return o;}
+function esig(){return JSON.stringify([lv(),whole()]);}
+function shot(){var a={};lv().forEach(function(f){a[f]=copy(ED.all[f]);});return {a:a,f:ED.f};}
+function keep1(){ED.undo.push(shot());if(ED.undo.length>100)ED.undo.shift();}
+function sw(f){lv();ED.f=f;ED.rooms=ED.all[f];ED.sel=null;ED.panel='';}   /* 다른 층 보기 */
+function dirty(){return !!ED.base&&(esig()!==ED.base||formSig()!==ED.form);}
 function comma(n){return Number(n).toLocaleString('en-US');}
 function edit(o){
   if(!D)wire();var R=o.rooms?copy(o.rooms):null;Object.keys(EL).forEach(function(k){if(EL[k].parentNode)$.bd.removeChild(EL[k]);delete EL[k];});
-  ED={o:o,old:!!R,rooms:R||[],sel:null,undo:[],panel:'',base:R?sig(R):'',mark:R?sig(R):'',from:document.activeElement,n:Date.now()%1e6,ov:document.documentElement.style.overflow};
+  var all={1:[]},L=R?levels(R):[1];if(R)all={};L.forEach(function(f){all[f]=copy(R?onF(R,f):[]).map(function(r){delete r.f;return r;});});
+  ED={o:o,old:!!R,f:L.indexOf(1)<0?L[0]:1,all:all,rooms:[],sel:null,undo:[],panel:'',txt:'',txt0:'',err:'',base:'',mk:{},from:document.activeElement,n:Date.now()%1e6,ov:document.documentElement.style.overflow};
+  ED.rooms=all[ED.f];if(R){ED.base=esig();L.forEach(function(f){ED.mk[f]=sig(all[f]);});}
   $.nm.value=o.name||'';$.ar.value=o.area?comma(o.area):'';ED.form=formSig();document.documentElement.style.overflow='hidden';show(D);step(R?'edit':'pre');
 }
 function step(k){
   ED.step=k;var pre=k==='pre';$.pre.hidden=!pre;$.wk.hidden=pre;$.ok.style.visibility=pre?'hidden':'';
-  $.no.textContent=pre&&ED.base?'돌아가기':'취소';$.t.textContent=pre?'기본 배치 고르기':ED.old?'배치도 고치기':'배치도 만들기';
-  if(pre)$.pre.innerHTML='<p>집과 가장 비슷한 것을 골라 주세요. 다음 화면에서 방을 옮기고 크기를 바꿀 수 있습니다.</p>'+PRE.map(function(q,i){
+  $.no.textContent=pre&&ED.base?'돌아가기':'취소';$.t.textContent=pre?(lv().length>1?FK[ED.f]+' ':'')+'기본 배치 고르기':ED.old?'배치도 고치기':'배치도 만들기';
+  if(pre&&ED.f!==1)$.pre.innerHTML='<p>'+josa(FK[ED.f],'을','를')+' 어떻게 시작할지 골라 주세요. 다른 층은 그대로입니다.</p>'+
+    '<button type="button" data-pre="up">'+mini(upRooms([]))+'<span><b>방 4개</b><small>욕실 2, 복도, 베란다</small></span></button><button type="button" data-pre="no"><svg class="fp-svg" viewBox="0 0 400 336" aria-hidden="true"><path d="M8 8h384v320H8z" fill="#fff" stroke="var(--n)" stroke-width="3" stroke-dasharray="14 12"/></svg><span><b>빈 층</b><small>방을 하나씩 놓습니다</small></span></button>';
+  else if(pre)$.pre.innerHTML='<p>집과 가장 비슷한 것을 골라 주세요. 다음 화면에서 방을 옮기고 크기를 바꿀 수 있습니다.</p>'+PRE.map(function(q,i){
     var c={},L=[];q.r.forEach(function(r){if(/^(안방|방\d)$/.test(r[0]))return;if(!c[r[0]]){c[r[0]]=0;L.push(r[0]);}c[r[0]]++;});
     return '<button type="button" data-pre="'+i+'">'+mini(preRooms(i))+'<span><b>'+q.t+'</b><small>'+q.s+'</small><small>'+L.map(function(x){return x+(c[x]>1?' '+c[x]:'');}).join(', ')+'</small></span></button>';}).join('');
   else{ED.panel='';paint();say();}
   $.b.scrollTop=0;$.t.focus({preventScroll:true});
 }
-function mini(R,flip){return svg(build(R),{mini:1,flip:flip});}
+function mini(R,flip){var L=levels(R);return svg(build(L.length<2?R:onF(R,L.indexOf(1)<0?L[0]:1)),{mini:1,flip:flip});}
 function edClose(){var e=ED;ED=null;hide(D);document.documentElement.style.overflow=e.ov;if(e.from&&e.from.focus&&e.from.isConnected)e.from.focus({preventScroll:true});}
 function edBack(){   /* 취소 · Esc */
   if(!ED||ED.g)return;
@@ -343,14 +501,35 @@ function edBack(){   /* 취소 · Esc */
 function say(t,bad){$.m.classList.toggle('bad',!!bad);
   $.m.textContent=t||(!ED.rooms.length?'방이 없습니다. 「방 추가」로 방을 하나 이상 놓으면 완료할 수 있습니다.':ED.sel?'방을 끌면 옮겨지고, 파란 모서리를 끌면 크기가 바뀝니다.':'방을 끌어서 옮기세요. 다른 방 위에 놓으면 두 방의 자리가 바뀝니다.');}
 function setBox(e,r){e.style.left=r.x/GC*100+'%';e.style.top=r.y/GR*100+'%';e.style.width=r.w/GC*100+'%';e.style.height=r.h/GR*100+'%';}
+function big(r){var e=EL[r.id];if(e)squeeze(e.firstChild,listed(r.n)?0:e.clientWidth-6,e.clientHeight-6);}
 function paint(){   /* 요소를 다시 만들지 않고 고쳐 그림: 끄는 중에도 초점 · 손가락이 끊기지 않음 */
   Object.keys(EL).forEach(function(id){if(!byId(ED.rooms,id)){if(EL[id].parentNode)$.bd.removeChild(EL[id]);delete EL[id];}});
   ED.rooms.forEach(function(r){
     var e=EL[r.id];if(!e){e=EL[r.id]=document.createElement('button');e.type='button';e.innerHTML='<span></span>';e.setAttribute('data-r',r.id);$.bd.appendChild(e);}
-    e.className='fp-er'+(WET[r.n]?' wet':'')+(r.w<3||r.h<3?' sm':'');setBox(e,r);e.style.transform='';e.firstChild.textContent=r.n;
+    e.className='fp-er'+(wet(r.n)?' wet':'')+(r.w<3||r.h<3?' sm':'');setBox(e,r);e.style.transform='';e.firstChild.textContent=r.n;big(r);
     e.setAttribute('aria-pressed',r.id===ED.sel);e.setAttribute('aria-label',r.n+', 가로 '+r.w+'칸 세로 '+r.h+'칸. 화살표로 옮기기, Shift와 화살표로 크기, Delete로 삭제');});
-  handles();tools();$.ok.disabled=!ED.rooms.length;
+  handles();tools();floors();$.ok.disabled=!ED.rooms.length&&lv().length<2;
 }
+/* 그림 위 층 탭. 층이 하나면 「층 추가」만 */
+function floors(){
+  var L=lv(),mf=L.length>1,h=(mf?L.map(function(f){return '<button type="button" class="fp-b2" data-f="'+f+'" aria-pressed="'+(f===ED.f)+'">'+FK[f]+'</button>';}).join(''):'')+(L.length<FL.length?'<button type="button" class="fp-b2" data-f="add">+ 층 추가</button>':'');
+  if($.fh!==h)$.fl.innerHTML=$.fh=h;$.bd.setAttribute('aria-label',(mf?FK[ED.f]+' ':'')+'배치도 판. 가로 12칸, 세로 10칸');
+}
+function addFloor(f){
+  var has=[],up=f===2||f===3;whole().forEach(function(r){has.push(fold(r.n));});keep1();ED.all[f]=up?upRooms(has):[];sw(f);ED.mk[f]=sig(ED.rooms);paint();
+  say(josa(FK[f],'을','를')+' 추가했습니다. '+(up?'실제 집에 맞게 방을 옮기고, 없는 방은 지워 주세요.':'「방 추가」로 방을 놓아 주세요.'));$.b.scrollTop=0;
+  var b=$.fl.querySelector('[data-f="'+f+'"]');if(b)b.focus({preventScroll:true});}
+function delFloor(){
+  var f=ED.f,n=ED.rooms.length;function go(){keep1();var L=lv(),i=L.indexOf(f);delete ED.all[f];ED.f=L[i-1]!=null?L[i-1]:L[i+1];ED.rooms=ED.all[ED.f];ED.sel=null;ED.panel='';paint();say(josa(FK[f],'을','를')+' 지웠습니다. 「되돌리기」로 되살릴 수 있습니다.');focusTool('undo');}
+  if(!n){go();return;}
+  ask({t:josa(FK[f],'을','를')+' 지울까요?',p:FK[f]+'에 그린 방 '+n+'개도 함께 지워집니다. 다른 층은 그대로입니다.',a:['그대로 두기'],b:['지우기',go],del:true});}
+/* 고른 방을 다른 층으로: 같은 자리가 비어 있으면 그 자리, 아니면 들어갈 수 있는 빈 곳 */
+function toFloor(f){
+  var r=byId(ED.rooms,ED.sel),T=ED.all[f],t;if(!r||!T)return;
+  if(!MANY[r.n]&&T.some(function(q){return fold(q.n)===fold(r.n);})){ED.panel='';paint();say(FK[f]+'에는 이미 '+josa(r.n,'이','가')+' 있습니다. 먼저 이름을 바꿔 주세요.',true);return;}
+  t={id:r.id,n:r.n,x:r.x,y:r.y,w:r.w,h:r.h};if(T.some(function(q){return meet(q,t);}))t=room4(r.n,T,[[r.w,r.h]]);
+  if(!t){ED.panel='';paint();say(FK[f]+'에 빈 칸이 없습니다. 그 층의 방을 줄이거나 지운 다음 옮겨 주세요.',true);return;}
+  t.id=r.id;keep1();ED.rooms=ED.rooms.filter(function(q){return q!==r;});lv();ED.all[f]=T.concat(t);sw(f);ED.sel=t.id;paint();say(josa(r.n,'을','를')+' '+FK[f]+(f===9?'으로':f===0?'로':'으로')+' 옮겼습니다.');$.b.scrollTop=0;if(EL[t.id])EL[t.id].focus({preventScroll:true});}
 /* 손잡이: 누르는 자리 44px. 방 안쪽을 덜 가리게 바깥쪽으로 치우치고, 판 가장자리에서는 안으로 당김 */
 function handles(){
   var r=ED.sel&&byId(ED.rooms,ED.sel),B=$.bd.getBoundingClientRect(),cw=B.width/GC,ch=B.height/GR,pad=12;
@@ -361,31 +540,55 @@ function handles(){
 }
 function tools(){
   var r=ED.sel&&byId(ED.rooms,ED.sel),h;
-  if(ED.panel){var cur=ED.panel==='name'&&r?r.n:'';
-    h='<div class="fp-names"><h3>'+(cur?esc(cur)+' 이름 바꾸기':'추가할 방 고르기')+'<button type="button" class="fp-b2" data-e="shut">닫기</button></h3><p>흐린 이름은 이미 놓은 방입니다.</p><div>'+NAMES.map(function(n){return '<button type="button" data-n="'+n+'"'+(!MANY[n]&&ED.rooms.some(function(q){return q.n===n;})?' disabled':'')+'>'+n+'</button>';}).join('')+'</div></div>';
-  }else h='<div class="fp-et">'+(r?'<b>'+esc(r.n)+'</b><button type="button" class="fp-b2" data-e="name">이름 바꾸기</button><button type="button" class="fp-b2 fp-del" data-e="del">삭제</button>':'<p>방을 누르면 이름을 바꾸거나 지울 수 있습니다.</p>')+'</div>'+
+  if(ED.panel==='floor'||ED.panel==='mv'){var L=lv(),ad=ED.panel==='floor';
+    h='<div class="fp-names"><h3>'+(ad?'추가할 층 고르기':esc(josa(r.n,'을','를'))+' 옮길 층 고르기')+'<button type="button" class="fp-b2" data-e="shut">닫기</button></h3><div>'+FL.filter(function(f){return ad?L.indexOf(f)<0:L.indexOf(f)>=0&&f!==ED.f;}).map(function(f){return '<button type="button" data-l="'+f+'">'+FK[f]+'</button>';}).join('')+'</div></div>';
+  }else if(ED.panel){var cur=ED.panel==='name'&&r?r.n:'';
+    h='<div class="fp-names"><h3>'+(cur?esc(cur)+' 이름 바꾸기':'추가할 방 고르기')+'<button type="button" class="fp-b2" data-e="shut">닫기</button></h3><p>흐린 이름은 이미 놓은 방입니다.</p><div>'+NAMES.map(function(n){return '<button type="button" data-n="'+n+'"'+(!MANY[n]&&ED.rooms.some(function(q){return q.n===n;})?' disabled':'')+'>'+n+'</button>';}).join('')+'</div></div>'+
+      '<div class="fp-ty"><label for="fpTy">직접 적기</label><div><input id="fpTy" maxlength="40" autocomplete="off" enterkeyhint="done" placeholder="예: 아이방" aria-describedby="fpTyE"><button type="button" class="fp-b2" data-e="type">'+(ED.panel==='name'?'바꾸기':'추가')+'</button></div><p id="fpTyE" role="alert"></p></div>';
+  }else h='<div class="fp-et'+(r&&lv().length>1?' fp-e3':'')+'">'+(r?'<b>'+esc(r.n)+'</b><button type="button" class="fp-b2" data-e="name">이름 바꾸기</button>'+(lv().length>1?'<button type="button" class="fp-b2" data-e="mv">층 옮기기</button>':'')+'<button type="button" class="fp-b2 fp-del" data-e="del">삭제</button>':'<p>방을 누르면 이름을 바꾸거나 지울 수 있습니다.</p>'+(ED.f!==1&&lv().length>1?'<button type="button" class="fp-b2 fp-del" data-e="fdel">'+FK[ED.f]+' 지우기</button>':''))+'</div>'+
     '<div class="fp-et"><button type="button" class="fp-b2 fp-grow" data-e="add">+ 방 추가</button><button type="button" class="fp-b2 fp-grow" data-e="undo"'+(ED.undo.length?'':' disabled')+'>되돌리기</button></div>';
-  if($.tl.innerHTML!==h)$.tl.innerHTML=h;
+  if($.h!==h||!$.tl.firstChild)$.tl.innerHTML=$.h=h;
+  var i=$.tl.querySelector('#fpTy');if(!i){$.b.classList.remove('kb');return;}if(i.value!==ED.txt)i.value=ED.txt;$.tl.querySelector('#fpTyE').textContent=ED.err;
 }
-function panel(k){ED.panel=k;tools();say();if(k){$.tl.scrollIntoView({block:'nearest'});var b=$.tl.querySelector('[data-n]:not([disabled])');if(b)b.focus({preventScroll:true});}}
-function focusTool(k){var b=$.tl.querySelector('[data-e="'+k+'"]:not([disabled])')||$.tl.querySelector('[data-e=add]');if(b)b.focus({preventScroll:true});}
-function pick(id){if(ED.sel===id)return;ED.sel=id;if(ED.panel==='name')ED.panel='';paint();say();}
+/* 직접 적은 방 이름 → {n} 또는 {e 안내}. 12글자: 가장 작은 방(2×2칸)에 360px 휴대폰에서도 세 줄로 다 보이는 길이. 쌍점은 설치 위치 이름에 쓸 수 없어 뺌(m49 와 같음) */
+var LONG=12;
+function typed(v,id){
+  var s=String(v||'').normalize('NFC').replace(/[\u00ad\u200b-\u200f\u202a-\u202e\u2060-\u2064\ufeff]/g,'').replace(/[\u0000-\u001f\u007f:：\s]+/g,' ').trim(),q='',j;
+  if(!s)return {e:'방 이름을 적어 주세요.'};if(!/[0-9A-Za-z\u00c0-\u024f\u0400-\u1fff\u3040-\ud7a3]/.test(s))return {e:'방 이름은 한글, 영문, 숫자로 적어 주세요.'};
+  s=NAMES.filter(function(n){return n===fold(s);})[0]||s;if(s.length>LONG)return {e:'방 이름은 '+LONG+'글자까지 적을 수 있습니다. 지금은 '+s.length+'글자입니다.'};
+  if(!MANY[s])q=ED.rooms.filter(function(r){return r.id!==id&&fold(r.n)===fold(s);})[0];
+  if(q){j=josa(q.n,'은','는');return {e:'「'+q.n+'」'+j.slice(q.n.length)+' 이미 있는 방입니다. 다른 이름으로 적어 주세요.'};}
+  return {n:s};
+}
+function type(){   /* 직접 적기 저장. 안 되면 까닭을 입력칸 아래에 */
+  var t=typed(ED.txt,ED.panel==='name'?ED.sel:null),i;if(t.n){name(t.n);return true;}
+  ED.err=t.e;tools();i=$.tl.querySelector('#fpTy');i.setAttribute('aria-invalid','true');i.focus({preventScroll:true});return false;}
+function name(n){   /* 고른 방 이름 바꾸기 · 새 방 추가 */
+  var a=copy(ED.rooms),was=ED.panel;ED.panel='';
+  if(was==='name'){var o=byId(a,ED.sel),old=o.n;o.n=n;commit(a,old===n?'':old+' → '+n);focusTool('name');}
+  else{var t=room4(n);if(!t){paint();say(FULL,true);return;}a.push(t);ED.sel=t.id;commit(a,josa(n,'을','를')+' 추가했습니다. 끌어서 제자리에 놓아 주세요.');EL[t.id].focus({preventScroll:true});}
+  $.b.scrollTop=0;
+}
+var FULL='빈 칸이 없습니다. 방 크기를 줄이거나 필요 없는 방을 지운 다음 추가해 주세요.';
+function panel(k){var r=k==='name'&&byId(ED.rooms,ED.sel);ED.panel=k;ED.txt=ED.txt0=r?r.n:'';ED.err='';tools();say();if(k){$.tl.scrollIntoView({block:'nearest'});var b=$.tl.querySelector('[data-n]:not([disabled]),[data-l]');if(b)b.focus({preventScroll:true});}}
+function focusTool(k){var b=k==='floor'?$.fl.querySelector('[data-f=add]'):$.tl.querySelector('[data-e="'+k+'"]:not([disabled])')||$.tl.querySelector('[data-e=add]');if(b)b.focus({preventScroll:true});}
+function pick(id){if(ED.sel===id)return;ED.sel=id;if(ED.panel!=='add')ED.panel='';paint();say();}
 function commit(R,msg){   /* 바뀐 것이 있을 때만 되돌리기 목록에 쌓음 */
-  if(sig(R)!==sig(ED.rooms)){ED.undo.push(copy(ED.rooms));if(ED.undo.length>100)ED.undo.shift();ED.rooms=R;}
+  if(sig(R)!==sig(ED.rooms)){keep1();ED.rooms=R;}
   if(!byId(ED.rooms,ED.sel))ED.sel=null;paint();say(msg);
 }
-function room4(n){   /* 새 방 자리: 3×3부터 2×2까지 빈 곳 찾기 */
-  var S=[[3,3],[3,2],[2,3],[2,2]];
-  for(var i=0;i<S.length;i++)for(var y=0;y<=GR-S[i][1];y++)for(var x=0;x<=GC-S[i][0];x++){var t={id:'n'+(ED.n++),n:n,x:x,y:y,w:S[i][0],h:S[i][1]};if(!ED.rooms.some(function(r){return meet(r,t);}))return t;}
+function room4(n,T,Z){   /* 새 방 자리: 3×3부터 2×2까지 빈 곳 찾기. T=그 층의 방, Z=먼저 볼 크기 */
+  var S=(Z||[]).concat([[3,3],[3,2],[2,3],[2,2]]);T=T||ED.rooms;
+  for(var i=0;i<S.length;i++)for(var y=0;y<=GR-S[i][1];y++)for(var x=0;x<=GC-S[i][0];x++){var t={id:'n'+(ED.n++),n:n,x:x,y:y,w:S[i][0],h:S[i][1]};if(!T.some(function(r){return meet(r,t);}))return t;}
   return null;
 }
 function del(){var r=byId(ED.rooms,ED.sel);if(!r)return;commit(ED.rooms.filter(function(q){return q.id!==r.id;}),ED.rooms.length>1?josa(r.n,'을','를')+' 지웠습니다. 「되돌리기」로 되살릴 수 있습니다.':'');focusTool('undo');}
 function wire(){
   D=document.createElement('dialog');D.className='fp-ed fp-root';D.id='fpEd';D.setAttribute('aria-labelledby','fpEdT');
-  D.innerHTML='<div class="fp-eh"><button type="button" data-x="no">취소</button><h2 id="fpEdT" tabindex="-1"></h2><button type="button" data-x="ok">완료</button></div><div class="fp-eb"><div class="fp-pre"></div><div class="fp-wk"><div class="fp-bd" role="group" aria-label="배치도 판. 가로 12칸, 세로 10칸"></div><p class="fp-em" role="status"></p><div class="fp-tl"></div>'+
+  D.innerHTML='<div class="fp-eh"><button type="button" data-x="no">취소</button><h2 id="fpEdT" tabindex="-1"></h2><button type="button" data-x="ok">완료</button></div><div class="fp-eb"><div class="fp-pre"></div><div class="fp-wk"><div class="fp-ft" role="group" aria-label="층"></div><div class="fp-bd" role="group" aria-label="배치도 판. 가로 12칸, 세로 10칸"></div><p class="fp-em" role="status"></p><div class="fp-tl"></div>'+
     '<div class="fp-fl"><label>배치도 이름<input data-x="nm" maxlength="20" autocomplete="off"></label><label>면적 (sq ft, 선택)<input data-x="ar" inputmode="numeric" maxlength="7" autocomplete="off" placeholder="예: 1,100"></label></div><button type="button" class="fp-b2 fp-again" data-x="re">기본 배치 다시 고르기</button></div></div>';
   document.body.appendChild(D);
-  ['no','ok','nm','ar','re'].forEach(function(k){$[k]=D.querySelector('[data-x='+k+']');});$.t=D.querySelector('h2');$.b=D.querySelector('.fp-eb');$.pre=D.querySelector('.fp-pre');$.wk=D.querySelector('.fp-wk');$.bd=D.querySelector('.fp-bd');$.m=D.querySelector('.fp-em');$.tl=D.querySelector('.fp-tl');
+  ['no','ok','nm','ar','re'].forEach(function(k){$[k]=D.querySelector('[data-x='+k+']');});$.t=D.querySelector('h2');$.b=D.querySelector('.fp-eb');$.pre=D.querySelector('.fp-pre');$.wk=D.querySelector('.fp-wk');$.bd=D.querySelector('.fp-bd');$.fl=D.querySelector('.fp-ft');$.m=D.querySelector('.fp-em');$.tl=D.querySelector('.fp-tl');
   HS=['nw','ne','sw','se'].map(function(k){var e=document.createElement('div');e.className='fp-hd4';e.setAttribute('data-h',k);e.setAttribute('aria-hidden','true');return e;});TG=document.createElement('div');TG.className='fp-tg';
   var bd=$.bd;
   /* 손가락 · 마우스 */
@@ -424,31 +627,42 @@ function wire(){
       var o=ED.rooms.filter(function(q){return q.id!==id&&meet(q,d.t);}).sort(function(p,q){function c(z){return K[0]?Math.min(z.y+z.h,r.y+r.h)-Math.max(z.y,r.y):Math.min(z.x+z.w,r.x+r.w)-Math.max(z.x,r.x);}return c(q)-c(p);})[0];d={k:'swap',o:o,t:o};}
     commit(moved2(ED.rooms,id,d),d.k==='swap'?josa(r.n,'과','와')+' '+d.o.n+' 자리를 바꿨습니다.':'');});
   /* 단추 */
+  $.fl.addEventListener('click',function(e){var b=e.target.closest('[data-f]'),f=b&&b.getAttribute('data-f');if(!b||ED.g)return;
+    if(f==='add'){ED.sel=null;ED.panel='floor';paint();panel('floor');return;}
+    if(+f!==ED.f){sw(+f);paint();say();b=$.fl.querySelector('[data-f="'+f+'"]');if(b)b.focus({preventScroll:true});}});
   $.tl.addEventListener('click',function(e){
-    var b=e.target.closest('button');if(!b)return;var k=b.getAttribute('data-e'),n=b.getAttribute('data-n');
+    var b=e.target.closest('button');if(!b)return;var k=b.getAttribute('data-e'),n=b.getAttribute('data-n'),l=b.getAttribute('data-l');
     if(k==='shut'){var w=ED.panel;panel('');focusTool(w);}
     else if(k==='name')panel('name');
     else if(k==='del')del();
-    else if(k==='undo'){if(ED.undo.length){ED.rooms=ED.undo.pop();if(!byId(ED.rooms,ED.sel))ED.sel=null;paint();say('한 단계 되돌렸습니다.');focusTool('undo');}}
-    else if(k==='add'){if(room4('')){ED.sel=null;ED.panel='add';paint();panel('add');}else say('빈 칸이 없습니다. 방 크기를 줄이거나 필요 없는 방을 지운 다음 추가해 주세요.',true);}
-    else if(n){
-      var a=copy(ED.rooms),was=ED.panel;ED.panel='';
-      if(was==='name'){var o=byId(a,ED.sel),old=o.n;o.n=n;commit(a,old+' → '+n);focusTool('name');}
-      else{var t=room4(n);a.push(t);ED.sel=t.id;commit(a,josa(n,'을','를')+' 추가했습니다. 끌어서 제자리에 놓아 주세요.');EL[t.id].focus({preventScroll:true});}
-      $.b.scrollTop=0;}});
+    else if(l){if(ED.panel==='floor')addFloor(+l);else toFloor(+l);}
+    else if(k==='mv')panel('mv');
+    else if(k==='fdel')delFloor();
+    else if(k==='undo'){if(ED.undo.length){var u=ED.undo.pop();ED.all=u.a;ED.f=u.f;ED.rooms=u.a[u.f];if(!byId(ED.rooms,ED.sel))ED.sel=null;paint();say('한 단계 되돌렸습니다.');focusTool('undo');}}
+    else if(k==='add'){if(room4('')){ED.sel=null;ED.panel='add';paint();panel('add');}else say(FULL,true);}
+    else if(k==='type')type();
+    else if(n)name(n);});
+  $.tl.addEventListener('input',function(e){if(e.target.id!=='fpTy')return;ED.txt=e.target.value;ED.err='';e.target.removeAttribute('aria-invalid');$.tl.querySelector('#fpTyE').textContent='';});
+  $.tl.addEventListener('keydown',function(e){if(e.target.id!=='fpTy'||e.key!=='Enter')return;if(e.isComposing||e.keyCode===229)return;e.preventDefault();if(!e.repeat)type();});   /* 한글 조합을 끝내는 Enter 는 제외 */
+  /* 휴대폰 자판이 화면 아래 절반을 덮으므로, 적는 동안 입력칸 · 단추를 창 맨 위로 올림 */
+  $.tl.addEventListener('focusin',function(e){if(e.target.id!=='fpTy'||innerWidth>=980)return;var w=e.target.closest('.fp-ty');$.b.classList.add('kb');function up(){if(w.isConnected)w.scrollIntoView({block:'start'});}up();setTimeout(up,350);});
   $.pre.addEventListener('click',function(e){
-    var b=e.target.closest('[data-pre]');if(!b)return;var i=+b.getAttribute('data-pre');
-    function go(){var first=!ED.base,clean=!ED.old&&!first&&!dirty(),r=preRooms(i);if(!first&&sig(r)!==sig(ED.rooms))ED.undo.push(copy(ED.rooms));ED.rooms=r;ED.sel=null;ED.mark=sig(r);if(first||clean)ED.base=ED.mark;step('edit');}
-    if(ED.base&&sig(ED.rooms)!==ED.mark)ask({t:'기본 배치로 바꿀까요?',p:'지금까지 고친 방이 '+PRE[i].t+' 기본 배치로 바뀝니다.',a:['계속 고치기'],b:['기본 배치로 바꾸기',go],del:true});else go();});
+    var b=e.target.closest('[data-pre]');if(!b)return;var k=b.getAttribute('data-pre'),i=+k,has=[];if(k==='up')lv().forEach(function(f){if(f!==ED.f)ED.all[f].forEach(function(r){has.push(fold(r.n));});});
+    function go(){var first=!ED.base,clean=!ED.old&&!first&&!dirty(),r=k==='up'?upRooms(has):k==='no'?[]:preRooms(i);if(!first&&sig(r)!==sig(ED.rooms))keep1();ED.rooms=r;ED.sel=null;ED.mk[ED.f]=sig(r);if(first||clean)ED.base=esig();step('edit');}
+    if(ED.base&&ED.rooms.length&&sig(ED.rooms)!==ED.mk[ED.f])ask({t:k==='no'?'빈 층으로 바꿀까요?':'기본 배치로 바꿀까요?',p:k==='no'?FK[ED.f]+'에 놓은 방이 모두 없어집니다.':'지금까지 고친 방이 '+(k==='up'?'방 4개':PRE[i].t)+' 기본 배치로 바뀝니다.',a:['계속 고치기'],b:[k==='no'?'빈 층으로 바꾸기':'기본 배치로 바꾸기',go],del:true});else go();});
   $.re.addEventListener('click',function(){step('pre');});
   $.no.addEventListener('click',function(){if(ED.panel){ED.panel='';tools();}edBack();});
   $.ar.addEventListener('input',function(){var v=this.value.replace(/\D/g,'').slice(0,5);this.value=v?comma(v):'';});
-  $.ok.addEventListener('click',function(){if(!ED.rooms.length)return;var f=ED.o.done,v={rooms:copy(ED.rooms),name:$.nm.value.trim()||'직접 만든 배치도',area:+$.ar.value.replace(/\D/g,'')||0,same:!!ED.old&&!dirty()};edClose();f(v);});
+  $.ok.addEventListener('click',function(){
+    if(ED.panel&&ED.txt.trim()&&ED.txt!==ED.txt0){var add=ED.panel==='add';if(!type()||add)return;}   /* 적어만 두고 완료를 누름: 이름은 반영하고 끝냄. 새 방은 놓인 자리를 보여 주고 한 번 더 */
+    var L=lv(),em=L.filter(function(x){return !ED.all[x].length;})[0];if(L.length<2&&!ED.rooms.length)return;
+    if(em!=null){if(ED.step!=='edit'||em!==ED.f){sw(em);paint();}say(FK[em]+'에 방이 없습니다. '+(em===1?'「방 추가」로 방을 놓아 주세요.':'「방 추가」로 방을 놓거나, 필요 없는 층이면 「'+FK[em]+' 지우기」를 눌러 주세요.'),true);$.m.scrollIntoView({block:'nearest'});return;}
+    var f=ED.o.done,v={rooms:whole(),name:$.nm.value.trim()||'직접 만든 배치도',area:+$.ar.value.replace(/\D/g,'')||0,same:!!ED.old&&!dirty()};edClose();f(v);});
   /* Esc · 휴대폰 뒤로: 바로 닫지 않고 한 단계씩. 화면 쪽 단축키가 함께 움직이지 않게 여기서 멈춤 */
   D.addEventListener('keydown',function(e){e.stopPropagation();});
   D.addEventListener('cancel',function(e){if(e.target!==this)return;e.preventDefault();edBack();});
   D.addEventListener('close',function(e){if(e.target===this&&ED){show(this);edBack();}});
-  addEventListener('resize',function(){if(ED&&ED.step==='edit'&&!ED.g)handles();});
+  addEventListener('resize',function(){if(ED&&ED.step==='edit'&&!ED.g){handles();ED.rooms.forEach(big);}});
 }
 
 /* Esc 는 맨 위 창 하나만 닫음: 밑에 깔린 화면(작성 화면의 시트)이 먼저 받아 함께 닫히지 않게 가장 앞에서 받음 */
@@ -469,21 +683,25 @@ var CSS='.fp-root{--n:#0E2350;--n2:#16346E;--bl:#2563EB;--ink:#14192A;--ink2:#5A
 '.fp-stage{position:relative;margin:0 auto;font-size:16px;letter-spacing:-.01em;user-select:none;-webkit-user-select:none}'+
 '.fp-stage>.fp-svg{position:absolute;inset:0;width:100%;height:100%;display:block}.fp-stage.fp-aim{cursor:crosshair}'+
 '.fp-rn{position:absolute;transform:translate(-50%,-50%);font-size:12px;line-height:14px;text-align:center;color:var(--ink2);pointer-events:none}.fp-rn.fp-tiny{font-size:11px;letter-spacing:-.03em}'+
+'.fp-fls{display:grid;gap:20px}dialog.fp-root .fp-fh,.fp-root .fp-fh,.fp-fh{margin:0 0 6px;padding:0 4px;font-size:15px;line-height:22px;font-weight:700;letter-spacing:-.02em;color:var(--n)}'+
 '.fp-w1,.fp-w2{fill:none;stroke:var(--n)}.fp-w1{stroke-width:7}.fp-w2{stroke-width:3.5}'+
 '.fp-r{fill:#fff}.fp-r.wet{fill:var(--soft)}.fp-r.wn{fill:var(--wn-bg)}.fp-r.bad{fill:var(--red-bg)}.fp-r.hl{fill:var(--bl);fill-opacity:.1}.fp-mini .fp-w1{stroke-width:9}.fp-mini .fp-w2{stroke-width:5}'+
 /* 핀 */
 '.fp-stage .fp-pin{position:absolute;width:48px;height:48px;min-width:0;min-height:0;margin:-24px 0 0 -24px;padding:0;border:0;background:none;color:inherit;font:inherit;letter-spacing:inherit;display:grid;place-items:center;z-index:2;cursor:pointer;-webkit-tap-highlight-color:transparent}'+
 '.fp-pin:focus-visible{outline-offset:-2px!important;border-radius:50%}'+
 '.fp-dot{display:grid;place-items:center;flex:none;width:32px;height:32px;border-radius:50%;box-shadow:var(--e1);transition:transform .16s var(--ease),box-shadow .16s}.fp-dot svg{display:block}'+
-'.fp-lb{position:absolute;left:50%;top:43px;transform:translateX(calc(-50% + var(--dx,0px)));padding:0 6px;border-radius:6px;background:rgba(255,255,255,.92);font-size:13px;line-height:18px;font-weight:600;letter-spacing:-.02em;color:var(--ink);white-space:nowrap;pointer-events:none}'+
-'.fp-pin.up .fp-lb{top:auto;bottom:43px}.fp-cust.en .fp-lb{padding:0 4px;font-size:12px}.fp-lb.two{width:min-content;white-space:normal;overflow-wrap:normal;line-height:15px;text-align:center}'+
+'.fp-lb{position:absolute;left:50%;top:43px;transform:translate(calc(-50% + var(--dx,0px)),var(--dy,0px));padding:0 6px;border-radius:6px;background:rgba(255,255,255,.92);font-size:13px;line-height:18px;font-weight:600;letter-spacing:-.02em;color:var(--ink);white-space:nowrap;pointer-events:none}'+
+'.fp-pin.up .fp-lb{top:auto;bottom:43px}.fp-cust.en .fp-lb{padding:0 4px;font-size:12px}.fp-lb.two{width:min-content;white-space:normal;overflow-wrap:normal;line-height:15px;text-align:center}.fp-lb.cut{width:max-content;white-space:normal;overflow-wrap:anywhere;line-height:15px;text-align:center}'+
 '.fp-stage.fp-move .fp-pin{touch-action:none;cursor:grab}.fp-n{background:var(--n);color:#fff;font-size:14px;font-weight:700;line-height:1;letter-spacing:-.03em}'+
-'.fp-stage .fp-pin.drag{z-index:9;cursor:grabbing}.fp-pin.drag .fp-dot{transform:scale(1.18);box-shadow:0 2px 6px rgba(11,24,51,.16),0 14px 26px -6px rgba(11,24,51,.24)}.fp-pin.drag .fp-lb{top:auto;bottom:48px;background:var(--n);color:#fff}'+
+'.fp-stage .fp-pin.drag{z-index:9;cursor:grabbing}.fp-pin.drag .fp-dot{transform:scale(1.18);box-shadow:0 2px 6px rgba(11,24,51,.16),0 14px 26px -6px rgba(11,24,51,.24)}.fp-pin.drag .fp-lb{--dy:0px!important;top:auto;bottom:48px;background:var(--n);color:#fff}'+
 '.fp-ok{background:#fff;color:var(--ok);box-shadow:inset 0 0 0 2px var(--ok),var(--e1)}.fp-done{background:var(--ok);color:#fff}.fp-care,.fp-na{background:var(--wn);color:var(--ink)}.fp-bad{background:var(--red);color:#fff}'+
 '.fp-stage .fp-pin.bad{z-index:3}.fp-pin.bad .fp-dot{width:40px;height:40px}.fp-pin.bad .fp-lb{top:47px}.fp-pin.bad.up .fp-lb{top:auto;bottom:47px}'+
+'.fp-fls .fp-aim .fp-pin{pointer-events:none}.fp-fls .fp-aim .fp-dot{pointer-events:auto}'+   /* 옮길 자리를 고르는 동안: 작은 방에서도 핀 둘레의 빈 곳을 누를 수 있게 */
+'.fp-move .fp-pin[aria-pressed=true]{z-index:4}.fp-move .fp-pin[aria-pressed=true] .fp-dot{outline:3px solid var(--bl);outline-offset:2px}'+
 '.fp-cust .fp-pin[aria-pressed=true]{z-index:4}.fp-cust .fp-pin[aria-pressed=true] .fp-dot{outline:3px solid var(--n);outline-offset:2px}.fp-cust .fp-pin[aria-pressed=true] .fp-lb{background:var(--n);color:#fff}'+
 '.fp-cust .fp-pin[aria-pressed=true]:not(.up) .fp-lb{margin-top:4px}.fp-cust .fp-pin[aria-pressed=true].up .fp-lb{margin-bottom:4px}.fp-cust button.fp-pin:active .fp-dot{transform:scale(.94)}'+
 /* 고객 화면 */
+'.fp-cust.fp-cust .fp-fh{padding:0 20px}.fp-lv{break-inside:avoid;page-break-inside:avoid}html.v5.pdfdoc .fp-cust.fp-mf{break-inside:auto;page-break-inside:auto}.fp-cust.fp-mf :is(.fp-lg,.fp-simp){break-before:avoid;break-inside:avoid;page-break-before:avoid}'+   /* PDF: 층 그림 하나씩은 자르지 않고, 층 사이에서만 쪽을 나눔 */
 '.fp-cust{padding:16px 0 0}.fp-cust .fp-hint{padding:0 20px 12px;font-size:15px;line-height:22px;color:var(--ink2);text-wrap:pretty}'+
 '.fp-lg{display:flex;flex-wrap:wrap;gap:4px 16px;margin:0;padding:12px 20px 0;list-style:none;font-size:13px;line-height:20px;color:var(--ink2)}.fp-lg li{display:flex;align-items:center;gap:6px}.fp-lg .fp-dot,.fp-st .fp-dot{width:20px;height:20px;box-shadow:none}.fp-lg .fp-ok,.fp-st .fp-ok{box-shadow:inset 0 0 0 1.5px var(--ok)}'+
 '.fp-cust .fp-simp{padding:4px 20px 16px;font-size:13px;line-height:20px;color:var(--ink2);text-wrap:pretty}'+
@@ -494,28 +712,29 @@ var CSS='.fp-root{--n:#0E2350;--n2:#16346E;--bl:#2563EB;--ink:#14192A;--ink2:#5A
 '.fp-ed{position:fixed;inset:0;z-index:99990;width:100%;height:100%;height:100dvh;max-width:none;max-height:none;margin:0;padding:0;border:0;background:var(--soft);overflow:hidden}.fp-ed[open]{display:flex;flex-direction:column}'+
 '.fp-eh{flex:none;display:grid;grid-template-columns:minmax(80px,auto) minmax(0,1fr) minmax(80px,auto);align-items:center;padding:env(safe-area-inset-top) max(4px,env(safe-area-inset-right)) 0 max(4px,env(safe-area-inset-left));background:var(--n);color:#fff}'+
 '.fp-eh h2{height:52px;font-size:16px;line-height:52px;font-weight:700;letter-spacing:-.02em;text-align:center;white-space:nowrap;outline:0!important}dialog.fp-root .fp-eh button{min-height:44px;padding:0 16px;font-size:16px;color:rgba(255,255,255,.86);white-space:nowrap}dialog.fp-root .fp-eh [data-x=ok]{color:#fff;font-weight:700}dialog.fp-root .fp-eh [data-x=ok]:disabled{color:rgba(255,255,255,.72);opacity:.55;font-weight:500;cursor:default}'+
-'.fp-eb{flex:1;min-height:0;overflow:hidden auto;overscroll-behavior:contain;padding:12px 12px calc(24px + env(safe-area-inset-bottom))}'+
+'.fp-eb{flex:1;min-height:0;overflow:hidden auto;overscroll-behavior:contain;padding:12px 12px calc(72px + env(safe-area-inset-bottom))}.fp-eb.kb{padding-bottom:75vh}'+   /* 아래 72px: 왼쪽 아래 계정 단추(hhc-auth.js)가 맨 끝 단추를 덮지 않게 */
 '.fp-pre{max-width:520px;margin:0 auto;padding:4px 8px 0}.fp-pre>p{color:var(--ink2);font-size:15px;line-height:22px;text-wrap:pretty}'+
 'dialog.fp-root .fp-pre button{display:flex;align-items:center;gap:16px;width:100%;margin-top:12px;padding:12px 16px 12px 12px;border-radius:14px;background:#fff;box-shadow:var(--fcard);text-align:left;transition:transform .14s}.fp-pre button:active{transform:scale(.98)}'+
 '.fp-pre .fp-svg{flex:none;width:132px;height:112px}.fp-pre b{display:block;font-size:17px;line-height:26px;letter-spacing:-.02em}.fp-pre small{display:block;font-size:14px;line-height:20px;color:var(--ink2);text-wrap:pretty}'+
-'.fp-wk{max-width:560px;margin:0 auto}'+
+'.fp-wk{max-width:560px;margin:0 auto}.fp-ft{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 10px;padding:0 8px}dialog.fp-root .fp-ft .fp-b2{min-width:48px;padding:0 12px}.fp-ft [data-f=add]:last-child{margin-left:auto}'+
 '.fp-bd{position:relative;width:min(100%,max(280px,calc((100dvh - 140px)*1.2)));aspect-ratio:12/10;margin:0 auto;border-radius:4px;touch-action:none;user-select:none;-webkit-user-select:none;--d:rgba(90,100,120,.42) 1.3px,transparent 1.8px;background:radial-gradient(circle at 0 0,var(--d)),radial-gradient(circle at 100% 0,var(--d)),radial-gradient(circle at 0 100%,var(--d)),radial-gradient(circle at 100% 100%,var(--d));background-size:calc(100%/12) calc(100%/10)}'+
 'dialog.fp-root .fp-er{position:absolute;display:grid;place-items:center;padding:3px;background:#fff;box-shadow:inset 0 0 0 1px var(--n),0 0 0 .5px var(--n);touch-action:none;cursor:grab;font-size:14px;line-height:17px;font-weight:600;letter-spacing:-.03em;text-align:center}dialog.fp-root .fp-er.wet{background:var(--line)}dialog.fp-root .fp-er.sm{font-size:12px;line-height:15px}.fp-er span{pointer-events:none}'+
 'dialog.fp-root .fp-er[aria-pressed=true]{z-index:3;box-shadow:inset 0 0 0 2px var(--bl),0 0 0 1px var(--bl)}.fp-er:focus-visible{z-index:4;outline-offset:1px!important}dialog.fp-root .fp-er.drag{z-index:8;cursor:grabbing;opacity:.92;box-shadow:inset 0 0 0 2px var(--bl),0 14px 26px -6px rgba(11,24,51,.24)}dialog.fp-root .fp-er.no{background:var(--red-bg);color:var(--red);box-shadow:inset 0 0 0 2px var(--red),0 14px 26px -6px rgba(11,24,51,.24)}'+
 '.fp-tg{position:absolute;z-index:6;pointer-events:none;border:2px dashed var(--bl);background:rgba(37,99,235,.1)}.fp-tg.no{border-color:var(--red);background:none}'+
 '.fp-hd4{position:absolute;z-index:7;width:44px;height:44px;touch-action:none}.fp-hd4::before{content:"";position:absolute;left:var(--cx);top:var(--cy);width:14px;height:14px;margin:-7px 0 0 -7px;border-radius:50%;background:#fff;box-shadow:0 0 0 2.5px var(--bl),var(--e1)}.fp-hd4[data-h=nw],.fp-hd4[data-h=se]{cursor:nwse-resize}.fp-hd4[data-h=ne],.fp-hd4[data-h=sw]{cursor:nesw-resize}'+
 'dialog.fp-root .fp-em{min-height:40px;margin:12px 0 4px;padding:0 8px;font-size:15px;line-height:20px;color:var(--ink2);text-wrap:pretty}dialog.fp-root .fp-em.bad{color:var(--red);font-weight:600}'+
-'.fp-et{display:flex;flex-wrap:wrap;align-items:center;gap:8px;min-height:44px;padding:0 8px}.fp-et+.fp-et{margin-top:8px}.fp-et b{flex:1;min-width:64px;font-size:17px;letter-spacing:-.02em}.fp-et p{font-size:15px;line-height:22px;color:var(--ink2)}dialog.fp-root .fp-et .fp-b2{padding:0 14px}.fp-et .fp-grow{flex:1}'+
+'.fp-et{display:flex;flex-wrap:wrap;align-items:center;gap:8px;min-height:44px;padding:0 8px}.fp-et+.fp-et{margin-top:8px}.fp-et b{flex:1;min-width:64px;font-size:17px;letter-spacing:-.02em}.fp-et p{flex:1;min-width:150px;font-size:15px;line-height:22px;color:var(--ink2)}dialog.fp-root .fp-et .fp-b2{padding:0 14px}.fp-et .fp-grow{flex:1}.fp-et.fp-e3 b{flex:1 0 100%}.fp-e3 .fp-b2{flex:1 0 auto}'+
 '.fp-names{padding:0 8px}.fp-names h3{display:flex;align-items:center;justify-content:space-between;font-size:16px;line-height:44px;font-weight:700}dialog.fp-root .fp-names p{margin:-6px 0 8px;font-size:14px;line-height:20px;color:var(--ink2)}.fp-names div{display:flex;flex-wrap:wrap;gap:8px}'+
 'dialog.fp-root .fp-names div button{min-width:60px;min-height:44px;padding:0 14px;border-radius:12px;background:#fff;box-shadow:var(--fcard);font-size:15px;font-weight:600;transition:transform .14s}.fp-names div button:active{transform:scale(.96)}dialog.fp-root .fp-names div button:disabled{background:none;box-shadow:none;color:var(--ink2);opacity:.6;font-weight:400;cursor:default;transform:none}'+
+'.fp-ty{margin-top:12px;padding:4px 8px 0;scroll-margin-top:4px}.fp-ty label{font-size:14px;line-height:20px;color:var(--ink2)}.fp-ty div{display:flex;gap:8px;margin-top:4px}dialog.fp-root .fp-ty input{flex:1;min-width:0;width:auto;height:48px;margin:0;padding:0 12px;border:1px solid var(--line);border-radius:12px;background:#fff;color:var(--ink);font-size:16px}dialog.fp-root .fp-ty input:focus{outline:2px solid var(--bl);outline-offset:-1px}dialog.fp-root .fp-ty input[aria-invalid]{border-color:var(--red)}.fp-ty .fp-b2{flex:none;min-width:76px;min-height:48px}dialog.fp-root .fp-ty p{margin-top:6px;font-size:14px;line-height:20px;font-weight:600;color:var(--red);text-wrap:pretty}.fp-ty p:empty{display:none}'+
 '.fp-fl{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(0,1fr);gap:12px;margin-top:16px;padding:0 8px}.fp-fl label{font-size:14px;line-height:20px;color:var(--ink2)}dialog.fp-root .fp-fl input{display:block;width:100%;height:48px;margin-top:4px;padding:0 12px;border:1px solid var(--line);border-radius:12px;background:#fff;color:var(--ink);font-size:16px}dialog.fp-root .fp-fl input:focus{outline:2px solid var(--bl);outline-offset:-1px}dialog.fp-root .fp-again{margin:16px 8px 0}'+
 '.fp-ask{width:min(360px,calc(100vw - 40px));margin:auto;padding:24px 20px 20px;border:0;border-radius:16px;background:#fff;box-shadow:0 2px 6px rgba(11,24,51,.16),0 38px 68px -18px rgba(11,24,51,.48)}.fp-ask::backdrop{background:rgba(14,35,80,.5)}.fp-ask h2{font-size:18px;line-height:26px;font-weight:700;letter-spacing:-.02em}dialog.fp-ask p{margin-top:4px;color:var(--ink2);text-wrap:pretty}dialog.fp-ask .fp-btn{margin-top:20px}dialog.fp-ask .fp-b2{width:100%;min-height:48px;margin-top:8px}'+
-'@media (min-width:980px){.fp-eb{padding:32px 40px}.fp-wk{max-width:1040px;display:grid;grid-template-columns:minmax(0,1fr) 336px;gap:0 40px;align-items:start}.fp-bd{grid-row:1/span 9;width:min(100%,calc((100dvh - 120px)*1.2))}dialog.fp-root .fp-em{margin-top:0}}'+
+'@media (min-width:980px){.fp-eb{padding:32px 40px}.fp-wk{max-width:1040px;display:grid;grid-template-columns:minmax(0,1fr) 336px;gap:0 40px;align-items:start}.fp-ft{grid-area:1/1;padding:0}.fp-bd{grid-area:2/1/span 9;width:min(100%,calc((100dvh - 120px)*1.2))}dialog.fp-root .fp-em{margin-top:0}}'+
 '@media (prefers-reduced-motion:reduce){.fp-root *{transition:none!important}}';
 var st=document.createElement('style');st.id='fp-css';st.textContent=CSS;(document.head||document.documentElement).appendChild(st);
 
-window.HHCFloor={read:read,rooms:rooms,out:out,bare:bare,roomAt:roomAt,roomFor:roomFor,canon:canon,spot:spot,into:into,carry:carry,
-  condoKey:condoKey,unitKey:unitKey,sameLine:sameLine,home:home,josa:josa,WARN:WARN,
-  mini:mini,stage:stage,edit:edit,ask:ask,fit:fit,report:report,select:select,_t:{build:build,PRE:PRE,preRooms:preRooms,enName:enName,split1:split1}};
+window.HHCFloor={read:read,rooms:rooms,out:out,bare:bare,roomAt:roomAt,roomFor:roomFor,canon:canon,listed:listed,at:at,pin:pin,levels:levels,multi:multi,storey:storey,floorIn:floorIn,floorEn:floorEn,toks:toks,twin:twin,enName:enName,FK:FK,FE:FE,spot:spot,into:into,carry:carry,
+  condoKey:condoKey,unitKey:unitKey,sameLine:sameLine,home:home,street:street,area:area,josa:josa,WARN:WARN,
+  mini:mini,stage:stage,edit:edit,ask:ask,fit:fit,report:report,select:select,_t:{build:build,PRE:PRE,preRooms:preRooms,enName:enName,split1:split1,house:house}};
 try{window.dispatchEvent(new Event('hhcfloor'));}catch(e){}
 })();
