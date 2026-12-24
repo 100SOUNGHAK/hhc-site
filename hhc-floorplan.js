@@ -10,7 +10,10 @@
      네모가 아닌 방: x · y · w · h 는 그 방을 감싸는 네모, s 가 모양. 윗줄부터 한 칸에 한 글자, 줄은 / 로 나눔(예: 3×2칸 ㄱ자 '111/001')
        1 = 방 · 0 = 방이 아닌 칸 · a b c d = 왼쪽 위 · 오른쪽 위 · 오른쪽 아래 · 왼쪽 아래 모서리를 비스듬히 깎은 칸(깎인 삼각형은 빈 자리)
        네모인 방에는 s 를 넣지 않음(예전과 똑같은 자료). 방은 한 덩어리이고 가운데가 비지 않아야 함(ring). 한 칸은 한 방만 씀
-       ⚠️ 방을 새로 만들어 담을 때 s 를 빠뜨리지 말 것 — copy · bare · mirror 를 쓸 것
+       ⚠️ 방을 새로 만들어 담을 때 s 와 b 를 빠뜨리지 말 것 — copy · bare · mirror 를 쓸 것
+     직접 넣은 벽 · 문 · 창문: 방의 글자 칸 b. 하나에 한 낱말, 사이는 빈칸(예: 'h0,3,2 dv4,1,2 wh0,0,3'). 없는 방에는 b 를 넣지 않음(예전과 똑같은 자료)
+       낱말 = [없음 벽 · d 문 · w 창문][h 가로선 · v 세로선]x,y,n — x · y 는 그 방의 x · y 에서 잰 칸, n 은 벽 · 창문은 길이, 문은 방향 0~3(DOOR)
+       벽은 방 안쪽이나 저절로 벽이 생기지 않는 두 방 사이(OPEN)에만, 문 · 창문은 벽(저절로 생긴 벽 · 넣은 벽) 위에만. 두 방 사이의 것은 왼쪽 · 위쪽 방에, 그쪽에 방이 없으면 남은 방에 담음(assign)
    되돌리기: 두 화면에서 이 파일을 부르는 script 줄만 지우면 배치도가 없던 화면과 같음(저장된 floorplan 은 그대로 남음) */
 (function(){
 'use strict';
@@ -77,15 +80,53 @@ function toRoom(r,g){
   while(again){again=false;K.forEach(function(p){var k=p.join(',');if(g[k]!=='1'&&DIR.some(function(d){var t=g[(p[0]+d[0])+','+(p[1]+d[1])];return !(SD[g[k]]&d[2])&&t&&t!=='0';})){g[k]='1';again=true;}});}
   var X=K.map(function(p){return p[0];}),Y=K.map(function(p){return p[1];}),x0=Math.min.apply(null,X),y0=Math.min.apply(null,Y),w=Math.max.apply(null,X)-x0+1,h=Math.max.apply(null,Y)-y0+1,L=[],x,y,t;
   for(y=0;y<h;y++){t='';for(x=0;x<w;x++)t+=g[(x+x0)+','+(y+y0)]||'0';L.push(t);}
-  o={id:r.id,n:r.n,x:x0,y:y0,w:w,h:h};t=L.join('/');if(!/^[1\/]+$/.test(t))o.s=t;return wf(o,r);}
+  o={id:r.id,n:r.n,x:x0,y:y0,w:w,h:h};t=L.join('/');if(!/^[1\/]+$/.test(t))o.s=t;if(r.b)bear(o,inn(r));return wf(o,r);}
 /* 좌우를 뒤집은 방 목록 */
-function mirror(R){return R.map(function(r){var o=Object.assign({},r,{x:GC-r.x-r.w});if(r.s)o.s=r.s.split('/').map(function(t){return t.split('').reverse().map(function(c){return {a:'b',b:'a',c:'d',d:'c'}[c]||c;}).join('');}).join('/');return o;});}
+function mirror(R){return fix(R.map(function(r){var o=Object.assign({},r,{x:GC-r.x-r.w});if(r.s)o.s=r.s.split('/').map(function(t){return t.split('').reverse().map(function(c){return {a:'b',b:'a',c:'d',d:'c'}[c]||c;}).join('');}).join('/');
+  if(r.b)o.b=enc(dec(r).map(function(e){return e[1]==='h'?[e[0],'h',r.w-1-e[2],e[3],e[0]==='D'?e[4]^1:1]:[e[0],'v',r.w-e[2],e[3],e[0]==='D'?e[4]^2:1];}));return o;}));}
+
+/* ══ 직접 넣은 벽 · 문 · 창문 ══ 한 칸짜리 선분 하나를 'h,x,y'(그 칸의 윗변) · 'v,x,y'(왼변)로 부름. M = {W 벽, D 문:방향, N 창문}
+   문 방향(DOOR): 0 · 1 = 왼쪽 · 위쪽 방으로, 2 · 3 = 오른쪽 · 아래쪽 방으로 열림. 짝수는 왼쪽 · 위쪽 끝, 홀수는 오른쪽 · 아래쪽 끝이 경첩 */
+function ek(d,x,y){return d+','+x+','+y;}
+function ep(k){k=k.split(',');return [k[0],+k[1],+k[2]];}
+function dec(r){   /* 방의 b → [종류, h·v, x, y, 값] (방 기준 칸). 뜻을 모르는 낱말은 버림 */
+  var o=[];(typeof r.b==='string'&&r.b.length<4000?r.b:'').split(' ').forEach(function(t){
+    var m=/^([dw]?)([hv])(\d\d?),(\d\d?),(\d\d?)$/.exec(t),x,y,n,i;if(!m)return;x=+m[3];y=+m[4];n=+m[5];
+    if(m[1]==='d'){if(n<4)o.push(['D',m[2],x,y,n]);return;}for(i=0;i<n&&i<GC;i++)o.push([m[1]?'N':'W',m[2],m[2]==='h'?x+i:x,m[2]==='h'?y:y+i,1]);});return o;}
+function enc(L){   /* dec 의 반대. 이어진 벽 · 창문은 한 낱말로, 순서는 늘 같게 */
+  var o=[],q=null;L.map(function(e){return e[1]==='h'?[e[0],e[1],e[3],e[2],e[4]]:e;}).sort(function(a,b){return 'WDN'.indexOf(a[0])-'WDN'.indexOf(b[0])||(a[1]<b[1]?-1:a[1]>b[1]?1:0)||a[2]-b[2]||a[3]-b[3];}).forEach(function(e){
+    if(e[0]!=='D'&&q&&q[0]===e[0]&&q[1]===e[1]&&q[2]===e[2]&&q[3]+q[4]===e[3]){q[4]++;return;}o.push(q=e.slice());});
+  return o.map(function(e){return {W:'',D:'d',N:'w'}[e[0]]+e[1]+(e[1]==='h'?e[3]+','+e[2]:e[2]+','+e[3])+','+e[4];}).join(' ');}
+function abs(R){var M={W:{},D:{},N:{}};R.forEach(function(r){if(r.b)dec(r).forEach(function(e){var x=e[2]+r.x,y=e[3]+r.y,k=ek(e[1],x,y);if(!own(M[e[0]],k)&&both(r,[0,e[1],x,y]))M[e[0]][k]=e[4];});});return M;}   /* 그 방에 닿지 않는 값은 버림 */
+function cmap(R){var m={};R.forEach(function(r){cells(r).forEach(function(q){m[q[0]+','+q[1]]=[r,q[2]];});});return m;}
+/* 선분 양쪽의 방 [왼쪽 · 위쪽, 오른쪽 · 아래쪽]. 깎여서 그 변이 없는 칸은 빈 자리로 봄 */
+function sides(m,e){var h=e[0]==='h',a=m[(h?e[1]:e[1]-1)+','+(h?e[2]-1:e[2])],b=m[e[1]+','+e[2]];return [a&&SD[a[1]]&(h?4:2)?a[0]:null,b&&SD[b[1]]&(h?1:8)?b[0]:null];}
+function openTo(a,b){return a===b||!!OPEN[[bn(a.n),bn(b.n)].sort().join('|')];}
+/* 그 선분에 벽이 있는지: 0 없음 · 1 바깥벽 · 2 안쪽 벽 · 3 직접 넣은 벽 */
+function wallK(m,W,k){var s=sides(m,ep(k));return !s[0]&&!s[1]?0:!s[0]||!s[1]?1:!openTo(s[0],s[1])?2:own(W,k)?3:0;}
+/* 문이 그쪽으로 열릴 수 있는지: 그쪽에 방이 있고, 경첩 쪽 모서리가 깎이지 않았을 때 */
+function swingOk(m,e,v){var s=sides(m,e),h=e[0]==='h',c=m[(h||v>1?e[1]:e[1]-1)+','+(h&&v<2?e[2]-1:e[2])];return !!s[v>>1]&&!!(SD[c[1]]&(h?v&1?2:8:v&1?4:1));}
+/* M 가운데 자리가 맞는 것만 방들에 나눠 담음. R 의 방을 바로 고침(한 층만) */
+function assign(R,M){
+  var m=cmap(R),B={},W={};function put(t,k,v){var e=ep(k),s=sides(m,e),r=s[0]||s[1],i=R.indexOf(r);(B[i]=B[i]||[]).push([t,e[0],e[1]-r.x,e[2]-r.y,v]);}
+  Object.keys(M.W).forEach(function(k){var s=sides(m,ep(k));if(s[0]&&s[1]&&openTo(s[0],s[1])){W[k]=1;put('W',k,1);}});
+  Object.keys(M.D).forEach(function(k){if(wallK(m,W,k)){var e=ep(k),v=M.D[k],q=[v,v^1,v^2,v^3].filter(function(z){return swingOk(m,e,z);})[0];if(q!=null)put('D',k,q);}});
+  Object.keys(M.N).forEach(function(k){if(wallK(m,W,k)&&!own(M.D,k))put('N',k,1);});
+  R.forEach(function(r,i){if(B[i])r.b=enc(B[i]);else delete r.b;});return R;}
+function fix(R){if(R.some(function(r){return r.b!=null;}))levels(R).forEach(function(f){var L=onF(R,f);assign(L,abs(L));});return R;}
+/* 방 안쪽(두 칸 다 그 방)에 있는 것만 [종류, h·v, x, y, 값] — 판 기준 칸 */
+function inn(r){return !r.b?[]:dec(r).map(function(e){return [e[0],e[1],e[2]+r.x,e[3]+r.y,e[4]];}).filter(function(e){return both(r,e)>1;});}
+function both(r,e){return (stAt(r,e[1]==='h'?e[2]:e[2]-1,e[1]==='h'?e[3]-1:e[3])!=='0')+(stAt(r,e[2],e[3])!=='0');}
+function bear(r,L){L=L.filter(function(e){return both(r,e);}).map(function(e){return [e[0],e[1],e[2]-r.x,e[3]-r.y,e[4]];});if(L.length)r.b=enc(L);else delete r.b;return r;}
 /* 방 안에서 가장 넓은 네모 자리(방 이름 · 자동 핀). 네모인 방은 방 전체 */
 var CORE={};
-function core(r){
-  if(!r.s)return r;var k=r.s,q=CORE[k],W=r.w,H=r.h,L,b=null,cx=0,cy=0,n=0;
-  if(!q){L=k.split('/');L.forEach(function(t,y){for(var x=0;x<W;x++)if(t[x]!=='0'){cx+=x+.5;cy+=y+.5;n++;}});cx/=n;cy/=n;
-    for(var y=0;y<H;y++)for(var x=0;x<W;x++)for(var m=W-x,h=1;y+h<=H&&m>0;h++){var c=0;while(c<m&&L[y+h-1][x+c]==='1')c++;m=c;
+function core(r){return r.s?widest(r,''):r;}
+/* 이름 · 자동 핀 자리: 방 안에 넣은 벽에 걸치지 않게. 안쪽 벽이 없는 방은 core 와 같음 */
+function calm(r){var L=inn(r).filter(function(e){return e[0]==='W';});return L.length?widest(r,enc(L.map(function(e){return [e[0],e[1],e[2]-r.x,e[3]-r.y,1];}))):core(r);}
+function widest(r,b){
+  var k=(r.s||r.w+'x'+r.h)+'|'+b,q=CORE[k],W=r.w,H=r.h,L,V={},cx=0,cy=0,n=0;
+  if(!q){b&&dec({b:b}).forEach(function(e){V[ek(e[1],e[2],e[3])]=1;});b=null;L=(r.s||Array(H+1).join('/'+Array(W+1).join('1')).slice(1)).split('/');L.forEach(function(t,y){for(var x=0;x<W;x++)if(t[x]!=='0'){cx+=x+.5;cy+=y+.5;n++;}});cx/=n;cy/=n;
+    for(var y=0;y<H;y++)for(var x=0;x<W;x++)for(var m=W-x,h=1;y+h<=H&&m>0;h++){var c=0;while(c<m&&L[y+h-1][x+c]==='1'&&!(c&&V[ek('v',x+c,y+h-1)])&&!(h>1&&V[ek('h',x+c,y+h-1)]))c++;m=c;
       for(var w=m;w>0;w--){var v=w*h*(w>1&&h>1?10:1)+w*.01-(Math.abs(x+w/2-cx)+Math.abs(y+h/2-cy))*.0005;if(!b||v>b.v)b={v:v,x:x,y:y,w:w,h:h};}}
     if(!b)L.some(function(t,y){var x=t.search(/[abcd]/),c=t[x];if(x<0)return false;b={x:x+(c==='a'||c==='d'?.5:0),y:y+(c==='a'||c==='b'?.5:0),w:.5,h:.5};return true;});   /* 깎인 칸뿐인 방 */
     q=CORE[k]=b;}
@@ -102,8 +143,8 @@ function rooms(L){
   for(var i=0;i<L.length;i++){var r=L[i];if(!r||typeof r!=='object'||typeof r.n!=='string'||!r.n.trim())return null;
     var q=[r.x,r.y,r.w,r.h];if(!q.every(function(v){return num(v)&&v===Math.floor(v);})||r.x<0||r.y<0||r.w<1||r.h<1||r.x+r.w>GC||r.y+r.h>GR)return null;
     if(r.f!==undefined&&FL.indexOf(r.f)<0)return null;many[fl(r)]=(many[fl(r)]||0)+1;if(many[fl(r)]>60)return null;
-    var o={id:'r'+i,n:r.n.trim().slice(0,20),x:r.x,y:r.y,w:r.w,h:r.h};if(r.s!=null){var sh=shape(r);if(sh===null)return null;if(sh)o.s=sh;}if(fl(r)!==1)o.f=r.f;if(out.some(function(p){return meet(p,o);}))return null;out.push(o);}
-  return out;
+    var o={id:'r'+i,n:r.n.trim().slice(0,20),x:r.x,y:r.y,w:r.w,h:r.h};if(r.s!=null){var sh=shape(r);if(sh===null)return null;if(sh)o.s=sh;}if(r.b!=null)o.b=r.b;if(fl(r)!==1)o.f=r.f;if(out.some(function(p){return meet(p,o);}))return null;out.push(o);}
+  return fix(out);
 }
 function read(d){
   if(!d||typeof d!=='object'||d.v!==1||d.w!==GC||d.h!==GR)return null;var R=rooms(d.rooms);if(!R)return null;
@@ -111,7 +152,7 @@ function read(d){
   return {rooms:R,flip:d.flip===true,pins:P,pid:typeof d.pid==='string'?d.pid:''};
 }
 function wf(o,r){if(fl(r)!==1)o.f=r.f;return o;}
-function ws(o,r){if(r.s)o.s=r.s;return wf(o,r);}
+function ws(o,r){if(r.s)o.s=r.s;if(r.b)o.b=r.b;return wf(o,r);}
 function copy(a){return a.map(function(r){return ws({id:r.id,n:r.n,x:r.x,y:r.y,w:r.w,h:r.h},r);});}
 function bare(a){return a.map(function(r){return ws({n:r.n,x:r.x,y:r.y,w:r.w,h:r.h},r);});}
 /* 보고서에 넣을 자료. 콘도명 · 동호수 · 직원이 붙인 배치도 이름은 넣지 않음(고객에게 그대로 내려가는 문서) */
@@ -273,35 +314,55 @@ function home(addr,client,known){
 /* ══ 그림 ══ */
 function line(d,x,a,b,cls){return '<path class="'+cls+'" d="'+(d==='h'?'M'+a+' '+x+'H'+b:'M'+x+' '+a+'V'+b)+'"/>';}
 /* 방 목록 → 그림 자료. 칸 경계를 훑어 바깥은 굵은 벽, 맞닿은 변은 얇은 벽 한 줄 */
-function build(R,all){   /* all = 집 전체(모든 층) — 층마다 같은 크기 · 같은 자리로 그림 */
-  var x0=99,y0=99,x1=0,y1=0;(all||R).forEach(function(r){x0=Math.min(x0,r.x);y0=Math.min(y0,r.y);x1=Math.max(x1,r.x+r.w);y1=Math.max(y1,r.y+r.h);});
-  var bw=x1-x0,bh=y1-y0,W=Math.max(bw,8)*GU+16,H=Math.max(bh,6)*GU+16,ox=(W-bw*GU)/2-x0*GU,oy=(H-bh*GU)/2-y0*GU,walls=[];
+function build(R,all,raw){   /* all = 집 전체(모든 층) — 층마다 같은 크기 · 같은 자리로 그림. raw = 만들기 창의 판 전체(12×10칸)에 맞춤 */
+  var M=abs(R),x0=99,y0=99,x1=0,y1=0;(all||R).forEach(function(r){x0=Math.min(x0,r.x);y0=Math.min(y0,r.y);x1=Math.max(x1,r.x+r.w);y1=Math.max(y1,r.y+r.h);});
+  var bw=x1-x0,bh=y1-y0,W=Math.max(bw,8)*GU+16,H=Math.max(bh,6)*GU+16,ox=(W-bw*GU)/2-x0*GU,oy=(H-bh*GU)/2-y0*GU,walls=[],doors=[];if(raw){W=GC*GU;H=GR*GU;ox=oy=0;}
   function at(x,y,m){return R.filter(function(r){return SD[stAt(r,x,y)]&m;})[0]||null;}   /* m = 그 칸의 이쪽 변까지 방인지(깎인 모서리) */
-  function kind(a,b){if(a===b)return 0;if(!a||!b)return 1;return OPEN[[bn(a.n),bn(b.n)].sort().join('|')]?0:2;}
+  function kind(a,b,d,x,y){if(a!==b&&(!a||!b))return 1;return a&&openTo(a,b)?own(M.W,ek(d,x,y))?2:0:a?2:0;}
   function scan(d,i,n,get,oi,oj){var k=0,from=0;for(var j=0;j<=n;j++){var c=j<n?get(j):0;if(c!==k){if(k)walls.push([d,i*GU+oi,from*GU+oj,j*GU+oj,k]);k=c;from=j;}}}
-  for(var y=0;y<=GR;y++)scan('h',y,GC,function(j){return kind(at(j,y-1,4),at(j,y,1));},oy,ox);
-  for(var x=0;x<=GC;x++)scan('v',x,GR,function(j){return kind(at(x-1,j,2),at(x,j,8));},ox,oy);
+  for(var y=0;y<=GR;y++)scan('h',y,GC,function(j){return kind(at(j,y-1,4),at(j,y,1),'h',j,y);},oy,ox);
+  for(var x=0;x<=GC;x++)scan('v',x,GR,function(j){return kind(at(x-1,j,2),at(x,j,8),'v',x,j);},ox,oy);
+  Object.keys(M.D).forEach(function(k){   /* 문 자리는 벽을 끊음. 벽 자료의 6 · 7번째 = 그 끝을 늘이지 않음 */
+    var e=ep(k),h=e[0]==='h',c=h?e[2]*GU+oy:e[1]*GU+ox,a=(h?e[1]*GU+ox:e[2]*GU+oy)+JB,z=a+GU-JB*2,w=walls.filter(function(w){return w[0]===e[0]&&w[1]===c&&w[2]<a&&w[3]>z;})[0];if(!w)return;
+    walls.push([w[0],c,z,w[3],w[4],1,w[6]]);w[3]=a;w[6]=1;doors.push([e[0],c,a,z,M.D[k]]);});
   walls.sort(function(a,b){return b[4]-a[4];});
   var slant=[],dv={};   /* 비스듬한 벽(언제나 바깥 벽)과 그 끝점 */
   R.forEach(function(r){if(!r.s||!/[abcd]/.test(r.s))return;var g=ring(r);(g||[]).forEach(function(p,i){var q=g[(i+1)%g.length];if(p[0]===q[0]||p[1]===q[1])return;var e=[p[0]*GU+ox,p[1]*GU+oy,q[0]*GU+ox,q[1]*GU+oy];slant.push(e);dv[e[0]+','+e[1]]=dv[e[2]+','+e[3]]=1;});});
-  return {w:W,h:H,ox:ox,oy:oy,walls:walls,slant:slant,dv:dv,rooms:R,all:all||R};
+  return {w:W,h:H,ox:ox,oy:oy,walls:walls,slant:slant,dv:dv,rooms:R,all:all||R,doors:doors,wins:enc(Object.keys(M.N).map(function(k){var e=ep(k);return ['N',e[0],e[1],e[2],1];})).split(' ').filter(Boolean).map(function(t){t=t.slice(2).split(',').map(Number).concat(t[1]);return t[3]==='h'?['h',t[1]*GU+oy,t[0]*GU+ox,(t[0]+t[2])*GU+ox]:['v',t[0]*GU+ox,t[1]*GU+oy,(t[1]+t[2])*GU+oy];})};
 }
 function svg(P,o){
   o=o||{};var s='';
   P.rooms.forEach(function(r){var tn=o.tint&&o.tint[r.id],tag=r.s?'<path':'<rect',at=r.s?'d="M'+ring(r).map(function(p){return (p[0]*GU+P.ox)+' '+(p[1]*GU+P.oy);}).join('L')+'Z"':'x="'+(r.x*GU+P.ox)+'" y="'+(r.y*GU+P.oy)+'" width="'+r.w*GU+'" height="'+r.h*GU+'"';
     s+=tag+' class="fp-r'+(tn?' '+tn:wet(r.n)?' wet':'')+'" '+at+'/>';if(o.hl===r.id)s+=tag+' class="fp-r hl" '+at+'/>';});
-  P.walls.forEach(function(w){var th=w[4]===1?3.5:1.75;function e(v){return w[4]===1&&P.dv[w[0]==='h'?v+','+w[1]:w[1]+','+v]?1.45:th;}s+=line(w[0],w[1],w[2]-e(w[2]),w[3]+e(w[3]),w[4]===1?'fp-w1':'fp-w2');});
-  P.slant.forEach(function(q){var x=q[2]>q[0]?1.03:-1.03,y=q[3]>q[1]?1.03:-1.03;s+='<path class="fp-w1" d="M'+r2(q[0]-x)+' '+r2(q[1]-y)+'L'+r2(q[2]+x)+' '+r2(q[3]+y)+'"/>';});   /* 45도로 꺾이는 곳: 1.45 = 굵기 절반 × tan 22.5도 */
+  s+=lines(P);
   return '<svg class="fp-svg'+(o.mini?' fp-mini':'')+'" viewBox="0 0 '+P.w+' '+P.h+'" aria-hidden="true"><g'+(o.flip?' transform="translate('+P.w+' 0) scale(-1 1)"':'')+'>'+s+'</g></svg>';
+}
+var JB=5;   /* 문 양옆에 남기는 벽 */
+function lines(P){
+  var s='';P.walls.forEach(function(w){var th=w[4]===1?3.5:1.75;function e(v){return w[4]===1&&P.dv[w[0]==='h'?v+','+w[1]:w[1]+','+v]?1.45:th;}s+=line(w[0],w[1],w[2]-(w[5]?0:e(w[2])),w[3]+(w[6]?0:e(w[3])),w[4]===1?'fp-w1':'fp-w2');});
+  P.slant.forEach(function(q){var x=q[2]>q[0]?1.03:-1.03,y=q[3]>q[1]?1.03:-1.03;s+='<path class="fp-w1" d="M'+r2(q[0]-x)+' '+r2(q[1]-y)+'L'+r2(q[2]+x)+' '+r2(q[3]+y)+'"/>';});   /* 45도로 꺾이는 곳: 1.45 = 굵기 절반 × tan 22.5도 */
+  return s+marks(P);
+}
+/* 창문: 벽 자리에 겹줄. 문: 끊긴 자리에 열린 문짝과 열리는 자리 */
+function marks(P){
+  return P.wins.map(function(w){return line(w[0],w[1],w[2]+1,w[3]-1,'fp-w1')+line(w[0],w[1],w[2]+3,w[3]-3,'fp-wi');}).join('')+P.doors.map(function(q){
+    var h=q[0]==='h',n=q[3]-q[2],u=q[4]&1?q[3]:q[2],o=q[4]&1?q[2]:q[3],t=q[1]+(q[4]>1?n:-n),z=(q[4]>1)===!(q[4]&1)?0:1;if(!h)z=1-z;
+    function p(a,b){return h?a+' '+b:b+' '+a;}return '<path class="fp-da" d="M'+p(o,q[1])+'A'+n+' '+n+' 0 0 '+(1-z)+' '+p(u,t)+'"/><path class="fp-dl" d="M'+p(u,q[1])+'L'+p(u,t)+'"/>';}).join('');
 }
 function px(P,x,flip){var v=(x*GU+P.ox)/P.w*100;return flip?100-v:v;}
 function py(P,y){return (y*GU+P.oy)/P.h*100;}
 /* 영어 화면의 방 이름: 목록 이름은 위 사전, 직접 적은 이름은 고객 화면이 에어컨 위치에 쓰는 번역(o.tr) 그대로 */
 function shown(n,o){if(!o.en)return n;var e=enName(n);return e!==n||!o.tr?e:o.tr(n)||n;}
+/* 방 이름의 세로 자리(칸): 가운데가 문짝과 겹치면 위아래로 조금 비킴. 문이 없으면 늘 가운데 */
+function nameY(P,r,c){
+  var y=c.y+c.h/2,x=(c.x+c.w/2)*GU+P.ox,w=Math.min(c.w*GU-6,r.n.length*13)/2,best=y,min=1e9;if(!P.doors.length)return y;
+  [0,.3,-.3,.6,-.6,.9,-.9,1.2,-1.2].forEach(function(d){if(Math.abs(d)>c.h/2-.4)return;var t=(y+d)*GU+P.oy,n=0;
+    P.doors.forEach(function(q){var h=q[0]==='h',k=q[3]-q[2],o=q[4]>1?0:-k,X=h?q[2]:q[1]+o,Y=h?q[1]+o:q[2],a=Math.min(x+w,X+k)-Math.max(x-w,X),b=Math.min(t+8,Y+k)-Math.max(t-8,Y);if(a>0&&b>0)n+=a*b;});
+    if(n<min-1){min=n;best=y+d;}});return best;}
 /* 그림 + 방 이름(핀이 없는 방만). data-cu = 직접 적은 이름이 쓸 수 있는 높이(그림 높이에 대한 비율) */
 function plane(P,o){
-  return svg(P,o)+P.rooms.map(function(r){if(o.has&&o.has[r.id])return '';var c=core(r);
-    return '<span class="fp-rn'+(c.w<=2?' fp-tiny':'')+'"'+(listed(r.n)?'':' data-cu="'+r2((c.h*GU-6)/P.h)+'"')+' style="width:'+r2((c.w*GU-6)/P.w*100)+'%;left:'+r2(px(P,c.x+c.w/2,o.flip))+'%;top:'+r2(py(P,c.y+c.h/2))+'%">'+esc(shown(r.n,o))+'</span>';}).join('');
+  return svg(P,o)+P.rooms.map(function(r){if(o.has&&o.has[r.id])return '';var c=calm(r);
+    return '<span class="fp-rn'+(c.w<=2?' fp-tiny':'')+'"'+(listed(r.n)&&(r.s||c===r)?'':' data-cu="'+r2((c.h*GU-6)/P.h)+'"')+' style="width:'+r2((c.w*GU-6)/P.w*100)+'%;left:'+r2(px(P,c.x+c.w/2,o.flip))+'%;top:'+r2(py(P,nameY(P,r,c)))+'%">'+esc(shown(r.n,o))+'</span>';}).join('');
 }
 function frame(P,pdf){   /* pdf = 그림의 가장 큰 높이(px), 화면이면 없음 */
   return 'aspect-ratio:'+P.w+'/'+P.h+';width:'+(pdf?Math.round(Math.min(440,pdf*P.w/P.h)):'min(100%,'+Math.round(560*P.w/P.h)+'px)')+(pdf?'px':'');}
@@ -387,10 +448,10 @@ function cand(r,n){
   return [{x:X-a,y:Y-b-(a&&b?.12:up)},{x:X+a,y:Y+b-(a&&b?.25:up)},one,{x:X-a,y:Y+b-(a&&b?.25:up)},{x:X+a,y:Y-b-(a&&b?.12:up)}];
 }
 function spot(r,n,busy){
-  var k=core(r),C=cand(k,n);if(!busy.length)return C[0];
+  var k=calm(r),C=cand(k,n);if(!busy.length)return C[0];
   function near(c){return Math.min.apply(null,busy.map(function(p){return Math.sqrt((p.x-c.x)*(p.x-c.x)+(p.y-c.y)*(p.y-c.y));}));}
   if(n<2)C=cand(k,2);
-  var ok=C.filter(function(c){return near(c)>=1.3;})[0];if(!ok&&r.s)C=C.concat(cells(r).filter(function(q){return q[2]==='1';}).map(function(q){return {x:q[0]+.5,y:q[1]+.5};}));   /* 네모가 아닌 방: 가장 넓은 자리가 차면 다른 쪽 칸으로 */
+  var ok=C.filter(function(c){return near(c)>=1.3;})[0];if(!ok&&(r.s||k!==r))C=C.concat(cells(r).filter(function(q){return q[2]==='1';}).map(function(q){return {x:q[0]+.5,y:q[1]+.5};}));   /* 네모가 아닌 방: 가장 넓은 자리가 차면 다른 쪽 칸으로 */
   return ok||C.slice().sort(function(a,b){return near(b)-near(a);})[0];
 }
 /* 방이 아닌 곳이면 가장 가까운 방 안쪽으로 (m = 벽에서 띄울 칸) */
@@ -556,10 +617,11 @@ function plan(R,id,x,y,cx,cy){
   return o?{k:'swap',t:o,o:o}:{k:'no',t:t,o:hit[0]};
 }
 function moved2(R,id,d){
-  var a=copy(R),me=byId(a,id);if(d.k==='move'){me.x=d.t.x;me.y=d.t.y;}
-  if(d.k==='swap'){var o=byId(a,d.o.id),i=a.indexOf(me),j=a.indexOf(o);a[i]=ws({id:me.id,n:me.n,x:o.x,y:o.y,w:o.w,h:o.h},o);a[j]=ws({id:o.id,n:o.n,x:me.x,y:me.y,w:me.w,h:me.h},me);}return a;   /* 자리와 모양을 함께 맞바꿈 */
+  var a=copy(R),me=byId(a,id),L;if(d.k==='move'){L=inn(me).map(function(e){return [e[0],e[1],e[2]+d.t.x-me.x,e[3]+d.t.y-me.y,e[4]];});me.x=d.t.x;me.y=d.t.y;if(me.b){bear(me,L);a.mv=id;}}
+  if(d.k==='swap'){var o=byId(a,d.o.id),i=a.indexOf(me),j=a.indexOf(o);a[i]=ws({id:me.id,n:me.n,x:o.x,y:o.y,w:o.w,h:o.h},o);a[j]=ws({id:o.id,n:o.n,x:me.x,y:me.y,w:me.w,h:me.h},me);}return a;   /* 자리와 모양을 함께 맞바꿈. 벽 · 문 · 창문은 그 자리에 남음 */
 }
-function edge(a,id,s,n){   /* 한 변을 n칸(+ 바깥 · − 안쪽) 한 칸씩 옮김. 이웃은 그만큼 줄고 2칸이면 거기서 멈춤. 네모인 방만 부름(모양이 있는 방은 「모양 바꾸기」로) */
+function edge(a,id,s,n){var was=copy(a),stop=edge0(a,id,s,n);was.forEach(function(o){var r=o.b&&byId(a,o.id);if(r&&!r.s)bear(r,inn(o));});return stop;}   /* 안쪽 벽은 판 위의 제자리에 */
+function edge0(a,id,s,n){   /* 한 변을 n칸(+ 바깥 · − 안쪽) 한 칸씩 옮김. 이웃은 그만큼 줄고 2칸이면 거기서 멈춤. 네모인 방만 부름(모양이 있는 방은 「모양 바꾸기」로) */
   var me=byId(a,id),hz=s==='l'||s==='r',Q=hz?'x':'y',S=hz?'w':'h',fwd=s==='r'||s==='b',max=hz?GC:GR,stop=null;
   for(;n>0&&!stop;n--){if(fwd?me[Q]+me[S]>=max:me[Q]<=0)break;
     var t={x:me.x,y:me.y,w:me.w,h:me.h};t[S]++;if(!fwd)t[Q]--;
@@ -619,46 +681,139 @@ function cutAt(c){   /* 누를 때마다 1칸 · 2칸 · … 더 깎고, 더 못
   commit(swapIn([t]),'모서리를 처음 모양으로 되돌렸습니다.');}
 function square(){   /* 네모로 되돌리기: 감싸는 네모에 다른 방이 없으면 그대로, 있으면 방 안의 가장 넓은 네모 */
   var r=byId(ED.rooms,ED.sel),t={id:r.id,n:r.n,x:r.x,y:r.y,w:r.w,h:r.h},c=core(r),hit=ED.rooms.some(function(q){return q!==r&&meet(q,t);});ED.take=null;
-  if(hit){if(c.w<2||c.h<2)c=block(r);t.x=c.x;t.y=c.y;t.w=c.w;t.h=c.h;}commit(swapIn([t]),hit?'옆에 다른 방이 있어 방 안에서 가장 넓은 네모로 바꿨습니다.':'네모로 되돌렸습니다.');}
+  if(hit){if(c.w<2||c.h<2)c=block(r);t.x=c.x;t.y=c.y;t.w=c.w;t.h=c.h;}bear(t,inn(r));commit(swapIn([t]),hit?'옆에 다른 방이 있어 방 안에서 가장 넓은 네모로 바꿨습니다.':'네모로 되돌렸습니다.');}
 function join(id){
   var r=byId(ED.rooms,ED.sel),o=byId(ED.rooms,id),t;if(!r||!o||o===r)return;
   if(beside(r).indexOf(o)<0){say(josa(o.n,'은','는')+' '+josa(r.n,'과','와')+' 떨어져 있습니다. 「모양 바꾸기」로 사이의 칸을 먼저 채워 주세요.',true);return;}
   t=plus(r,cells(o));if(!good(t)){say('합치면 '+(fault(t)==='hole'?'가운데가 빈 모양이 되어':'한 덩어리로 이어지지 않아')+' 합칠 수 없습니다.',true);return;}
-  ED.panel='';commit(swapIn([t]).filter(function(q){return q.id!==id;}),josa(r.n,'과','와')+' '+josa(o.n,'을','를')+' 합쳤습니다. 방 이름은 「'+r.n+'」입니다.');focusTool('join');$.b.scrollTop=0;}
+  bear(t,inn(r).concat(inn(o)));var a=abs(ED.rooms),m=cmap(ED.rooms),in2=Object.keys(a.W).some(function(k){var s=sides(m,ep(k));return s.indexOf(r)>=0&&s.indexOf(o)>=0;});
+  ED.panel='';commit(swapIn([t]).filter(function(q){return q.id!==id;}),josa(r.n,'과','와')+' '+josa(o.n,'을','를')+' 합쳤습니다. 방 이름은 「'+r.n+'」입니다.'+(in2?' 두 방 사이에 넣은 벽은 남아 있습니다. 「벽·문·창문」에서 누르면 지워집니다.':''));focusTool('join');$.b.scrollTop=0;}
 function side(r,o){var a=core(r),b=core(o),x=b.x+b.w/2-a.x-a.w/2,y=b.y+b.h/2-a.y-a.h/2;return Math.abs(x)>Math.abs(y)?x<0?'왼쪽':'오른쪽':y<0?'위쪽':'아래쪽';}
-function shaping(k){ED.shape=k;ED.take=null;ED.panel='';ED.cur=null;paint();say();if(k){SH.focus({preventScroll:true});$.b.scrollTop=0;}else focusTool('shape');}
+function shaping(k){var w=ED.shape==='wall';if(k==='wall')ED.sel=null;ED.door='';ED.shape=k;ED.take=null;ED.panel='';ED.cur=null;paint();say();if(k){SH.focus({preventScroll:true});$.b.scrollTop=0;}else focusTool(w?'wall':'shape');}
+/* ══ 벽 · 문 · 창문 ══ 방 배치가 A 에서 B 로 바뀐 뒤 제자리를 다시 찾음. B 의 방들은 안쪽 것을 이미 데려온 상태(toRoom · bear)
+   넣은 벽: 두 방 사이에 놓은 것은 그 두 방의 경계를 따라가고, 두 방이 떨어지면 빠짐. 문 · 창문: 그 자리에 여전히 벽이 있으면 그대로, 벽이 옮겨 갔으면 따라가고, 벽이 없어지면 빠짐
+   방을 통째로 옮기면(B.mv) 바깥벽의 문 · 창문은 방과 함께 감. GONE = 빠진 수 [벽, 문, 창문]. B 는 고치지 않고 새 목록을 돌려줌 */
+var GONE=null;
+function settle(A,B){
+  GONE=null;if(!A.some(function(r){return r.b;})&&!B.some(function(r){return r.b;}))return B;
+  var id0=B.mv,mv=id0&&[byId(A,id0),byId(B,id0)],a=abs(A),ma=cmap(A),mb=cmap(B=copy(B)),M={W:{},D:{},N:{}};
+  function idOf(r){return r?r.id:'';}
+  function seek(k,p,q,wall){   /* 같은 줄에서 가장 가까운 「p 다음 q」 경계 */
+    var e=ep(k),h=e[0]==='h',b=null,at=h?e[2]:e[1];for(var i=0;i<=(h?GR:GC);i++){var z=ek(e[0],h?e[1]:i,h?i:e[2]),s=sides(mb,ep(z)),u=idOf(s[0]),v=idOf(s[1]),d=Math.abs(i-at);
+      if(u===v||(p?u!==p:v!==q)||(p&&q&&v!==q)||(wall&&!wallK(mb,M.W,z)))continue;if(!b||d<b.d)b={d:d,k:z};}return b&&b.k;}
+  B.forEach(function(r){if(r.b)dec(r).forEach(function(e){var k=ek(e[1],e[2]+r.x,e[3]+r.y),s=sides(mb,ep(k)),o=sides(ma,ep(k));if((s[0]===r&&s[1]===r)||(o[0]&&o[0]===o[1]&&o[0].id===r.id))M[e[0]][k]=e[4];});});
+  Object.keys(a.W).forEach(function(k){var s=sides(ma,ep(k)),p=idOf(s[0]),q=idOf(s[1]),n=sides(mb,ep(k)),u=idOf(n[0]),v=idOf(n[1]),z;if(p===q)return;
+    if((u===p&&v===q)||(u===q&&v===p))M.W[k]=1;else if(z=seek(k,p,q))M.W[z]=1;else if(u&&u===v&&(!byId(B,p)||!byId(B,q)))M.W[k]=1;});
+  ['D','N'].forEach(function(t){Object.keys(a[t]).forEach(function(k){var e=ep(k),s=sides(ma,e),p=idOf(s[0]),q=idOf(s[1]),z;if(p===q)return;
+    if(mv&&(p||q)===id0&&(!p||!q)){z=ek(e[0],e[1]+mv[1].x-mv[0].x,e[2]+mv[1].y-mv[0].y);if(!wallK(mb,M.W,z))z='';}
+    else z=wallK(mb,M.W,k)?k:seek(k,p,q,true);
+    if(z&&!own(M.D,z)&&!own(M.N,z))M[t][z]=a[t][k];});});
+  assign(B,M);var b=abs(B);function n(o){return Object.keys(o).length;}
+  GONE=[Object.keys(a.W).filter(function(k){return !wallK(mb,{},k);}).length-n(b.W),n(a.D)-n(b.D),n(a.N)-n(b.N)];return B;}
+function goneTxt(G){var L=G?[G[0]>0?'벽 '+G[0]+'칸':'',G[1]>0?'문 '+G[1]+'개':'',G[2]>0?'창문 '+G[2]+'칸':''].filter(Boolean):[];return L.length?'자리가 없어진 '+L.join(', ')+josa(L[L.length-1],'은','는').slice(L[L.length-1].length)+' 빠졌습니다.':'';}
+function tally(R){var M=abs(R);return [M.W,M.D,M.N].map(function(o){return Object.keys(o).length;});}
+/* 문이 열리는 방향 고르기: 복도 · 현관 · 거실보다 방 쪽으로, 같으면 작은 방 쪽으로. 경첩은 모서리에 가까운 쪽 */
+var HALL={'복도':1,'현관':2,'거실':3,'주방':4};
+function swing(m,W,e){
+  var s=sides(m,e),h=e[0]==='h',v;function rank(r){return HALL[bn(r.n)]||5;}
+  v=!s[0]?1:!s[1]?0:s[0]===s[1]?1:rank(s[0])!==rank(s[1])?+(rank(s[1])>rank(s[0])):+(cells(s[1]).length<=cells(s[0]).length);
+  function far(end){for(var i=0;i<GC;i++){var c=end?i+1:-i,k=h?ek('v',e[1]+c,v?e[2]:e[2]-1):ek('h',v?e[1]:e[1]-1,e[2]+c);if(wallK(m,W,k))return i;}return 99;}
+  v=v*2+(far(1)<far(0)?1:0);return [v,v^1,v^2,v^3].filter(function(z){return swingOk(m,e,z);})[0];}
+var KN={W:'벽',D:'문',N:'창문'},HOWTO={W:'선을 따라 끌면 벽이 놓입니다. 놓은 벽을 누르거나 그 위를 끌면 지워집니다.',D:'벽을 누르면 문이 놓입니다. 문을 다시 누르면 지워집니다.',N:'벽을 누르거나 벽을 따라 끌면 창문이 놓입니다. 다시 누르면 지워집니다.'};
+function lay(){return {m:cmap(ED.rooms),a:abs(ED.rooms)};}
+function canPut(L,k){if(ED.kind!=='W')return wallK(L.m,L.a.W,k)>0;var s=sides(L.m,ep(k));return !!s[0]&&!!s[1]&&openTo(s[0],s[1]);}
+function whyNot(L,k,x,y){
+  if(ED.kind==='W')return wallK(L.m,L.a.W,k)?'거기에는 이미 벽이 있습니다. 방 둘레의 벽은 저절로 그려집니다.':'벽은 방 안쪽 선이나, 거실과 복도 사이처럼 벽이 없는 자리에 놓을 수 있습니다.';
+  var c=L.m[Math.floor(x)+','+Math.floor(y)];return c&&c[1]!=='1'?'비스듬한 벽에는 '+josa(KN[ED.kind],'을','를')+' 놓을 수 없습니다. 곧은 벽 위를 눌러 주세요.':'벽 위를 눌러 주세요. 벽이 없는 자리에는 「벽」을 먼저 놓으면 됩니다.';}
+/* 누른 자리에서 가장 가까운 선 한 칸. 놓을 수 있는 선을 조금 더 쳐 줌 */
+function aim(L,x,y){
+  var cx=lim(Math.floor(x),0,GC-1),cy=lim(Math.floor(y),0,GR-1),u=x-cx,v=y-cy,C=[['h',cx,cy,v],['h',cx,cy+1,1-v],['v',cx,cy,u],['v',cx+1,cy,1-u]].map(function(c){var k=ek(c[0],c[1],c[2]),ok=canPut(L,k);return {k:k,d:c[3],ok:ok,v:c[3]+(ok?0:.15)};}).sort(function(a,b){return a.v-b.v;}),c=C[0];
+  if(c.ok&&ED.kind!=='W'&&c.d>.43)c={k:c.k};return c.ok?{L:[c.k]}:{L:[],why:whyNot(L,c.k,x,y)};}
+/* 끈 자리: 가로나 세로로 곧은 한 줄. 끝은 반 칸쯤 덜 끌어도 채움 */
+function strip(L,g,x,y){
+  var dx=x-g.x0,dy=y-g.y0,h=g.ax?Math.abs(dx)*(g.ax==='h'?1.4:1)>=Math.abs(dy)*(g.ax==='h'?1:1.4):Math.abs(dx)>=Math.abs(dy),a=h?g.x0:g.y0,z=h?x:y,p=h?g.y0:g.x0,max=h?GC:GR,lo=lim(Math.floor(Math.min(a,z)+.25),0,max-1),hi=lim(Math.ceil(Math.max(a,z)-.25),lo+1,max),n=Math.round(p),o=p>n?n+1:n-1,out;g.ax=h?'h':'v';
+  function row(q){var o=[];for(var i=lo;i<hi;i++)o.push(h?ek('h',i,q):ek('v',q,i));return z<a?o.reverse():o;}
+  function some(R){return R.some(function(k){return canPut(L,k);});}
+  out=row(n);if(!some(out)&&Math.abs(p-o)<=.7&&some(row(o)))out=row(o);
+  return some(out)?{L:out.filter(function(k){return canPut(L,k);}),cut:out.some(function(k){return !canPut(L,k);})}:{L:[],why:whyNot(L,out[0],g.x0,g.y0)};}
+function trace(g,x,y){   /* 지금 손가락 자리로 놓일 칸을 정함. 첫 칸에 이미 있으면 지우기 */
+  var L=lay(),t=ED.kind==='D'?aim(L,x,y):Math.max(Math.abs(x-g.x0),Math.abs(y-g.y0))<.45?aim(L,g.x0,g.y0):strip(L,g,x,y),H=L.a[ED.kind];
+  t.add=!(t.L.length&&own(H,t.L[0]));t.L=t.L.filter(function(k){return own(H,k)!==t.add;});return t;}
+function putOn(t){
+  if(!t.L.length){paint();say(t.why||HOWTO[ED.kind],!!t.why);return;}
+  var K=ED.kind,L=lay(),M=L.a,was=tally(ED.rooms),R=copy(ED.rooms),n=t.L.length,x=0,now,msg;ED.door='';
+  t.L.forEach(function(k){if(!t.add){delete M[K][k];return;}if(K==='D'){x+=own(M.N,k);delete M.N[k];M.D[k]=swing(L.m,M.W,ep(k));ED.door=k;}else{if(K==='N'){x+=own(M.D,k);delete M.D[k];}M[K][k]=1;}});
+  assign(R,M);now=tally(R);
+  if(K==='D')msg=t.add?(x?'창문을 문으로 바꿨습니다.':'문을 놓았습니다.')+' 열리는 방향은 아래 단추로 바꿀 수 있습니다.':'문을 지웠습니다.';
+  else msg=KN[K]+' '+n+'칸을 '+(t.add?'놓았습니다.':'지웠습니다.')+(t.cut&&K==='W'&&t.add?' 이미 벽이 있는 자리는 뺐습니다.':'')+(x?' 그 자리의 문은 창문으로 바뀌었습니다.':'')+(K==='W'?onIt(was,now):'');
+  commit(R,msg,1);}
+function onIt(a,b){var L=[a[1]>b[1]?'문 '+(a[1]-b[1])+'개':'',a[2]>b[2]?'창문 '+(a[2]-b[2])+'칸':''].filter(Boolean);return L.length?' 그 위의 '+L.join(', ')+'도 함께 지웠습니다.':'';}
+function wipe(){   /* 지금 고른 종류만, 지금 보는 층에서 모두 지움 */
+  var K=ED.kind,M=abs(ED.rooms),was=tally(ED.rooms),R=copy(ED.rooms),i='WDN'.indexOf(K);if(!was[i])return;M[K]={};assign(R,M);ED.door='';
+  commit(R,(lv().length>1?FK[ED.f]+'에 ':'')+'넣은 '+KN[K]+' '+was[i]+(K==='D'?'개':'칸')+josa(K==='D'?'개':'칸','을','를').slice(1)+' 모두 지웠습니다.'+(K==='W'?onIt(was,tally(R))+' 방 둘레의 벽은 그대로입니다.':''),1);}
+function turn(){   /* 방금 놓은 문의 방향을 차례로 */
+  var M=abs(ED.rooms),k=ED.door,R=copy(ED.rooms),m=cmap(R),Q=[0,1,3,2],i;if(!own(M.D,k))return;i=Q.indexOf(M.D[k]);
+  for(var j=1;j<4;j++){var v=Q[(i+j)%4];if(swingOk(m,ep(k),v)){M.D[k]=v;break;}}assign(R,M);commit(R,'문이 열리는 방향을 바꿨습니다. 한 번 더 누르면 다른 방향이 됩니다.',1);}
+/* 만들기 판 위의 벽 · 문 · 창문. 벽 도구를 쓰는 동안은 완성된 그림과 같은 벽을 모두 보여 주고, 아니면 넣은 것만. skip = 끌고 있는 방 */
+function board3(skip){
+  var w=ED.shape==='wall',P,h='';$.bd.classList.toggle('fp-wm',w);
+  if(w||ED.rooms.some(function(r){return r.b;})){
+    if(w){P=build(ED.rooms,null,1);h=lines(P);}
+    else{var R=skip?copy(ED.rooms).filter(function(r){return r.id!==skip;}):ED.rooms;if(skip)fix(R);P=build(R,null,1);Object.keys(abs(R).W).forEach(function(k){h+=one4(k,'fp-w2');});P.doors.forEach(function(q){h+=line(q[0],q[1],q[2],q[3],'fp-gp');});h+=marks(P);}}
+  if(!h){if(WL.parentNode)$.bd.removeChild(WL);return;}
+  if(WL._h!==h)WL.innerHTML='<svg class="fp-svg" viewBox="0 0 '+GC*GU+' '+GR*GU+'" aria-hidden="true">'+(WL._h=h)+'</svg>';if(!WL.parentNode)$.bd.appendChild(WL);}
+function one4(k,c){var e=ep(k),t=c==='fp-w2'?1.75:0;return line(e[0],(e[0]==='h'?e[2]:e[1])*GU,(e[0]==='h'?e[1]:e[2])*GU-t,((e[0]==='h'?e[1]:e[2])+1)*GU+t,c);}
+function wall2(g){   /* 벽 도구 판: 놓을 수 있는 선은 흐리게, 넣은 것은 파랗게, 놓는 중인 것은 굵게 */
+  var L=lay(),h='',d='',o='',x,y,k,s;
+  if(ED.kind==='W')for(x=0;x<=GC;x++)for(y=0;y<=GR;y++)['h','v'].forEach(function(t){k=ek(t,x,y);if(!canPut(L,k)||own(L.a.W,k))return;s=sides(L.m,ep(k));k='M'+x*GU+' '+y*GU+(t==='h'?'h':'v')+GU;if(s[0]===s[1])d+=k;else o+=k;});
+  if(d)h+='<path class="gr" d="'+d+'"/>';if(o)h+='<path class="op" d="'+o+'"/>';
+  Object.keys(ED.kind==='W'?L.a.W:{}).forEach(function(k){h+=one4(k,'mw');});
+  if(ED.kind==='D'&&ED.door&&own(L.a.D,ED.door))h+=ring4(ED.door,'on');
+  if(g&&g.t&&g.t.L.length)h+='<path class="'+(g.t.add?'nw':'er')+'" d="'+g.t.L.map(function(k){var e=ep(k);return 'M'+e[1]*GU+' '+e[2]*GU+e[0]+GU;}).join('')+'"/>';
+  if(ED.cur)h+=ring4(ek.apply(null,ED.cur),'cu');return h;}
+function ring4(k,c){var e=ep(k),h=e[0]==='h';return '<rect class="'+c+'" x="'+(e[1]*GU-(h?-1:9))+'" y="'+(e[2]*GU-(h?9:-1))+'" width="'+(h?GU-2:18)+'" height="'+(h?18:GU-2)+'" rx="5"/>';}
 /* 모양 바꾸기 판: 방 위에 덮여 누름 · 끌기 · 화살표 키를 받음 */
 function board2(){
-  var r=ED.shape&&byId(ED.rooms,ED.sel);$.bd.classList.toggle('fp-on',!!r);Object.keys(EL).forEach(function(id){EL[id].inert=!!r;});
+  var wl=ED.shape==='wall',r=wl||ED.shape&&byId(ED.rooms,ED.sel);board3();$.bd.classList.toggle('fp-on',!!r&&!wl);Object.keys(EL).forEach(function(id){EL[id].inert=!!r;});
   if(!r){if(SH.parentNode)$.bd.removeChild(SH);return;}
   var h='',g=ED.g&&ED.g.sh?ED.g:null,box=function(x,y,c,m){return '<rect class="'+c+'" x="'+(x+m)+'" y="'+(y+m)+'" width="'+(1-m*2)+'" height="'+(1-m*2)+'" rx=".12"/>';},line='';
-  if(ED.shape==='cell'){
+  if(wl)h=wall2(ED.g&&ED.g.wl?ED.g:null);
+  else if(ED.shape==='cell'){
     cells(r).forEach(function(q){if(stAt(r,q[0]+1,q[1])!=='0')line+='M'+(q[0]+1)+' '+(q[1]+.12)+'v.76';if(stAt(r,q[0],q[1]+1)!=='0')line+='M'+(q[0]+.12)+' '+(q[1]+1)+'h.76';});h+='<path class="gr" d="'+line+'"/>';line='';
     for(var y=0;y<GR;y++)for(var x=0;x<GC;x++)if(!owner(x,y)&&grow(r,[[x,y]]).add.length){h+=box(x,y,'pl',.1);line+='M'+(x+.32)+' '+(y+.5)+'h.36M'+(x+.5)+' '+(y+.32)+'v.36';}
     h+='<path class="ps" d="'+line+'"/>';if(ED.take)cells(ED.take.L[0]).forEach(function(q){if(stAt(r,q[0],q[1])==='0')h+=box(q[0],q[1],'tk',.06);});
     if(g)Object.keys(g.L).forEach(function(k){h+=box(g.L[k][0],g.L[k][1],g.add?'ad':'rm',0);});if(ED.cur)h+=box(ED.cur[0],ED.cur[1],'cu',.03);
   }else corners(r).forEach(function(c,i){var p=mark4(c);h+='<circle class="co'+(c.n?' on':'')+(ED.cur&&ED.cur[0]===i?' cu':'')+'" cx="'+p[0]+'" cy="'+p[1]+'" r=".34"/>';});
-  if(SH._h!==h)SH.innerHTML='<svg viewBox="0 0 12 10" aria-hidden="true">'+(SH._h=h)+'</svg>';if(!SH.parentNode)$.bd.appendChild(SH);
-  SH.setAttribute('aria-label',r.n+' 모양 바꾸기. '+(ED.shape==='cell'?'화살표로 칸을 옮기고 스페이스 키로 더하거나 뺍니다':'화살표로 모서리를 고르고 스페이스 키로 깎습니다'));
+  if(SH._h!==h)SH.innerHTML='<svg viewBox="0 0 '+(wl?GC*GU+' '+GR*GU:'12 10')+'" aria-hidden="true">'+(SH._h=h)+'</svg>';if(!SH.parentNode)$.bd.appendChild(SH);
+  SH.setAttribute('aria-label',wl?KN[ED.kind]+' 놓기. 화살표로 선을 옮기고 스페이스 키로 놓거나 지웁니다':r.n+' 모양 바꾸기. '+(ED.shape==='cell'?'화살표로 칸을 옮기고 스페이스 키로 더하거나 뺍니다':'화살표로 모서리를 고르고 스페이스 키로 깎습니다'));
 }
 function mark4(c){var q=CS[c.k];return [lim(c.vx+q[0]*c.n/2,.36,GC-.36),lim(c.vy+q[1]*c.n/2,.36,GR-.36)];}
 function shWire(){
+  function ptOf(e){var B=$.bd.getBoundingClientRect();return [lim((e.clientX-B.left)/B.width*GC,0,GC-.001),lim((e.clientY-B.top)/B.height*GR,0,GR-.001)];}
   function cellOf(e){var B=$.bd.getBoundingClientRect();return [lim(Math.floor((e.clientX-B.left)/B.width*GC),0,GC-1),lim(Math.floor((e.clientY-B.top)/B.height*GR),0,GR-1)];}
   function put(g,x,y){var mine=stAt(byId(ED.rooms,ED.sel),x,y)!=='0';if(mine!==g.add)g.L[x+','+y]=[x,y];}
   SH.addEventListener('pointerdown',function(e){
-    e.stopPropagation();if(!ED||ED.g||e.button)return;ED.cur=null;ED.take=null;var c=cellOf(e);ED.g={sh:1,p:e.pointerId,add:ED.shape==='cell'&&!(stAt(byId(ED.rooms,ED.sel),c[0],c[1])!=='0'),L:{},at:c};
+    e.stopPropagation();if(!ED||ED.g||e.button)return;ED.cur=null;ED.take=null;
+    if(ED.shape==='wall'){var q=ptOf(e);ED.door='';ED.g={sh:1,wl:1,p:e.pointerId,x0:q[0],y0:q[1]};try{SH.setPointerCapture(e.pointerId);}catch(x){}ED.g.t=trace(ED.g,q[0],q[1]);tools();board2();return;}var c=cellOf(e);ED.g={sh:1,p:e.pointerId,add:ED.shape==='cell'&&!(stAt(byId(ED.rooms,ED.sel),c[0],c[1])!=='0'),L:{},at:c};
     try{SH.setPointerCapture(e.pointerId);}catch(x){}if(ED.shape==='cell'){put(ED.g,c[0],c[1]);tools();board2();}});
   SH.addEventListener('pointermove',function(e){
-    e.stopPropagation();var g=ED&&ED.g;if(!g||!g.sh||e.pointerId!==g.p||ED.shape!=='cell')return;var c=cellOf(e),a=g.at,n=Math.max(Math.abs(c[0]-a[0]),Math.abs(c[1]-a[1]));if(!n)return;
+    e.stopPropagation();var g=ED&&ED.g,n;if(!g||!g.sh||e.pointerId!==g.p)return;
+    if(g.wl){var q=ptOf(e),k=JSON.stringify(g.t);g.t=trace(g,q[0],q[1]);if(JSON.stringify(g.t)===k)return;board2();n=g.t.L.length;say(n?KN[ED.kind]+(ED.kind==='D'?josa('문','을','를').slice(1):' '+n+'칸을')+(g.t.add?' 놓는 중입니다.':' 지우는 중입니다.'):g.t.why||'',!n&&!!g.t.why);return;}
+    if(ED.shape!=='cell')return;var c=cellOf(e),a=g.at;n=Math.max(Math.abs(c[0]-a[0]),Math.abs(c[1]-a[1]));if(!n)return;
     for(var i=1;i<=n;i++)put(g,Math.round(a[0]+(c[0]-a[0])*i/n),Math.round(a[1]+(c[1]-a[1])*i/n));g.at=c;board2();var k=Object.keys(g.L).length;say(k+'칸을 '+(g.add?'더하는':'빼는')+' 중입니다.');});
   function end(ok){return function(e){
-    e.stopPropagation();var g=ED&&ED.g;if(!g||!g.sh||e.pointerId!==g.p)return;ED.g=null;if(!ok){paint();say();return;}
+    e.stopPropagation();var g=ED&&ED.g;if(!g||!g.sh||e.pointerId!==g.p)return;ED.g=null;if(!ok){paint();say();return;}if(g.wl){putOn(g.t);return;}
     if(ED.shape==='cell'){paintCells(g.add,Object.keys(g.L).map(function(k){return g.L[k];}));return;}
     var B=$.bd.getBoundingClientRect(),x=(e.clientX-B.left)/B.width*GC,y=(e.clientY-B.top)/B.height*GR,b=null;corners(byId(ED.rooms,ED.sel)).forEach(function(c){var p=mark4(c),d=(p[0]-x)*(p[0]-x)+(p[1]-y)*(p[1]-y);if(d<2&&(!b||d<b.d))b={d:d,c:c};});
     if(b)cutAt(b.c);else say('방 모서리의 동그라미를 눌러 주세요.',true);};}
   SH.addEventListener('pointerup',end(true));SH.addEventListener('pointercancel',end(false));
   SH.addEventListener('keydown',function(e){
     if(!ED||ED.g)return;var K={ArrowLeft:[-1,0],ArrowRight:[1,0],ArrowUp:[0,-1],ArrowDown:[0,1]}[e.key],go=e.key==='Enter'||e.key===' ',r=byId(ED.rooms,ED.sel),c,C;if(!K&&!go)return;e.preventDefault();
+    if(ED.shape==='wall'){   /* ← → 는 같은 방향 선으로, ↑ ↓ 는 가로선과 세로선을 번갈아: 모든 선에 닿음 */
+      var L=lay(),k,t;c=ED.cur;if(!c){t=cells(ED.rooms[0])[0];ED.cur=[ED.kind==='W'?'v':'h',t[0]+(ED.kind==='W'?1:0),t[1]];}
+      else if(K){ED.door='';if(K[0])c[1]=lim(c[1]+K[0],0,c[0]==='h'?GC-1:GC);else if(c[0]==='h'){if(K[1]>0?c[2]<GR:c[2]>0)ED.cur=['v',c[1],K[1]>0?c[2]:c[2]-1];}else ED.cur=['h',Math.min(c[1],GC-1),K[1]>0?c[2]+1:c[2]];}
+      c=ED.cur;k=ek(c[0],c[1],c[2]);if(go){t=canPut(L,k)?{L:[k],add:!own(L.a[ED.kind],k)}:{L:[],why:whyNot(L,k,Math.min(c[1],GC-1),Math.min(c[2],GR-1))};putOn(t);return;}
+      board2();t=wallK(L.m,L.a.W,k);say((c[0]==='h'?'가로선':'세로선')+', 가로 '+(c[1]+1)+', 세로 '+(c[2]+1)+'. '+(own(L.a.D,k)?'문':own(L.a.N,k)?'창문':t===3?'넣은 벽':t?'벽':canPut(L,k)?'벽 없음':'놓을 수 없는 자리'));return;}
     if(ED.shape==='cut'){C=corners(r);if(!C.length)return;if(!ED.cur)ED.cur=[0];else if(K)ED.cur=[(ED.cur[0]+(K[0]+K[1])+C.length)%C.length];c=C[Math.min(ED.cur[0],C.length-1)];
       if(go){cutAt(c);C=corners(byId(ED.rooms,ED.sel));C.some(function(q,i){if(q.k===c.k&&q.vx===c.vx&&q.vy===c.vy){ED.cur=[i];return true;}return false;});board2();}
       else{board2();say({a:'왼쪽 위',b:'오른쪽 위',c:'오른쪽 아래',d:'왼쪽 아래'}[c.k]+' 모서리'+(c.n?', '+c.n+'칸 깎임':'')+'. 가로 '+(c.x+1)+', 세로 '+(c.y+1));}return;}
@@ -668,11 +823,11 @@ function shWire(){
 function stopMsg(s){return s==='self'?'방은 2칸보다 작게 줄일 수 없습니다.':s?josa(s,'이','가')+' 가장 작은 크기라 더 넓힐 수 없습니다. 먼저 그 방을 옮기거나 지워 주세요.':'';}
 function sized(R,id,k,gx,gy){
   var a=copy(R),r=byId(a,id),s1=edge(a,id,k[1]==='w'?'l':'r',k[1]==='w'?r.x-gx:gx-r.x-r.w),s2=edge(a,id,k[0]==='n'?'t':'b',k[0]==='n'?r.y-gy:gy-r.y-r.h);
-  return {a:a,stop:s1&&s1!=='self'?s1:s2||s1};
+  return {a:settle(R,a),stop:s1&&s1!=='self'?s1:s2||s1};
 }
 /* ED: 여는 동안만 있음. base=취소 확인 기준, mk=층마다 기본 배치 바꿀 때 확인 기준
    rooms=지금 보는 층(f)의 방, all={층 번호:방} 집 전체. 방에는 층 번호를 적지 않다가 마칠 때 붙임 */
-var ED=null,EL={},D=null,$={},HS=null,TG=null,SH=null;   /* ED.shape = 모양 바꾸는 중: 'cell' 칸 · 'cut' 모서리. ED.take = 다른 방에서 가져올 칸(단추를 눌러야 반영) */
+var ED=null,EL={},D=null,$={},HS=null,TG=null,SH=null,WL=null;   /* ED.shape = 모양 바꾸는 중: 'cell' 칸 · 'cut' 모서리 · 'wall' 벽 도구(ED.kind = W 벽 · D 문 · N 창문, ED.door = 방금 놓은 문). ED.take = 다른 방에서 가져올 칸(단추를 눌러야 반영) */
 function sig(r){return JSON.stringify(copy(r));}
 function formSig(){return $.nm.value.trim()+'|'+$.ar.value.replace(/\D/g,'');}
 function lv(){ED.all[ED.f]=ED.rooms;return FL.filter(function(f){return own(ED.all,f);});}
@@ -686,7 +841,7 @@ function comma(n){return Number(n).toLocaleString('en-US');}
 function edit(o){
   if(!D)wire();var R=o.rooms?copy(o.rooms):null;Object.keys(EL).forEach(function(k){if(EL[k].parentNode)$.bd.removeChild(EL[k]);delete EL[k];});
   var all={1:[]},L=R?levels(R):[1];if(R)all={};L.forEach(function(f){all[f]=copy(R?onF(R,f):[]).map(function(r){delete r.f;return r;});});
-  ED={o:o,old:!!R,f:L.indexOf(1)<0?L[0]:1,all:all,rooms:[],sel:null,undo:[],panel:'',shape:'',take:null,cur:null,txt:'',txt0:'',err:'',base:'',mk:{},from:document.activeElement,n:Date.now()%1e6,ov:document.documentElement.style.overflow};
+  ED={o:o,old:!!R,f:L.indexOf(1)<0?L[0]:1,all:all,rooms:[],sel:null,undo:[],panel:'',shape:'',take:null,cur:null,kind:'W',door:'',txt:'',txt0:'',err:'',base:'',mk:{},from:document.activeElement,n:Date.now()%1e6,ov:document.documentElement.style.overflow};
   ED.rooms=all[ED.f];if(R){ED.base=esig();L.forEach(function(f){ED.mk[f]=sig(all[f]);});}
   $.nm.value=o.name||'';$.ar.value=o.area?comma(o.area):'';ED.form=formSig();document.documentElement.style.overflow='hidden';show(D);step(R?'edit':'pre');
 }
@@ -711,21 +866,21 @@ function edBack(){   /* 취소 · Esc */
   ask({t:'고친 내용을 버릴까요?',p:ED.old?'배치도가 고치기 전 모습으로 남습니다.':'지금 만들던 배치도가 사라집니다.',a:['계속 고치기'],b:['버리기',edClose],del:true});
 }
 function say(t,bad){$.m.classList.toggle('bad',!!bad);
-  $.m.textContent=t||(ED.shape==='cell'?'빈 칸을 누르면 붙고, 방의 칸을 누르면 빠집니다. 끌면 여러 칸이 한 번에 바뀝니다.':ED.shape?'동그라미를 누르면 그 모서리가 비스듬히 깎입니다. 누를 때마다 더 크게 깎입니다.':ED.panel==='join'?'합칠 방을 배치도에서 누르거나 아래에서 골라 주세요.':!ED.rooms.length?'방이 없습니다. 「방 추가」로 방을 하나 이상 놓으면 완료할 수 있습니다.':ED.sel?(byId(ED.rooms,ED.sel).s?'방을 끌면 옮겨집니다. 크기는 「모양 바꾸기」에서 칸을 더하거나 빼서 바꿉니다.':'방을 끌면 옮겨지고, 파란 모서리를 끌면 크기가 바뀝니다.'):'방을 끌어서 옮기세요. 다른 방 위에 놓으면 두 방의 자리가 바뀝니다.');}
+  $.m.textContent=t||(ED.shape==='wall'?HOWTO[ED.kind]:ED.shape==='cell'?'빈 칸을 누르면 붙고, 방의 칸을 누르면 빠집니다. 끌면 여러 칸이 한 번에 바뀝니다.':ED.shape?'동그라미를 누르면 그 모서리가 비스듬히 깎입니다. 누를 때마다 더 크게 깎입니다.':ED.panel==='join'?'합칠 방을 배치도에서 누르거나 아래에서 골라 주세요.':!ED.rooms.length?'방이 없습니다. 「방 추가」로 방을 하나 이상 놓으면 완료할 수 있습니다.':ED.sel?(byId(ED.rooms,ED.sel).s?'방을 끌면 옮겨집니다. 크기는 「모양 바꾸기」에서 칸을 더하거나 빼서 바꿉니다.':'방을 끌면 옮겨지고, 파란 모서리를 끌면 크기가 바뀝니다.'):'방을 끌어서 옮기세요. 다른 방 위에 놓으면 두 방의 자리가 바뀝니다.');}
 function setBox(e,r){e.style.left=r.x/GC*100+'%';e.style.top=r.y/GR*100+'%';e.style.width=r.w/GC*100+'%';e.style.height=r.h/GR*100+'%';}
-function big(r){var e=EL[r.id];if(!e)return;var c=core(r),k=e.clientWidth/r.w,j=e.clientHeight/r.h;squeeze(e.firstChild,listed(r.n)?0:r.s?c.w*k-6:e.clientWidth-6,r.s?c.h*j-6:e.clientHeight-6);}
+function big(r){var e=EL[r.id];if(!e)return;var c=calm(r),k=e.clientWidth/r.w,j=e.clientHeight/r.h,p=r.s||c!==r;squeeze(e.firstChild,listed(r.n)&&(r.s||c===r)?0:p?c.w*k:e.clientWidth-6,p?c.h*j-6:e.clientHeight-6);}
 /* 네모가 아닌 방의 바깥선 그림(방을 감싸는 네모 안) */
 function outline(r){return '<svg viewBox="0 0 '+r.w+' '+r.h+'" preserveAspectRatio="none" aria-hidden="true"><path d="M'+ring(r).map(function(p){return (p[0]-r.x)+' '+(p[1]-r.y);}).join('L')+'Z"/></svg>';}
 function dress(e,r){   /* 방 단추를 모양대로: 빈 쪽은 눌리지 않게 잘라 내고, 이름은 가장 넓은 자리에 */
-  var k=r.s||'',c,p=e.firstChild.style;if((e._s||'')===k)return;e._s=k;if(e.lastChild!==e.firstChild)e.removeChild(e.lastChild);
+  var k=r.s||'',c=calm(r),p=e.firstChild.style,z=k+(c===r||(r.s&&c===core(r))?'':'|'+[r.w,r.h,c.x-r.x,c.y-r.y,c.w,c.h]);if((e._s||'')===z)return;e._s=z;if(e.lastChild!==e.firstChild)e.removeChild(e.lastChild);
   e.style.clipPath=k?'polygon('+ring(r).map(function(p){return r2((p[0]-r.x)/r.w*100)+'% '+r2((p[1]-r.y)/r.h*100)+'%';}).join(',')+')':'';
-  if(k){e.insertAdjacentHTML('beforeend',outline(r));c=core(r);p.left=r2((c.x-r.x+c.w/2)/r.w*100)+'%';p.top=r2((c.y-r.y+c.h/2)/r.h*100)+'%';p.width=r2(c.w/r.w*100)+'%';}else p.left=p.top=p.width='';}
+  if(k){e.insertAdjacentHTML('beforeend',outline(r));}if(k||c!==r){p.left=r2((c.x-r.x+c.w/2)/r.w*100)+'%';p.top=r2((c.y-r.y+c.h/2)/r.h*100)+'%';p.width=r2(c.w/r.w*100)+'%';}else p.left=p.top=p.width='';}
 function paint(){   /* 요소를 다시 만들지 않고 고쳐 그림: 끄는 중에도 초점 · 손가락이 끊기지 않음 */
   Object.keys(EL).forEach(function(id){if(!byId(ED.rooms,id)){if(EL[id].parentNode)$.bd.removeChild(EL[id]);delete EL[id];}});
-  if(ED.shape&&!byId(ED.rooms,ED.sel))ED.shape='';
+  if(ED.shape==='wall'?!ED.rooms.length:ED.shape&&!byId(ED.rooms,ED.sel))ED.shape='';
   ED.rooms.forEach(function(r){
-    var e=EL[r.id],c=core(r);if(!e){e=EL[r.id]=document.createElement('button');e.type='button';e.innerHTML='<span></span>';e.setAttribute('data-r',r.id);$.bd.appendChild(e);}
-    e.className='fp-er'+(wet(r.n)?' wet':'')+(r.s?' shp':'')+(c.w<3||c.h<3?' sm':'');setBox(e,r);dress(e,r);e.style.transform='';e.firstChild.textContent=r.n;big(r);
+    var e=EL[r.id],c=calm(r);if(!e){e=EL[r.id]=document.createElement('button');e.type='button';e.innerHTML='<span></span>';e.setAttribute('data-r',r.id);$.bd.appendChild(e);}
+    e.className='fp-er'+(wet(r.n)?' wet':'')+(r.s?' shp':c!==r?' wld':'')+(c.w<3||c.h<3?' sm':'');setBox(e,r);dress(e,r);e.style.transform='';e.firstChild.textContent=r.n;big(r);
     e.setAttribute('aria-pressed',r.id===ED.sel);e.setAttribute('aria-label',r.n+', 가로 '+r.w+'칸 세로 '+r.h+'칸'+(r.s?', 네모가 아닌 모양':'')+'. 화살표로 옮기기, Shift와 화살표로 크기, Delete로 삭제');});
   handles();tools();floors();board2();$.ok.disabled=!ED.rooms.length&&lv().length<2;
 }
@@ -746,9 +901,11 @@ function delFloor(){
 function toFloor(f){
   var r=byId(ED.rooms,ED.sel),T=ED.all[f],t;if(!r||!T)return;
   if(!MANY[r.n]&&T.some(function(q){return fold(q.n)===fold(r.n);})){ED.panel='';paint();say(FK[f]+'에는 이미 '+josa(r.n,'이','가')+' 있습니다. 먼저 이름을 바꿔 주세요.',true);return;}
-  t=ws({id:r.id,n:r.n,x:r.x,y:r.y,w:r.w,h:r.h},r);if(T.some(function(q){return meet(q,t);})){t=r.s&&same4(t,T);if(!t){var c=core(r);t=room4(r.n,T,[[c.w,c.h]].filter(function(z){return z[0]>1&&z[1]>1;}));}}
+  t=ws({id:r.id,n:r.n,x:r.x,y:r.y,w:r.w,h:r.h},r);if(r.b)bear(t,inn(r).concat(outer(r)));if(T.some(function(q){return meet(q,t);})){t=r.s&&same4(t,T);if(!t){var c=core(r);t=room4(r.n,T,[[c.w,c.h]].filter(function(z){return z[0]>1&&z[1]>1;}));if(t)bear(t,inn(r).map(function(e){return [e[0],e[1],e[2]+t.x-c.x,e[3]+t.y-c.y,e[4]];}));}}
   if(!t){ED.panel='';paint();say(FK[f]+'에 빈 칸이 없습니다. 그 층의 방을 줄이거나 지운 다음 옮겨 주세요.',true);return;}
-  t.id=r.id;keep1();ED.rooms=ED.rooms.filter(function(q){return q!==r;});lv();ED.all[f]=T.concat(t);sw(f);ED.sel=t.id;paint();say(josa(r.n,'을','를')+' '+FK[f]+(f===9?'으로':f===0?'로':'으로')+' 옮겼습니다.'+(r.s&&!t.s?' 자리가 좁아 네모로 바꿨습니다.':''));$.b.scrollTop=0;if(EL[t.id])EL[t.id].focus({preventScroll:true});}
+  t.id=r.id;keep1();var n0=tally(ED.rooms).map(function(n,i){return n+tally(T)[i];}),rest=copy(ED.rooms).filter(function(q){return q.id!==r.id;}),G;ED.rooms=rest=settle(ED.rooms,rest);lv();ED.all[f]=fix(copy(T).concat(t));G=tally(rest);G=tally(ED.all[f]).map(function(n,i){return n0[i]-n-G[i];});sw(f);ED.sel=t.id;paint();say(josa(r.n,'을','를')+' '+FK[f]+(f===9?'으로':f===0?'로':'으로')+' 옮겼습니다.'+(r.s&&!t.s?' 자리가 좁아 네모로 바꿨습니다.':'')+(goneTxt(G)?' '+goneTxt(G):''));$.b.scrollTop=0;if(EL[t.id])EL[t.id].focus({preventScroll:true});}
+/* 바깥벽(옆이 빈 자리)에 있는 그 방의 문 · 창문 */
+function outer(r){var m=cmap(ED.rooms),a=abs(ED.rooms),o=[];['D','N'].forEach(function(t){Object.keys(a[t]).forEach(function(k){var e=ep(k),s=sides(m,e);if((s[0]===r&&!s[1])||(s[1]===r&&!s[0]))o.push([t].concat(e,a[t][k]));});});return o;}
 /* 손잡이: 누르는 자리 44px. 방 안쪽을 덜 가리게 바깥쪽으로 치우치고, 판 가장자리에서는 안으로 당김 */
 function handles(){
   var r=ED.sel&&byId(ED.rooms,ED.sel),B=$.bd.getBoundingClientRect(),cw=B.width/GC,ch=B.height/GR,pad=12;
@@ -763,6 +920,11 @@ function tools(){
     h='<div class="fp-names"><h3>'+(ad?'추가할 층 고르기':esc(josa(r.n,'을','를'))+' 옮길 층 고르기')+'<button type="button" class="fp-b2" data-e="shut">닫기</button></h3><div>'+FL.filter(function(f){return ad?L.indexOf(f)<0:L.indexOf(f)>=0&&f!==ED.f;}).map(function(f){return '<button type="button" data-l="'+f+'">'+FK[f]+'</button>';}).join('')+'</div></div>';
   }else if(ED.panel==='join'){var N=beside(r);
     h='<div class="fp-names"><h3>'+esc(josa(r.n,'과','와'))+' 합칠 방 고르기<button type="button" class="fp-b2" data-e="shut">닫기</button></h3><p>'+(N.length?'떨어진 방은 「모양 바꾸기」로 사이의 칸을 먼저 채우면 합칠 수 있습니다.':'맞닿은 방이 없습니다. 방을 옮겨 붙이거나 「모양 바꾸기」로 사이의 칸을 먼저 채워 주세요.')+'</p><div>'+N.map(function(o){return '<button type="button" data-j="'+esc(o.id)+'">'+esc(o.n+(N.some(function(q){return q!==o&&q.n===o.n;})?' ('+side(r,o)+')':''))+'</button>';}).join('')+'</div></div>';
+  }else if(ED.shape==='wall'){var W3=tally(ED.rooms)['WDN'.indexOf(ED.kind)];
+    h='<div class="fp-et" role="group" aria-label="놓을 것">'+['W','D','N'].map(function(k){return '<button type="button" class="fp-b2 fp-grow" data-e="k'+k+'" aria-pressed="'+(ED.kind===k)+'">'+KN[k]+'</button>';}).join('')+'</div>'+
+      (ED.kind==='D'&&ED.door&&own(abs(ED.rooms).D,ED.door)?'<div class="fp-et"><button type="button" class="fp-b2 fp-grow" data-e="turn">문 방향 바꾸기</button></div>':'')+
+      '<div class="fp-et"><button type="button" class="fp-b2 fp-grow" data-e="undo"'+(ED.undo.length?'':' disabled')+'>되돌리기</button><button type="button" class="fp-b2 fp-grow" data-e="wipe"'+(W3?'':' disabled')+'>넣은 '+KN[ED.kind]+' 모두 지우기</button></div>'+
+      '<div class="fp-et"><button type="button" class="fp-b2 fp-grow fp-main" data-e="wlend">끝내기</button></div>';
   }else if(ED.shape&&r){
     h='<div class="fp-et"><b>'+esc(r.n)+' 모양</b><button type="button" class="fp-b2" data-e="cell" aria-pressed="'+(ED.shape==='cell')+'">칸 더하고 빼기</button><button type="button" class="fp-b2" data-e="cut" aria-pressed="'+(ED.shape==='cut')+'">모서리 깎기</button></div>'+
       (ED.take?'<div class="fp-et"><button type="button" class="fp-b2 fp-grow fp-main" data-e="take">'+esc(ED.take.who)+'에서 '+ED.take.n+'칸 가져오기</button></div>':'')+
@@ -773,7 +935,7 @@ function tools(){
       '<div class="fp-ty"><label for="fpTy">직접 적기</label><div><input id="fpTy" maxlength="40" autocomplete="off" enterkeyhint="done" placeholder="예: 아이방" aria-describedby="fpTyE"><button type="button" class="fp-b2" data-e="type">'+(ED.panel==='name'?'바꾸기':'추가')+'</button></div><p id="fpTyE" role="alert"></p></div>';
   }else h='<div class="fp-et'+(r&&lv().length>1?' fp-e3':'')+'">'+(r?'<b>'+esc(r.n)+'</b><button type="button" class="fp-b2" data-e="name">이름 바꾸기</button>'+(lv().length>1?'<button type="button" class="fp-b2" data-e="mv">층 옮기기</button>':'')+'<button type="button" class="fp-b2 fp-del" data-e="del">삭제</button>':'<p>방을 누르면 이름과 모양을 바꾸거나 지울 수 있습니다.</p>'+(ED.f!==1&&lv().length>1?'<button type="button" class="fp-b2 fp-del" data-e="fdel">'+FK[ED.f]+' 지우기</button>':''))+'</div>'+
     (r?'<div class="fp-et"><button type="button" class="fp-b2 fp-grow" data-e="shape">모양 바꾸기</button><button type="button" class="fp-b2 fp-grow" data-e="join">옆 방과 합치기</button></div>':'')+
-    '<div class="fp-et"><button type="button" class="fp-b2 fp-grow" data-e="add">+ 방 추가</button><button type="button" class="fp-b2 fp-grow" data-e="undo"'+(ED.undo.length?'':' disabled')+'>되돌리기</button></div>';
+    '<div class="fp-et"><button type="button" class="fp-b2 fp-grow" data-e="add">+ 방 추가</button><button type="button" class="fp-b2 fp-grow" data-e="wall"'+(ED.rooms.length?'':' disabled')+'>벽·문·창문</button><button type="button" class="fp-b2 fp-grow" data-e="undo"'+(ED.undo.length?'':' disabled')+'>되돌리기</button></div>';
   if($.h!==h||!$.tl.firstChild)$.tl.innerHTML=$.h=h;
   var i=$.tl.querySelector('#fpTy');if(!i){$.b.classList.remove('kb');return;}if(i.value!==ED.txt)i.value=ED.txt;$.tl.querySelector('#fpTyE').textContent=ED.err;
 }
@@ -800,7 +962,8 @@ var FULL='빈 칸이 없습니다. 방 크기를 줄이거나 필요 없는 방�
 function panel(k){var r=k==='name'&&byId(ED.rooms,ED.sel);ED.panel=k;ED.txt=ED.txt0=r?r.n:'';ED.err='';tools();say();if(k){$.tl.scrollIntoView({block:'nearest'});var b=$.tl.querySelector('[data-n]:not([disabled]),[data-l],[data-j]');if(b)b.focus({preventScroll:true});}}
 function focusTool(k){var b=k==='floor'?$.fl.querySelector('[data-f=add]'):$.tl.querySelector('[data-e="'+k+'"]:not([disabled])')||$.tl.querySelector('[data-e=add]');if(b)b.focus({preventScroll:true});}
 function pick(id){if(ED.sel===id)return;ED.sel=id;if(ED.panel!=='add')ED.panel='';ED.shape='';ED.take=null;paint();say();}
-function commit(R,msg){   /* 바뀐 것이 있을 때만 되돌리기 목록에 쌓음 */
+function commit(R,msg,raw){   /* 바뀐 것이 있을 때만 되돌리기 목록에 쌓음. raw 1 = 벽 도구(제자리 찾기를 하지 않음) · 2 = 빠진 벽을 알리지 않음 */
+  if(raw!==1){R=settle(ED.rooms,R);var x=raw?'':goneTxt(GONE);if(x)msg=(msg?msg+' ':'')+x;}
   if(sig(R)!==sig(ED.rooms)){keep1();ED.rooms=R;}ED.take=null;
   if(!byId(ED.rooms,ED.sel))ED.sel=null;paint();say(msg);
 }
@@ -810,14 +973,14 @@ function room4(n,T,Z){   /* 새 방 자리: 3×3부터 2×2까지 빈 곳 찾기
   for(var i=0;i<S.length;i++)for(var y=0;y<=GR-S[i][1];y++)for(var x=0;x<=GC-S[i][0];x++){var t={id:'n'+(ED.n++),n:n,x:x,y:y,w:S[i][0],h:S[i][1]};if(!T.some(function(r){return meet(r,t);}))return t;}
   return null;
 }
-function del(){var r=byId(ED.rooms,ED.sel);if(!r)return;commit(ED.rooms.filter(function(q){return q.id!==r.id;}),ED.rooms.length>1?josa(r.n,'을','를')+' 지웠습니다. 「되돌리기」로 되살릴 수 있습니다.':'');focusTool('undo');}
+function del(){var r=byId(ED.rooms,ED.sel);if(!r)return;commit(ED.rooms.filter(function(q){return q.id!==r.id;}),ED.rooms.length>1?josa(r.n,'을','를')+' 지웠습니다. 「되돌리기」로 되살릴 수 있습니다.':'',2);focusTool('undo');}
 function wire(){
   D=document.createElement('dialog');D.className='fp-ed fp-root';D.id='fpEd';D.setAttribute('aria-labelledby','fpEdT');
   D.innerHTML='<div class="fp-eh"><button type="button" data-x="no">취소</button><h2 id="fpEdT" tabindex="-1"></h2><button type="button" data-x="ok">완료</button></div><div class="fp-eb"><div class="fp-pre"></div><div class="fp-wk"><div class="fp-ft" role="group" aria-label="층"></div><div class="fp-bd" role="group" aria-label="배치도 판. 가로 12칸, 세로 10칸"></div><p class="fp-em" role="status"></p><div class="fp-tl"></div>'+
     '<div class="fp-fl"><label>배치도 이름<input data-x="nm" maxlength="20" autocomplete="off"></label><label>면적 (sq ft, 선택)<input data-x="ar" inputmode="numeric" maxlength="7" autocomplete="off" placeholder="예: 1,100"></label></div><button type="button" class="fp-b2 fp-again" data-x="re">기본 배치 다시 고르기</button></div></div>';
   document.body.appendChild(D);
   ['no','ok','nm','ar','re'].forEach(function(k){$[k]=D.querySelector('[data-x='+k+']');});$.t=D.querySelector('h2');$.b=D.querySelector('.fp-eb');$.pre=D.querySelector('.fp-pre');$.wk=D.querySelector('.fp-wk');$.bd=D.querySelector('.fp-bd');$.fl=D.querySelector('.fp-ft');$.m=D.querySelector('.fp-em');$.tl=D.querySelector('.fp-tl');
-  HS=['nw','ne','sw','se'].map(function(k){var e=document.createElement('div');e.className='fp-hd4';e.setAttribute('data-h',k);e.setAttribute('aria-hidden','true');return e;});TG=document.createElement('div');TG.className='fp-tg';SH=document.createElement('div');SH.className='fp-sh';SH.tabIndex=0;SH.setAttribute('role','application');shWire();
+  HS=['nw','ne','sw','se'].map(function(k){var e=document.createElement('div');e.className='fp-hd4';e.setAttribute('data-h',k);e.setAttribute('aria-hidden','true');return e;});TG=document.createElement('div');TG.className='fp-tg';SH=document.createElement('div');SH.className='fp-sh';SH.tabIndex=0;SH.setAttribute('role','application');WL=document.createElement('div');WL.className='fp-wv';shWire();
   var bd=$.bd;
   /* 손가락 · 마우스 */
   bd.addEventListener('pointerdown',function(e){
@@ -826,7 +989,7 @@ function wire(){
     ED.g={p:e.pointerId,h:h&&h.getAttribute('data-h'),id:id,x:e.clientX,y:e.clientY,cw:B.width/GC,ch:B.height/GR,B:B,on:false,d:null};try{(h||b).setPointerCapture(e.pointerId);}catch(x){}});
   bd.addEventListener('pointermove',function(e){
     var g=ED&&ED.g;if(!g||e.pointerId!==g.p)return;var dx=e.clientX-g.x,dy=e.clientY-g.y;
-    if(ED.panel==='join')return;if(!g.on){if(Math.abs(dx)+Math.abs(dy)<5)return;g.on=true;if(ED.sel!==g.id)pick(g.id);if(!g.h){EL[g.id].classList.add('drag');HS.forEach(function(q){if(q.parentNode)bd.removeChild(q);});}}
+    if(ED.panel==='join')return;if(!g.on){if(Math.abs(dx)+Math.abs(dy)<5)return;g.on=true;if(ED.sel!==g.id)pick(g.id);if(!g.h){board3(g.id);EL[g.id].classList.add('drag');HS.forEach(function(q){if(q.parentNode)bd.removeChild(q);});}}
     var r=byId(ED.rooms,g.id);
     if(g.h){
       var gx=Math.round((g.h[1]==='w'?r.x:r.x+r.w)+dx/g.cw),gy=Math.round((g.h[0]==='n'?r.y:r.y+r.h)+dy/g.ch),key=gx+','+gy;if(key===g.key)return;g.key=key;
@@ -858,7 +1021,7 @@ function wire(){
   /* 단추 */
   $.fl.addEventListener('click',function(e){var b=e.target.closest('[data-f]'),f=b&&b.getAttribute('data-f');if(!b||ED.g)return;
     if(f==='add'){ED.sel=null;ED.panel='floor';paint();panel('floor');return;}
-    if(+f!==ED.f){sw(+f);paint();say();b=$.fl.querySelector('[data-f="'+f+'"]');if(b)b.focus({preventScroll:true});}});
+    if(+f!==ED.f){var wl=ED.shape==='wall';sw(+f);if(wl)ED.shape='wall';ED.cur=null;ED.door='';paint();say();b=$.fl.querySelector('[data-f="'+f+'"]');if(b)b.focus({preventScroll:true});}});
   $.tl.addEventListener('click',function(e){
     var b=e.target.closest('button');if(!b)return;var k=b.getAttribute('data-e'),n=b.getAttribute('data-n'),l=b.getAttribute('data-l'),j=b.getAttribute('data-j');
     if(k==='shut'){var w=ED.panel;panel('');focusTool(w);}
@@ -868,7 +1031,11 @@ function wire(){
     else if(j)join(j);
     else if(k==='shape')shaping('cell');
     else if(k==='cell'||k==='cut')shaping(k);
-    else if(k==='shend')shaping('');
+    else if(k==='shend'||k==='wlend')shaping('');
+    else if(k==='wall')shaping('wall');
+    else if(/^k[WDN]$/.test(k)){ED.kind=k[1];ED.door='';ED.cur=null;paint();say();focusTool(k);}
+    else if(k==='wipe'){wipe();focusTool('undo');}
+    else if(k==='turn'){turn();focusTool('turn');}
     else if(k==='sq'){square();focusTool('undo');}
     else if(k==='take'){if(ED.take){var T=ED.take;commit(swapIn(T.L),T.who+'에서 '+T.n+'칸을 가져왔습니다.');focusTool('undo');}}
     else if(k==='join')panel('join');
@@ -920,7 +1087,7 @@ var CSS='.fp-root{--n:#0E2350;--n2:#16346E;--bl:#2563EB;--ink:#14192A;--ink2:#5A
 '.fp-stage>.fp-svg{position:absolute;inset:0;width:100%;height:100%;display:block}.fp-stage.fp-aim{cursor:crosshair}'+
 '.fp-rn{position:absolute;transform:translate(-50%,-50%);font-size:12px;line-height:14px;text-align:center;color:var(--ink2);pointer-events:none}.fp-rn.fp-tiny{font-size:11px;letter-spacing:-.03em}'+
 '.fp-fls{display:grid;gap:20px}dialog.fp-root .fp-fh,.fp-root .fp-fh,.fp-fh{margin:0 0 6px;padding:0 4px;font-size:15px;line-height:22px;font-weight:700;letter-spacing:-.02em;color:var(--n)}'+
-'.fp-w1,.fp-w2{fill:none;stroke:var(--n)}.fp-w1{stroke-width:7}.fp-w2{stroke-width:3.5}'+
+'.fp-w1,.fp-w2,.fp-dl,.fp-da{fill:none;stroke:var(--n)}.fp-w1{stroke-width:7}.fp-w2{stroke-width:3.5}.fp-wi{fill:none;stroke:#fff;stroke-width:3.4}.fp-dl{stroke-width:2.4}.fp-da{stroke-width:1.2;opacity:.6}'+
 '.fp-r{fill:#fff}.fp-r.wet{fill:var(--soft)}.fp-r.wn{fill:var(--wn-bg)}.fp-r.bad{fill:var(--red-bg)}.fp-r.hl{fill:var(--bl);fill-opacity:.1}.fp-mini .fp-w1{stroke-width:9}.fp-mini .fp-w2{stroke-width:5}'+
 /* 핀 */
 '.fp-stage .fp-pin{position:absolute;width:48px;height:48px;min-width:0;min-height:0;margin:-24px 0 0 -24px;padding:0;border:0;background:none;color:inherit;font:inherit;letter-spacing:inherit;display:grid;place-items:center;z-index:2;cursor:pointer;-webkit-tap-highlight-color:transparent}'+
@@ -959,6 +1126,9 @@ var CSS='.fp-root{--n:#0E2350;--n2:#16346E;--bl:#2563EB;--ink:#14192A;--ink2:#5A
 'dialog.fp-root .fp-er.shp{background:none!important;box-shadow:none!important}.fp-er.shp span{position:absolute;z-index:1;transform:translate(-50%,-50%);padding:0 3px}.fp-er.shp svg,.fp-tg svg{position:absolute;inset:0;width:100%;height:100%;overflow:visible}.fp-er.shp path{fill:#fff;stroke:var(--n);stroke-width:3px;vector-effect:non-scaling-stroke}.fp-er.shp.wet path{fill:var(--line)}.fp-er.shp[aria-pressed=true] path{stroke:var(--bl);stroke-width:4.5px}.fp-er.shp.no path{fill:var(--red-bg);stroke:var(--red)}.fp-er.shp:focus-visible path{stroke:var(--gold);stroke-width:7px}'+
 /* 모양 바꾸기: 다른 방은 흐리게, 더할 수 있는 칸에 + */
 '.fp-bd.fp-on .fp-er:not([aria-pressed=true]){opacity:.5}.fp-sh{position:absolute;inset:0;z-index:8;touch-action:none;cursor:pointer;outline-offset:3px}.fp-sh svg{display:block;width:100%;height:100%;overflow:visible}.fp-sh :is(path,rect,circle){fill:none;stroke:var(--bl);vector-effect:non-scaling-stroke}.fp-sh .gr{stroke-width:1px;opacity:.4}.fp-sh .pl{fill:rgba(37,99,235,.1);stroke:none}.fp-sh .ps{stroke-width:2px;stroke-linecap:round}.fp-sh .ad{fill:rgba(37,99,235,.1);stroke-width:2px}.fp-sh .rm{fill:var(--soft);stroke:var(--red);stroke-width:2px;stroke-dasharray:4 3}.fp-sh .tk{fill:rgba(37,99,235,.1);stroke-width:2px;stroke-dasharray:4 3}.fp-sh .cu{stroke:var(--gold);stroke-width:3px}.fp-sh .co{fill:#fff;stroke-width:3px}.fp-sh .co.on{fill:var(--bl)}.fp-sh .co.cu{stroke:var(--gold)}'+
+/* 벽 · 문 · 창문 */
+'.fp-wv{position:absolute;inset:0;z-index:5;pointer-events:none}.fp-wv svg{display:block;width:100%;height:100%;overflow:visible}.fp-gp{fill:none;stroke:#fff;stroke-width:5}dialog.fp-root .fp-wm .fp-er,dialog.fp-root .fp-wm .fp-er[aria-pressed=true]{box-shadow:none}.fp-wm .fp-er.shp path{stroke:none}.fp-wm .fp-sh{cursor:crosshair}'+
+'.fp-sh .op{stroke-width:2px;stroke-dasharray:2 5;stroke-linecap:round}.fp-sh .mw{stroke-width:4px}.fp-sh .nw{stroke-width:7px;opacity:.75;stroke-linecap:round}.fp-sh .er{stroke:var(--red);stroke-width:5px;stroke-dasharray:4 3}.fp-sh .on{stroke-width:2px;fill:rgba(37,99,235,.1)}.fp-er.wld span{position:absolute;z-index:1;transform:translate(-50%,-50%);padding:0 3px}'+
 '.fp-root .fp-b2.fp-main{background:var(--n);color:#fff}.fp-root .fp-b2.fp-main:active{background:var(--n2)}'+
 '.fp-tg.shp{border:0;background:none}.fp-tg path{fill:rgba(37,99,235,.1);stroke:var(--bl);stroke-width:2px;stroke-dasharray:6 4;vector-effect:non-scaling-stroke}.fp-tg.no path{fill:none;stroke:var(--red)}'+
 '.fp-tg{position:absolute;z-index:6;pointer-events:none;border:2px dashed var(--bl);background:rgba(37,99,235,.1)}.fp-tg.no{border-color:var(--red);background:none}'+
@@ -976,6 +1146,6 @@ var st=document.createElement('style');st.id='fp-css';st.textContent=CSS;(docume
 
 window.HHCFloor={read:read,rooms:rooms,out:out,bare:bare,roomAt:roomAt,roomFor:roomFor,canon:canon,listed:listed,at:at,pin:pin,levels:levels,multi:multi,storey:storey,floorIn:floorIn,floorEn:floorEn,toks:toks,mirror:mirror,twin:twin,enName:enName,FK:FK,FE:FE,spot:spot,into:into,carry:carry,fits:fits,seat:seat,nameFor:nameFor,fromNames:fromNames,byName:byName,byLoc:byLoc,sameLoc:sameLoc,pinsOf:pinsOf,keep:keep,
   condoKey:condoKey,unitKey:unitKey,sameLine:sameLine,home:home,street:street,area:area,josa:josa,WARN:WARN,
-  mini:mini,stage:stage,edit:edit,ask:ask,fit:fit,report:report,select:select,_t:{build:build,PRE:PRE,preRooms:preRooms,enName:enName,split1:split1,house:house,ring:ring,core:core,cells:cells,toRoom:toRoom,plus:plus,minus:minus,fault:fault,corners:corners,trim:trim,meet:meet}};
+  mini:mini,stage:stage,edit:edit,ask:ask,fit:fit,report:report,select:select,_t:{build:build,PRE:PRE,preRooms:preRooms,enName:enName,split1:split1,house:house,ring:ring,core:core,cells:cells,toRoom:toRoom,plus:plus,minus:minus,fault:fault,corners:corners,trim:trim,meet:meet,abs:abs,cmap:cmap,sides:sides,wallK:wallK,assign:assign,settle:settle,calm:calm,inn:inn,dec:dec,enc:enc,swing:swing,moved2:moved2,edge:edge,plan:plan}};
 try{window.dispatchEvent(new Event('hhcfloor'));}catch(e){}
 })();
