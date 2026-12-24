@@ -7336,23 +7336,25 @@ window.editReport=async function(id){
     currentEditId=id; // 수정 모드 확정 (로드 중 오류나 타이밍과 무관하게 신규 저장 중복 방지)
     updateEditTag();
     switchView('form');
+    window.__edOpen=1;   /* 2026-12-24 저장본을 여는 중 — 아래 switchReportType 이 currentEditId 를 잠깐 비우므로, 그 사이 「빠른 보고서」 자동값 · 「열교환기 냉각편차」 자동 추가가 새 보고서로 잘못 알고 넣지 않게 */
+    var _ld=function(f){setTimeout(function(){try{f();}finally{window.__edOpen=0;}},150);};
     if(data.type==='install'){
       switchReportType('install');
-      setTimeout(function(){loadIntoInstallForm(data);},150);
+      _ld(function(){loadIntoInstallForm(data);});
     }else if(data.type==='washer'||data.type==='hood'){
       switchReportType(data.type);
-      setTimeout(function(){loadIntoWasherForm(data);},150);
+      _ld(function(){loadIntoWasherForm(data);});
     }else if(data.type==='fabric'){
       switchReportType('fabric');
-      setTimeout(function(){loadIntoFabricForm(data);},150);
+      _ld(function(){loadIntoFabricForm(data);});
     }else if(data.type==='dispatch'){
       switchReportType('dispatch');
-      setTimeout(function(){loadIntoForm(data);},150);
+      _ld(function(){loadIntoForm(data);});
     }else{
       switchReportType('inspect');
-      setTimeout(function(){loadIntoForm(data);},150);
+      _ld(function(){loadIntoForm(data);});
     }
-  }catch(e){toast('로드 실패: '+e.message);}
+  }catch(e){window.__edOpen=0;toast('로드 실패: '+e.message);}
 };
 window.delReport=async function(id){
   if(!confirm('삭제하시겠습니까?'))return;
@@ -7750,6 +7752,8 @@ document.addEventListener('input',function(e){if(e.target.closest&&e.target.clos
 document.addEventListener('change',function(e){if(e.target.closest&&e.target.closest('#view-form'))window.__scheduleDraft();});
 setInterval(function(){if(!currentEditId)saveDraft();},15000);
 
+/* 2026-12-24 예전 화면(hhc_m58='0')에서 에어컨 측정값이 든 임시저장 · 복제를 불러올 때 「빠른 보고서」가 판정을 정상으로, 드레인을 주의로 덮어쓰지 않게 (loadIntoForm 까지만 막음) */
+function _keepVals(rt,d){if(rt==='inspect'&&(d.coolUnits||[]).length&&!(window.__m58&&window.__m58.enabled()))window.__edOpen=1;}
 function restoreDraftBanner(){
   var raw;try{raw=localStorage.getItem(DRAFT_KEY);}catch(e){return;}
   if(!raw)return;
@@ -7764,8 +7768,10 @@ function restoreDraftBanner(){
   document.getElementById('rb-cont').onclick=function(){
     banner.remove();
     var rt=d._reportType||'inspect';
+    _keepVals(rt,d);
     switchReportType(rt);
     setTimeout(function(){
+      window.__edOpen=0;
       if(rt==='install')loadIntoInstallForm(d);else if(isWFam(rt))loadIntoWasherForm(d);else if(rt==='fabric')loadIntoFabricForm(d);else loadIntoForm(d);
       currentEditId=null; // 임시저장 복구 → 새 보고서로 저장
       updateEditTag();
@@ -7784,8 +7790,10 @@ window.__cloneReport=function(id){
   var r=allReports.find(function(x){return x._id===id;});
   if(!r){toast('보고서를 찾을 수 없습니다');return;}
   var rt=r.type==='install'?'install':(isWFam(r.type)?r.type:(r.type==='fabric'?'fabric':(r.type==='dispatch'?'dispatch':'inspect')));
+  _keepVals(rt,r);
   switchView('form');switchReportType(rt);
   setTimeout(function(){
+    window.__edOpen=0;
     if(rt==='install')loadIntoInstallForm(r);else if(isWFam(rt))loadIntoWasherForm(r);else if(rt==='fabric')loadIntoFabricForm(Object.assign({},r,{_id:null,fbPhotos:[]}));else loadIntoForm(Object.assign({},r,{verdict:''}));   // 한 줄 설명은 그 점검에만 맞는 말이라 옮기지 않음 (m58)
     currentEditId=null; // 새 보고서로 저장
     updateEditTag();
@@ -12570,7 +12578,7 @@ body.m38q .m38-drain{display:block}
     if(p.on!==q.on||p.note!==q.note||p.title!==q.title||p.desc!==q.desc){if(p.on)dWrite(q,false,!was);else if(was)dOff();dDone();}
     dMemoSync();sumDrain();
   }
-  window.__m38drain={name:DN,read:dRead,add:dAdd,off:dOff,
+  window.__m38drain={name:DN,read:dRead,add:dAdd,off:dOff,reset:function(){DST={};},
     get:function(){dRead();var U=units(),c=dItem(),R=dRecs(),p=drainPlan(),O=U.filter(function(u){return st(u).on;});
       return {on:dBad()||R.length>0||dPhRows().length>0,item:dBad()?{el:c,note:dNote(),st:c._statusSel.value}:null,rec:R[0]?{el:R[0],d:R[0]._getRecData()}:null,recs:R.length,plan:p,edited:dEdited(),
         units:U.map(function(u){return {lbl:u.lbl,name:uName(u),on:st(u).on};}),rs:RS.map(function(r){return [r[0],r[1],O.length>0&&O.some(function(u){return st(u).r[r[0]];})];}),
@@ -12655,7 +12663,7 @@ body.m38q .m38-drain{display:block}
   }
 
   /* 새 보고서 · 보고서 종류 바꾸기 · 저장된 보고서 열기 */
-  function follow(fromNew){setTimeout(function(){setQuick(RT()==='inspect'&&!EDIT()&&!window.__m58ed&&pref(),true);   /* m58ed: 저장된 보고서를 여는 중 */ensureDefBtn();},fromNew?260:120);}
+  function follow(fromNew){setTimeout(function(){setQuick(RT()==='inspect'&&!EDIT()&&!window.__edOpen&&!window.__m58ed&&pref(),true);   /* edOpen · m58ed: 저장된 보고서를 여는 중 */ensureDefBtn();},fromNew?260:120);}
   var _nr=window.newReport;if(typeof _nr==='function')window.newReport=function(){var r=_nr.apply(this,arguments);DST={};coolSkip={};follow(true);return r;};
   var _sw=window.switchReportType;if(typeof _sw==='function')window.switchReportType=function(){var r=_sw.apply(this,arguments);follow(false);return r;};
   var _lf=window.loadIntoForm;if(typeof _lf==='function')window.loadIntoForm=function(){var r=_lf.apply(this,arguments);DST={};setTimeout(function(){setQuick(false,true);},150);return r;};
@@ -13699,6 +13707,7 @@ body .phm-bg{z-index:9700}
   /* 2026-12-01 대표님 요청: 「열교환기 냉각편차」 항목은 늘 보이게 — 항목이 담겨 있는데 이 항목이 없으면 정상으로 하나 더함(기본 묶음 적용 전에는 건드리지 않음) */
   var ALWAYS=[['열교환·성능','열교환기 냉각편차','이상 없음']];
   function ensureItems(){
+    try{if(currentEditId||window.__edOpen)return;}catch(e){}   /* 2026-12-24 저장된 보고서는 열기만 해도 항목이 늘지 않게 — 새 보고서에만 더함 */
     var cs=cards();if(!cs.length||typeof addResultRow!=='function')return;
     var add=ALWAYS.filter(function(a){return !cs.some(function(c){return c._nameInp.value.replace(/\s+/g,'')===a[1].replace(/\s+/g,'');});});
     if(!add.length)return;
@@ -18097,9 +18106,9 @@ body:has(.m58-ov.on) #hhcAuthChip{display:none!important}
   /* 다른 보고서를 열면 펼친 것 · 자동 문장 상태를 처음으로 */
   (function hook(n){var f=window.loadIntoForm,nr=window.newReport,ed=window.editReport;if(typeof f!=='function'||typeof nr!=='function'||typeof ed!=='function'){if(n<80)setTimeout(function(){hook(n+1);},200);return;}
     var rs=function(){loadedAt=Date.now();VA=null;S.evU=false;S.rec='';S.more=false;S.okItems=false;S.dr=false;backTo=null;if(SH)closeSh();};
-    window.loadIntoForm=function(){rs();var r=f.apply(this,arguments);later();return r;};
+    window.loadIntoForm=function(){rs();if(window.__m38drain)window.__m38drain.reset();   /* 2026-12-24 앞서 연 보고서의 배수 선택이 남아 비고의 에어컨 이름을 바꾸던 것 */var r=f.apply(this,arguments);later();return r;};
     window.newReport=function(){rs();var r=nr.apply(this,arguments);later();return r;};
-    /* 저장된 보고서: 빠른 보고서를 먼저 꺼서 저장된 판정 · 항목이 열기만 해도 「정상」 · 「드레인 주의」로 바뀌지 않게 (예전 화면은 그대로) */
+    /* 저장된 보고서: 빠른 보고서를 먼저 꺼서 저장된 판정 · 항목이 열기만 해도 「정상」 · 「드레인 주의」로 바뀌지 않게 (예전 화면은 editReport 의 __edOpen 으로 막음) */
     var et=0;window.editReport=function(){rs();var on=enabled(),r;if(on){window.__m58ed=1;clearTimeout(et);if(window.__m38quick)window.__m38quick(false);}r=ed.apply(this,arguments);
       if(on)Promise.resolve(r).then(function(){et=setTimeout(function(){window.__m58ed=0;},600);},function(){window.__m58ed=0;});later();return r;};
     Object.keys(ed).forEach(function(k){if(/^__/.test(k))window.editReport[k]=ed[k];});Object.keys(nr).forEach(function(k){if(/^__/.test(k))window.newReport[k]=nr[k];});Object.keys(f).forEach(function(k){if(/^__/.test(k))window.loadIntoForm[k]=f[k];});})(0);
