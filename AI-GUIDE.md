@@ -2,7 +2,7 @@
 
 > 이 문서를 ChatGPT 등 다른 AI에게 그대로 붙여넣으면, 이 프로젝트의 구조와 규칙을
 > 이해한 상태에서 작업을 시작할 수 있습니다. **여기 적힌 규칙을 어기는 수정은
-> 실서비스 화면을 깨뜨립니다.** 마지막 갱신: 2026-12-15
+> 실서비스 화면을 깨뜨립니다.** 마지막 갱신: 2026-12-24
 
 ---
 
@@ -104,6 +104,8 @@
   폰 홈 화면 위젯이 이 캘린더를 읽는다. 권한 `calendar.app.created` 가 필요해 권한을 바꾸면 `/auth` 로 다시 로그인해야 함
 - `hhc-calpush.js` — (2026-12-15) schedule.html · booking-admin.html 의 실시간 구독에서 예약·일정이 바뀌면
   4초 뒤 Worker `/push-now` 에 「바뀌었다」 신호만 보냄(내용은 안 보냄). Worker 는 우리 도메인 출처만 받고 10초에 한 번만 처리
+- `hhc-floorplan.js` — (2026-12-24) **집 배치도 엔진**(전역 `HHCFloor`). `inspect-admin.html`(만들기·핀)과 `inspect.html`(고객 화면·PDF)이 함께 쓴다.
+  고치면 두 화면을 모두 확인하고, 두 파일의 `?v=` 숫자도 같이 올릴 것
 - 작업용 미리보기·백업 파일(`*-preview.html`, `my (30).html` 같은 것)은 저장소에 올리지 말 것 — 공개 주소로 그대로 서빙된다 (2026-11-09 정리)
 
 ## 3. ⚠️ 미러 스텁 파일 — 절대 덮어쓰지 말 것
@@ -182,6 +184,7 @@ QR이 미리 그려진 SVG(`qrKo`, `qrEn`)로 코드에 박혀 있다. 주소 �
 `contracts`(name, package_id, amount_paid, usage_history JSON) · `coupons`(name 구매자, receiver, code, type: gift/discount, status) ·
 `bookings`(customer_name, booking_date/time, status: waiting/booked/confirmed) · `quotes` · `memos`(수리요청: name, req_date, visit_date, status: pending/contacted/done) ·
 `schedules` · `settings/{points,kakao,insp_phrases}` ·
+`floorplans`(집 배치도 보관함, 문서ID=콘도키(영문·숫자·한글만 대문자), name, plans{pid:{name, sqft, rooms[], off}}, units{동호수키:{pid, flip, pins}}. 관리자 화면만 읽고 씀) ·
 `promos`(문서ID=`YYYY-MM`, status: live/draft, from·to, emoji, title_ko/en·head·sub(비우면 자동 문구), items[]{it 품목, m 방식, q 최소수량, kind price특가/off할인액/pct할인율, val, best}, min_on·min_charge, notes[], **disp**{t_ko,t_en,c_ko,c_en} = 전자명함용 요약, 관리자 저장 시 자동 생성)
 
 - 고객 매칭 규칙: 이름 정규화(`공백 제거·소문자`) + 별칭(aliases) + 전화번호 뒷자리. 수동 연결은 `ca_link`/`ca_links` 필드.
@@ -336,6 +339,12 @@ QR이 미리 그려진 SVG(`qrKo`, `qrEn`)로 코드에 박혀 있다. 주소 �
 > 커밋 기록에 설명이 없다(10월 프로모션은 13장).
 
 ### 2026-12 (12/01~12/24)
+
+**점검보고서 집 배치도 (12/24)** — `inspect-admin.html` 「에어컨별」 맨 아래 「집 배치도」(선택 항목, m59 블록) + `inspect.html` v5 「에어컨별 상태」 맨 위 + 새 파일 `hhc-floorplan.js`.
+기본 배치(방 2·3·4개)에서 방을 옮기고 크기를 바꿔 만들고, 에어컨 핀은 설치 위치대로 자동 배치. 핀을 다른 방에 놓으면 설치 위치도 m49 와 같은 길로 바뀜.
+주소(없으면 고객명)에서 콘도명·동호수를 나눠 `floorplans` 보관함에서 찾음: 같은 동호수 + **새 보고서**일 때만 자동으로 넣고, 같은 콘도는 목록(같은 라인 먼저)에서 고름. 저장된 보고서는 열기만 해서는 안 바뀜.
+보고서에는 `inspections.floorplan`(v, w, h, rooms, flip, pins, pid) 복사본만 저장 — 고객에게 그대로 내려가므로 콘도명·동호수·배치도 이름을 넣지 말 것. 배치도가 없으면 칸 자체가 없고 고객 화면도 예전 그대로.
+점검보고서(type inspect)만. 출장점검(dispatch)은 고객 화면이 v5 가 아니라 제외.
 
 **메모장 접수 안내 = 진행 안내장 (12/18)** — `memo-admin.html` 🛠 수리요청 「📥 방문 접수」 · 🧺 커튼세탁 「① 접수 완료」 문구를
 의뢰관리 접수완료 안내와 같은 모양으로 바꾸고 📍 진행 안내장 링크(`/go?j=m:메모ID&c=고객ID&vi=ir|ct`)를 넣음. 새 건 「저장 후 발송」은 접수 안내가 먼저 선택됨.
