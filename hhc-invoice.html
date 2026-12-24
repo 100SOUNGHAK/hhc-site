@@ -2295,16 +2295,19 @@ function updateCreditBal(credit){
     return;
   }
   var use=parseFloat(credit)||0;
-  var fin=Math.round((ct.bal-use)*100)/100;
+  // 이 인보이스가 이미 계약내역에 반영돼 있으면 그 차감 전 잔액부터 계산 (두 번 빼지 않게)
+  var _me=Object.keys(pkfCurIds()).filter(function(k){return ct.invs&&ct.invs[k]!=null;}),_in=_me.length>0;
+  var bal0=Math.round((ct.bal+_me.reduce(function(a,k){return a+ct.invs[k];},0))*100)/100;
+  var fin=Math.round((bal0-use)*100)/100;
   var over=fin<-0.005;
   box.style.display='block';
   box.innerHTML='<div class="cbal">'+
     '<div class="cbal-h">📦 패키지 적립잔액<span class="ct">'+ivxEsc(ct.name||'')+(ct.date?' · '+ivxEsc(ct.date):'')+'</span></div>'+
-    '<div class="cbal-r"><span>현재 적립잔액</span><b>'+fmtAmt(ct.bal)+'</b></div>'+
+    '<div class="cbal-r"><span>'+(_in?'이 인보이스 차감 전 잔액':'현재 적립잔액')+'</span><b>'+fmtAmt(bal0)+'</b></div>'+
     '<div class="cbal-r minus"><span>이번 인보이스 차감</span><b>- '+fmtAmt(use)+'</b></div>'+
     '<div class="cbal-fin"><span>차감 후 남는 잔액</span><b class="'+(over?'over':'')+'">'+fmtAmt(fin)+'</b></div>'+
     (over?'<div class="cbal-w">⚠ 적립잔액보다 '+fmtAmt(Math.abs(fin))+' 더 많이 차감했습니다. 금액을 확인해 주세요.</div>'
-         :'<div class="cbal-n">※ 계약서 이용내역에 기록하면 실제 잔액에 반영됩니다.</div>')+
+         :'<div class="cbal-n">'+(_in?'✓ 계약내역에 반영된 인보이스입니다. 고쳐 저장하면 바뀐 내용을 다시 확인합니다.':'※ 저장하면 계약내역 미리보기가 나오고, 「확정」을 누르면 실제 잔액에 반영됩니다.')+'</div>')+
     '</div>';
 }
 window.updateCreditBal=updateCreditBal;
@@ -6579,10 +6582,10 @@ async function loadCtAll(force){
     CT_ALL=snap.docs.map(function(d){var x=d.data()||{};
       var paid=parseFloat(x.amount_paid)||0,bon=parseFloat(x.bonus_credit)||0,spc=parseFloat(x.special_bonus_credit)||0;
       var h=[];try{h=typeof x.usage_history==='string'?JSON.parse(x.usage_history||'[]'):(x.usage_history||[]);}catch(e2){h=[];}
-      var used=0,disc=0,carry=0;
-      h.forEach(function(u){used+=parseFloat(u.amount)||0;disc+=parseFloat(u.discount)||0;carry+=parseFloat(u.carryover)||0;});
+      var used=0,disc=0,carry=0,invs={};   // invs : 이미 계약내역에 반영된 인보이스별 차감액
+      h.forEach(function(u){if(u.inv_id)invs[String(u.inv_id)]=(invs[String(u.inv_id)]||0)+(parseFloat(u.amount)||0)-(parseFloat(u.discount)||0);used+=parseFloat(u.amount)||0;disc+=parseFloat(u.discount)||0;carry+=parseFloat(u.carryover)||0;});
       return {_id:d.id,name:x.name||'',phone:x.phone||'',pkg:x.package_id||'',date:x.contract_date||'',
-              total:paid+bon+spc,used:used,bal:Math.round((paid+bon+spc-used+disc+carry)*100)/100};});
+              total:paid+bon+spc,used:used,invs:invs,bal:Math.round((paid+bon+spc-used+disc+carry)*100)/100};});
   }catch(e){}
   return CT_ALL;
 }
@@ -6750,7 +6753,7 @@ function pkfRender(){
       '<div class="pkf-stp"><button type="button" '+((!on||f<=0)?'disabled':'')+' onclick="pkfStep(\''+k+'\',-1)">−</button><span>'+f+'</span>'+
       '<button type="button" '+((!on||f>=m)?'disabled':'')+' onclick="pkfStep(\''+k+'\',1)">+</button></div></div>';
     if(on&&q>inf.cap)h+='<div class="pkf-w">⚠ '+(inf.unlimited?'1회 최대 '+inf.per+N.u+'를 넘어 ':'잔량이 부족해 ')+(q-inf.cap)+N.u+'는 정상가로 청구됩니다.</div>';
-    if(inf.imported)h+='<div class="pkf-s">ℹ 이 인보이스는 이미 계약서 이용내역에 반영되어 있습니다 — 무상 수량을 바꾸면 계약서 이용내역 수량도 직접 고쳐 주세요.</div>';
+    if(inf.imported)h+='<div class="pkf-s">ℹ 이 인보이스는 이미 계약서 이용내역에 반영되어 있습니다 — 무상 수량을 바꿔 저장하면 계약내역 미리보기에서 함께 고칠 수 있습니다.</div>';
     h+='</div>';
   });
   box.innerHTML=h+'</div>';
@@ -10645,6 +10648,252 @@ body.m40-send .nxbar .m40-sv,body.m40-send .nxbar .m40-cf{display:inline-flex}
     };
   }
   if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',function(){setTimeout(hook,0);});else setTimeout(hook,0);
+})();
+</script>
+<style id="ctu-css">
+/* 📑 계약내역 반영 미리보기 (2026-12-24) — 접두사 ctu- */
+.ctu .m40-sh{display:flex;flex-direction:column;max-height:92vh;max-height:92dvh;padding-bottom:0}
+.ctu-b{overflow-y:auto;-webkit-overflow-scrolling:touch;flex:1;min-height:0;padding:2px 2px 14px;margin:0 -2px}
+.ctu-f{display:flex;gap:8px;padding:10px 0 calc(16px + env(safe-area-inset-bottom,0px));border-top:1px solid var(--line)}
+.ctu .m40-sh .ctu-f button{margin-top:0;flex:1;white-space:nowrap}
+.ctu .m40-sh .ctu-f .ctu-ok{flex:2.2;background:var(--bl);color:#fff;box-shadow:0 3px 0 #1740B8}
+.ctu .m40-sh .ctu-f .ctu-ok:active{transform:translateY(2px);box-shadow:0 1px 0 #1740B8}
+.ctu .m40-sh .ctu-f button:disabled{opacity:.55;cursor:default}
+.ctu-ct{background:linear-gradient(140deg,#0E2350,#16346E);color:#fff;border-radius:16px;padding:13px 15px;box-shadow:0 1px 2px rgba(14,35,80,.2),0 12px 22px -12px rgba(14,35,80,.6)}
+.ctu-ct .n{font-size:15.5px;font-weight:900;overflow-wrap:anywhere}
+.ctu-ct .s{font-size:12px;font-weight:700;color:#B9C9EE;margin-top:3px;overflow-wrap:anywhere}
+.ctu-bal{display:flex;justify-content:space-between;align-items:baseline;gap:10px;font-size:13px;font-weight:700;color:#B9C9EE;padding-top:8px;font-variant-numeric:tabular-nums}
+.ctu-bal b{color:#fff;font-weight:900;white-space:nowrap}
+.ctu-bal.fin{border-top:1px solid rgba(255,255,255,.18);margin-top:9px;color:#fff}
+.ctu-bal.fin b{font-size:22px;letter-spacing:-.03em;color:#FFE7A6}
+.ctu-bal.fin b.over{color:#FFB4B0}
+.ctu-l{font-size:12px;font-weight:800;color:var(--ink2);margin:15px 2px 7px}
+.ctu-e{background:var(--soft);border-radius:14px;padding:13px 14px}
+.ctu-e .t{display:flex;justify-content:space-between;align-items:baseline;gap:10px}
+.ctu-e .d{font-size:13px;font-weight:800;color:var(--ink2);font-variant-numeric:tabular-nums}
+.ctu-e .a{font-size:17px;font-weight:900;color:var(--ink);white-space:nowrap;letter-spacing:-.02em;font-variant-numeric:tabular-nums}
+.ctu-e .a s{font-size:12px;font-weight:700;color:var(--ink3);margin-right:6px}
+.ctu-e .k{font-size:14px;font-weight:700;line-height:1.55;color:var(--ink);margin-top:7px;overflow-wrap:anywhere}
+.ctu-e .en{font-size:12px;line-height:1.5;color:var(--ink3);margin-top:4px;overflow-wrap:anywhere}
+.ctu-e .g{font-size:12px;font-weight:700;color:var(--ink2);margin-top:8px}
+.ctu .m40-sh button.ctu-op{display:flex;align-items:center;gap:10px;text-align:left;margin-top:7px;padding:11px 13px;background:#fff;color:var(--ink);font-size:13px;font-weight:800;box-shadow:inset 0 0 0 1.5px var(--line)}
+.ctu .m40-sh button.ctu-op.on{box-shadow:inset 0 0 0 2px var(--bl)}
+.ctu-op i{width:18px;height:18px;border-radius:50%;box-shadow:inset 0 0 0 2px var(--ink3);flex:none}
+.ctu-op.on i{box-shadow:inset 0 0 0 5.5px var(--bl)}
+.ctu-op span{min-width:0;overflow-wrap:anywhere}
+.ctu-op small{display:block;font-size:11.5px;font-weight:600;color:var(--ink2);margin-top:2px;line-height:1.45}
+.ctu-w{font-size:12.5px;font-weight:700;line-height:1.55;border-radius:12px;padding:10px 12px;margin-top:9px;background:#FEF6E0;color:#6B4A00}
+.ctu-w.r{background:#FEF2F2;color:var(--red)}
+@media (min-width:768px){.ctu .m40-sh{max-width:460px}}
+</style>
+<script id="ctu-js">
+// ═══ 📑 적립금 차감 인보이스 → 계약내역 자동 반영 (2026-12-24) ═══════════════════
+//  인보이스 저장(저장만 · 확정·보내기 · 링크 생성 · 미리보기 저장)이 끝나고 회원 적립금 차감이 있으면
+//  계약서 이용내역에 들어갈 줄과 잔액을 미리 보여 주고, 「확정」을 눌러야만 contracts.usage_history 에 기록.
+//  · 줄 형식·금액 규칙은 admin.html 「인보이스 불러오기」와 같음 (inv_id 로 연결 → 두 번 반영 안 됨)
+//  · 이미 반영된 인보이스를 고쳐 저장하면 달라진 때만 다시 보여 주고 그 줄을 고침
+//  · 「나중에」를 누르면 기록하지 않음 — 다시 저장하면 또 물어봄
+(function(){
+  function E(s){return ivxEsc(s);}
+  function r2(n){return Math.round((parseFloat(n)||0)*100)/100;}
+  function n0(v){return parseFloat(v)||0;}
+  function RM(n){n=r2(n);return (n<0?'−':'')+fmtAmt(Math.abs(n));}
+  // 이용내역 읽기 — 형식이 깨져 있으면 오류를 냄 (빈 목록으로 알고 덮어쓰지 않도록)
+  function hist(x){var v=x&&x.usage_history;if(v==null||v==='')return [];var h=typeof v==='string'?JSON.parse(v):v;if(!Array.isArray(h))throw new Error('계약서 이용내역 형식을 읽지 못했습니다');return h;}
+  function safeHist(x){try{return hist(x);}catch(e){return [];}}
+  function bal(x,h){var t=n0(x.amount_paid)+n0(x.bonus_credit)+n0(x.special_bonus_credit);h.forEach(function(u){t+=n0(u.discount)+n0(u.carryover)-n0(u.amount);});return r2(t);}
+  function net(u){return r2(n0(u.amount)-n0(u.discount));}
+
+  /* ── 내역 문구 : admin.html svcKoName · svcUnitKo · cpDescTextOf 와 같은 규칙 (한쪽을 고치면 함께 고칠 것) ── */
+  var TERM=[['Type Wall-Mounted','벽걸이형'],['Wall-Mounted','벽걸이형'],['Type Ceiling-Cassette','천장형 카세트'],['Ceiling-Cassette','천장형 카세트'],
+    ['Type Ceiling-Exposed','천장 노출형'],['Type Portable','이동식'],['Type Window','창문형'],['Type Floor-Standing','스탠드형'],['Floor-Standing','스탠드형'],
+    ['SEMI-OVERHAUL CLEANING','세미 오버홀 청소'],['SEMI OVERHAUL CLEANING','세미 오버홀 청소'],['OVERHAUL CLEANING','오버홀 청소'],['CHEMICAL CLEANING','케미컬 청소'],
+    ['NORMAL CLEANING','기본 청소'],['BASIC CLEANING','기본 청소'],['DEEP CLEANING','딥 클리닝'],['GAS REFILL','가스 충전'],['GAS TOP-UP','가스 보충'],['INSTALLATION','설치'],
+    ['DISMANTLE','철거'],['RELOCATION','이전 설치'],['REPAIR','수리'],['MAINTENANCE','정기 점검'],['SERVICE','서비스'],['CLEANING','청소'],
+    ['Air-Con','에어컨'],['Aircon','에어컨'],['Air Con','에어컨'],['Washing Machine','세탁기'],['Refrigerator','냉장고'],['Fridge','냉장고'],
+    ['Oven','오븐'],['Mattress','매트리스'],['Sofa','쇼파'],['Curtain','커튼'],['Carpet','카펫'],['Water Heater','온수기'],['Water Filter','정수기'],['Ceiling Fan','천장 선풍기'],['Hood','후드']];
+  var DAE=/air[\s-]?con|aircon|에어컨|washing\s*machine|세탁기|refrigerator|fridge|냉장고|oven|오븐|water\s*heater|온수기|water\s*filter|정수기|ceiling\s*fan|선풍기|dryer|건조기|tv|텔레비/i;
+  var UEN={'대':'unit(s)','개':'pcs','세트':'set','장':'pcs','시간':'hr(s)','식':'lot','회':'time(s)','명':'pax','병':'btl','박스':'box'};
+  function koName(n){var t=String(n||'');TERM.forEach(function(p){t=t.replace(new RegExp(p[0].replace(/[.*+?^${}()|[\]\\-]/g,'\\$&'),'gi'),p[1]);});return t.replace(/\s{2,}/g,' ').trim();}
+  function unitKo(s){if(!s)return '대';return DAE.test([s.name,s.name_ko,s.subcat,s.sub2].join(' '))?'대':(String(s.unit||'').trim()||'대');}
+  function strip(x){return String(x||'').replace(/(?:\b[A-Z]{2,12}[-_]?\d{0,6}\s*)?\[\s*MEMBERSHIP\s*\]\s*/gi,'').replace(/\bHHCMP[A-Z0-9]*\b\s*/gi,'').replace(/\s{2,}/g,' ').trim();}
+  function lines(inv){
+    var ko=[],en=[],mem=0;
+    (inv.items||[]).forEach(function(it){
+      var sv=(services||[]).find(function(s){return it.svcId&&s.id===it.svcId;})||(services||[]).find(function(s){return (s.name_en||s.name)===it.name||s.name_ko===it.name||s.name===it.name;});
+      var e=(sv&&(sv.name_en||sv.name))||it.name||'',k=(sv&&String(sv.name_ko||'').trim())||koName(it.name||e);
+      var q=parseFloat(it.qty)||1,g=q*n0(it.price),d=it.discType==='pct'?g*n0(it.discVal)/100:n0(it.discVal);
+      var m=/^회원제상품/.test(String(it.cat||(sv&&sv.cat)||''))||/^회원제상품/.test(String(it.subcat||(sv&&sv.subcat)||''));
+      if(m){mem+=g-d;var a=g.toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2});
+        ko.push(strip(k)+' (RM '+a+' · 회원제상품, 잔액 미차감)');en.push(strip(e)+' (RM '+a+', package — not deducted)');return;}
+      var u=unitKo(sv);ko.push(k+' '+q+u);en.push(e+' '+q+' '+(UEN[u]||u));
+    });
+    return {ko:ko.join(', '),en:en.join(', '),mem:r2(mem)};
+  }
+  function nameKey(s){return String(s||'').split('/')[0].replace(/\s+/g,' ').trim().toLowerCase();}
+  function freeOf(inv,ctId){var f=inv&&inv.free_use;if(!f||f.on===false||(ctId&&f.ct!==ctId))return {c:0,b:0};return {c:parseInt(f.ceiling)||0,b:parseInt(f.bulb)||0};}
+  // 이 인보이스가 계약서에 들어갈 모습
+  function makeRow(inv,ct){
+    var L=lines(inv),nm=String((inv.customer||{}).name||'').trim(),ko=L.ko||('인보이스 '+inv.id),en=L.en;
+    if(nm&&nameKey(nm)!==nameKey(ct.name)){ko='['+nm+'] '+ko;if(en)en='['+nm+'] '+en;}
+    var f=freeOf(inv,ct._id),s=inv._t&&typeof inv._t.sub==='number'?inv._t.sub:n0(inv.total);
+    var u={id:Date.now(),date:String(inv.date||'').slice(0,10),desc:ko,desc_en:en,amount:r2(inv.creditUse).toFixed(2),carryover:'0',discount:'0',
+      member_amount:L.mem>0?L.mem.toFixed(2):'0',inv_id:String(inv.id),inv_total:String(inv.total||''),inv_sub:String(s||''),inv_link:'import'};
+    if(f.c>0)u.free_ceiling=String(f.c);if(f.b>0)u.free_bulb=String(f.b);
+    return u;
+  }
+  // 이미 반영된 줄을 지금 인보이스에 맞춤 — 계약서에서 직접 고친 문구는 품목이 바뀐 때만 새로 씀
+  function patchRow(u,row,ex,ct){
+    var o=Object.assign({},u),old=ex?makeRow(ex,ct):null;
+    o.inv_id=row.inv_id;o.inv_total=row.inv_total;o.inv_sub=row.inv_sub;
+    if(Math.abs(net(u)-n0(row.amount))>0.004)o.amount=r2(n0(row.amount)+n0(u.discount)).toFixed(2);
+    if(old&&old.date!==row.date)o.date=row.date;
+    if(old&&(old.desc!==row.desc||old.desc_en!==row.desc_en)){o.desc=row.desc;o.desc_en=row.desc_en;o.member_amount=row.member_amount;}
+    if(old)['free_ceiling','free_bulb'].forEach(function(k){if((old[k]||'')!==(row[k]||'')){if(row[k])o[k]=row[k];else delete o[k];}});
+    return o;
+  }
+  function visible(a,b){return ['date','desc','desc_en','free_ceiling','free_bulb'].some(function(k){return String(a[k]||'')!==String(b[k]||'');})||Math.abs(net(a)-net(b))>0.004;}
+  function days(a,b){var x=Date.parse(a),y=Date.parse(b);return isNaN(x)||isNaN(y)?999:Math.abs(x-y)/864e5;}
+  function ctNo(c){return c.contract_no||c.contract_date||'';}
+
+  /* ── 어느 계약서인지 ── */
+  function pickCts(all,inv){
+    var by={};all.forEach(function(c){by[c._id]=c;});
+    var ph=cbPN((inv.customer||{}).phone),nm=cbNN((inv.customer||{}).name);
+    var hit=ph.length>=6?all.filter(function(c){return c.package_id&&cbPN(c.phone)===ph;}):[];
+    if(!hit.length&&nm)hit=all.filter(function(c){return c.package_id&&cbNN(c.name)===nm;});
+    hit=hit.filter(function(c){return c.status!=='ended';}).sort(function(a,b){return String(b.contract_date||'').localeCompare(String(a.contract_date||''));});
+    var l=by[inv.contract_id],n=0;
+    while(l&&l.status==='ended'&&n++<5){var nx=by[l.merged_to||l.renewed_to];if(!nx)break;l=nx;}   // 갱신·합친 계약이면 지금 쓰는 계약으로
+    if(l&&(l.status!=='ended'||!hit.length))hit=[l].concat(hit.filter(function(c){return c!==l;}));
+    return hit;
+  }
+
+  async function run(inv,ex){
+    var use=r2(inv.creditUse),snap=await DB.collection('contracts').get();
+    var all=snap.docs.map(function(d){return Object.assign({},d.data(),{_id:d.id});});
+    var ids=[String(inv.id)];if(ex&&ex.id&&String(ex.id)!==ids[0])ids.push(String(ex.id));
+    function isMine(u){return u&&u.inv_id&&ids.indexOf(String(u.inv_id))>=0;}
+    var done=all.find(function(c){return safeHist(c).some(isMine);});
+    if(use<=0.004){
+      if(done&&ex&&n0(ex.creditUse)>0.004)await notice('계약서 이용내역을 확인해 주세요','이 인보이스에서 적립금 차감을 뺐지만, 계약서('+(done.name||'')+' · '+ctNo(done)+')에는 차감 기록이 남아 있습니다. 계약서 이용내역에서 '+inv.id+' 줄을 지우거나 고쳐 주세요.');
+      return;
+    }
+    if(done){
+      var u0=safeHist(done).find(isMine);
+      if(!visible(u0,patchRow(u0,makeRow(inv,done),ex,done)))return;      // 달라진 것이 없으면 묻지 않음
+      if(done.status==='ended'){await notice('종료된 계약서에 반영된 인보이스입니다','계약서('+(done.name||'')+' · '+ctNo(done)+')가 갱신·합치기 등으로 종료되어 자동으로 고치지 않았습니다. 바뀐 내용은 계약서에서 직접 확인해 주세요.');return;}
+      return sheet(inv,ex,[done],isMine,true);
+    }
+    var cts=pickCts(all,inv);
+    if(!cts.length){
+      if(await notice('계약서를 찾지 못했습니다','적립금 '+RM(use)+'을 차감한 인보이스인데 이 고객의 계약서가 없습니다. 계약서를 연결하면 계약내역에 반영할 수 있습니다.','📑 계약서 연결')){
+        await openCtLinkModal();
+        await new Promise(function(ok){var t=setInterval(function(){if(!document.getElementById('ctlk-mask')){clearInterval(t);ok();}},250);});
+        var id=(window._invCtLink&&window._invCtLink.id)||'';
+        if(id){inv.contract_id=id;inv.contract_name=window._invCtLink.name;inv.contract_pkg=window._invCtLink.pkg;inv.contract_cdate=window._invCtLink.date;return run(inv,ex);}
+      }
+      return;
+    }
+    return sheet(inv,ex,cts,isMine,false);
+  }
+
+  function dim(html){var d=document.createElement('div');d.className='m40-dim m40 ctu';d.style.zIndex=9980;d.setAttribute('role','dialog');d.setAttribute('aria-modal','true');d.innerHTML='<div class="m40-sh">'+html+'</div>';document.body.appendChild(d);return d;}
+  function notice(t,msg,act){
+    return new Promise(function(ok){
+      var d=dim('<div class="gr"></div><h3>'+E(t)+'</h3><p style="font-size:14px;line-height:1.6">'+E(msg)+'</p><div class="ctu-f"><button type="button" class="lt">닫기</button>'+(act?'<button type="button" class="ctu-ok">'+E(act)+'</button>':'')+'</div>');
+      d.querySelector('.lt').onclick=function(){d.remove();ok(false);};
+      if(act)d.querySelector('.ctu-ok').onclick=function(){d.remove();ok(true);};
+    });
+  }
+
+  function sheet(inv,ex,cts,isMine,edit){
+    return new Promise(function(ok){
+      var sel=0,mode='',busy=false,err='';
+      var d=dim('<div class="gr"></div><h3>'+(edit?'계약내역 수정 미리보기':'계약내역 반영 미리보기')+'</h3><p style="margin-bottom:10px">'+E(inv.id)+' 저장됨 · 「확정」하면 계약서에 반영'+'</p>'+
+        '<div class="ctu-b"></div><div class="ctu-f"><button type="button" class="lt">나중에</button><button type="button" class="ctu-ok"></button></div>');
+      var B=d.querySelector('.ctu-b'),K=d.querySelector('.ctu-ok'),N=d.querySelector('.lt');
+      function dupOf(c){   // 계약서에 직접 적어 둔 같은 금액의 줄 (인보이스 번호 없음 · 7일 이내)
+        return edit?null:safeHist(c).find(function(u){return u&&!u.inv_id&&n0(u.amount)>0&&!u.link_to&&!u.link_move&&!u.merge&&Math.abs(net(u)-r2(inv.creditUse))<0.01&&days(u.date,inv.date)<=7;})||null;
+      }
+      function draw(){
+        var c=cts[sel],h=safeHist(c),row=makeRow(inv,c),cur=edit?h.find(isMine):null,dup=dupOf(c),lk=dup&&mode!=='new';
+        var out=cur?patchRow(cur,row,ex,c):lk?dup:row,b0=bal(c,h),b1=lk?b0:r2(b0+(cur?net(cur):0)-net(out)),g=[];
+        if(!lk){if(out.free_ceiling)g.push('실링팬 청소 '+out.free_ceiling+'대');if(out.free_bulb)g.push('전등/콘센트 교체 '+out.free_bulb+'개');}
+        var s='';
+        if(cts.length>1)s+='<div class="ctu-l" style="margin-top:2px">반영할 계약서</div>'+cts.map(function(x,i){return '<button type="button" class="ctu-op'+(i===sel?' on':'')+'" data-ct="'+i+'"><i></i><span>'+E(x.name)+' · '+E(ctPkgLb(x.package_id))+'<small>'+E(ctNo(x))+' · 잔액 '+E(RM(bal(x,safeHist(x))))+'</small></span></button>';}).join('')+'<div style="height:12px"></div>';
+        s+='<div class="ctu-ct"><div class="n">'+E(c.name)+'</div><div class="s">'+E(ctPkgLb(c.package_id))+' · '+E(ctNo(c))+'</div>'+
+          '<div class="ctu-bal" style="margin-top:6px"><span>현재 적립잔액</span><b>'+E(RM(b0))+'</b></div>'+
+          (cur?'<div class="ctu-bal"><span>기존 차감 → 새 차감</span><b>'+E(RM(net(cur)))+' → '+E(RM(net(out)))+'</b></div>':'<div class="ctu-bal"><span>이번 차감</span><b>'+(lk?'추가 차감 없음':'−'+E(RM(net(out))))+'</b></div>')+
+          '<div class="ctu-bal fin"><span>확정 후 잔액</span><b class="'+(b1<-0.004?'over':'')+'">'+E(RM(b1))+'</b></div></div>';
+        if(b1<-0.004)s+='<div class="ctu-w r">적립잔액보다 '+E(RM(-b1))+' 더 많이 차감됩니다. 금액을 확인해 주세요.</div>';
+        if(dup)s+='<div class="ctu-w">계약서에 같은 금액의 기록이 이미 있습니다. 같은 작업이면 그 줄에 연결하세요.</div>'+
+          '<button type="button" class="ctu-op'+(lk?' on':'')+'" data-m="link"><i></i><span>기존 줄에 인보이스 연결<small>'+E(dup.date||'')+' · '+E(dup.desc||'')+'</small></span></button>'+
+          '<button type="button" class="ctu-op'+(lk?'':' on')+'" data-m="new"><i></i><span>다른 작업 — 새 줄로 추가<small>적립금 '+E(RM(inv.creditUse))+' 차감</small></span></button>';
+        s+='<div class="ctu-l">계약서 이용내역에 '+(cur?'고쳐질 줄':lk?'연결될 줄':'추가될 줄')+'</div><div class="ctu-e"><div class="t"><span class="d">'+E(out.date||'날짜 없음')+'</span><span class="a">'+
+          (cur&&Math.abs(net(cur)-net(out))>0.004?'<s>−'+E(RM(net(cur)))+'</s>':'')+'−'+E(RM(net(out)))+'</span></div><div class="k">'+E(out.desc||'')+'</div>'+(out.desc_en?'<div class="en">'+E(out.desc_en)+'</div>':'')+
+          (g.length?'<div class="g">패키지 무상 사용 · '+E(g.join(' · '))+'</div>':'')+'<div class="g">인보이스 '+E(inv.id)+' 연결</div></div>';
+        if(err)s+='<div class="ctu-w r" role="alert">반영하지 못했습니다. '+E(err)+'</div>';
+        var top=B.scrollTop;B.innerHTML=s;B.scrollTop=err?B.scrollHeight:top;
+        K.textContent=busy?'반영 중…':(edit?'확정 · 계약내역 수정':lk?'확정 · 기존 줄에 연결':'확정 · 계약내역 반영');K.disabled=N.disabled=busy;
+        B.querySelectorAll('[data-ct]').forEach(function(x){x.onclick=function(){if(busy)return;sel=+x.dataset.ct;mode='';err='';draw();};});
+        B.querySelectorAll('[data-m]').forEach(function(x){x.onclick=function(){if(busy)return;mode=x.dataset.m;err='';draw();};});
+      }
+      N.onclick=function(){if(busy)return;d.remove();showToast('계약내역에는 아직 반영하지 않았습니다 · 다시 저장하면 미리보기가 나옵니다',4500);ok(false);};
+      K.onclick=async function(){
+        if(busy)return;busy=true;err='';draw();
+        var c=cts[sel],dup=dupOf(c),lk=dup&&mode!=='new',seen=bal(c,safeHist(c)),after=0,H=null;
+        try{
+          await DB.runTransaction(async function(tx){
+            var ref=DB.collection('contracts').doc(c._id),s=await tx.get(ref);if(!s.exists)throw new Error('계약서가 삭제되었습니다.');
+            var x=Object.assign({},s.data(),{_id:c._id}),h=hist(x).slice(),row=makeRow(inv,x),i=h.findIndex(isMine);
+            // 미리보기를 연 뒤 다른 화면에서 계약서가 바뀌었으면 확정하지 않고 새 내용으로 다시 보여 줌
+            if(Math.abs(bal(x,h)-seen)>0.004||(i>=0)!==!!edit){var e=new Error('stale');e.fresh=x;throw e;}
+            if(edit)h[i]=patchRow(h[i],row,ex,x);
+            else if(lk){var j=h.findIndex(function(u){return u&&!u.inv_id&&String(u.id)===String(dup.id)&&u.date===dup.date;});if(j<0){var e2=new Error('stale');e2.fresh=x;throw e2;}
+              h[j]=Object.assign({},h[j],{inv_id:row.inv_id,inv_total:row.inv_total,inv_sub:row.inv_sub,inv_link:'manual'});}
+            else h.push(row);
+            after=bal(x,h);H=h;
+            tx.update(ref,{usage_history:JSON.stringify(h),updated_at:new Date().toISOString()});
+          });
+        }catch(e){
+          busy=false;
+          if(e.fresh){
+            cts[sel]=e.fresh;mode='';
+            if(!edit&&safeHist(e.fresh).some(isMine)){d.remove();showToast('이미 계약내역에 반영된 인보이스입니다',4000);ok(true);return;}
+            if(edit&&!safeHist(e.fresh).some(isMine)){d.remove();showToast('⚠ 계약서에서 이 인보이스 줄이 지워졌습니다. 다시 저장해 주세요',5000);ok(false);return;}
+            err='방금 계약서 내용이 바뀌었습니다. 새 잔액을 확인하고 다시 확정해 주세요.';
+          }else err=/offline|unavailable|network/i.test(String(e.code||'')+' '+String(e.message||''))?'인터넷 연결을 확인하고 다시 눌러 주세요.':String(e.message||e);
+          draw();return;
+        }
+        d.remove();
+        showToast('✓ 계약내역 반영 완료 · 남은 적립잔액 '+RM(after),4500);
+        // 인보이스에도 이 계약서를 연결해 둠 (달랐거나 없었을 때)
+        try{
+          if(inv.contract_id!==c._id){
+            var l={contract_id:c._id,contract_name:c.name||'',contract_pkg:c.package_id||'',contract_cdate:c.contract_date||''};
+            await DB.collection('invoices').doc(inv._docId).set(l,{merge:true});Object.assign(inv,l);
+            if(window._invEditDocId===inv._docId){window._invCtLink={id:c._id,name:l.contract_name,pkg:l.contract_pkg,date:l.contract_cdate};renderCtBox();}
+          }
+        }catch(e){console.warn('계약서 연결 저장 실패',e);}
+        try{await loadCtAll(true);if(window._pkf.ct&&window._pkf.ct.id===c._id)window._pkf.ct.hist=H;App.upPrev();}catch(e){}
+        ok(true);
+      };
+      draw();
+    });
+  }
+
+  var _save=window.saveInv;
+  window.saveInv=async function(){
+    var ex=(window._invEditDocId&&invoices.find(function(i){return i._docId===window._invEditDocId;}))||null;
+    var inv=await _save.apply(this,arguments);
+    if(!inv)return inv;
+    var pkg=String((inv.customer||{}).member||'').indexOf('패키지')===0||!!inv.contract_id;
+    if((n0(inv.creditUse)>0.004&&pkg)||(ex&&n0(ex.creditUse)>0.004)){
+      try{await run(inv,ex);}catch(e){console.warn('계약내역 반영 미리보기 실패',e);showToast('⚠ 인보이스는 저장됐지만 계약서를 불러오지 못했습니다. 다시 저장해 주세요',5000);}
+    }
+    return inv;
+  };
 })();
 </script>
 <script src="date-quick.js"></script>
