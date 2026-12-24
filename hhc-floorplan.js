@@ -1,5 +1,5 @@
 /* ══ 점검보고서 「집 배치도」 공용 부품 (2026-12-24) ══════════════════════════
-   쓰는 곳: inspect-admin.html(직원 작성 · m59 블록) · inspect.html(고객 화면 · v5js 의 units5)
+   쓰는 곳: inspect-admin.html(직원 작성 · m59 블록) · inspect.html(고객 화면 · v5js 의 units5) · floorplan-admin.html(배치도 보관함)
    · 방 목록(12×10칸 직사각형) → 배치도 그림(SVG) · 에어컨 핀 · 좌우 뒤집기 · 방 이름 영어
    · 배치도 만들기 창(edit) · 직원용 핀 옮기기(stage) · 고객용 배치도(report)
    · 주소 · 고객명에서 콘도명 · 동호수 나누기(home) · 설치 위치 이름 → 방 맞추기(roomFor)
@@ -344,8 +344,52 @@ function carry(old,R,p){
   return pin(lim(b.x+(p.x-a.x)/a.w*b.w,b.x+m,b.x+b.w-m),lim(b.y+(p.y-a.y)/a.h*b.h,b.y+m,b.y+b.h-m),b.f);
 }
 
+/* ══ 설치 위치 이름 ↔ 핀 ══ 점검보고서(m59)와 배치도 보관함이 함께 씀
+   st = {rooms, pins:{번호:{x,y,f, a 자동으로 놓은 핀}}, seen:{번호:설치 위치 이름}} */
+/* 이 위치 이름에 이 핀을 써도 되는지: 이름이 가리키는 방이 따로 있으면 그 방에 있어야 함 */
+function fits(R,loc,p){if(!p||!at(R,p))return false;var r=roomFor(R,loc);return !r||r===at(R,p);}
+function seat(st,L){   /* 자동 배치: 같은 방의 자동 핀끼리는 다시 고르게 놓음. 직원이 놓은 핀은 그대로 */
+  var by={};L.forEach(function(l){var r=roomFor(st.rooms,st.seen[l]);if(r)(by[r.id]=by[r.id]||[]).push(l);});
+  Object.keys(by).forEach(function(id){
+    var r=byId(st.rooms,id),busy=[],mv=by[id].slice();
+    Object.keys(st.pins).forEach(function(k){if(mv.indexOf(k)>=0||at(st.rooms,st.pins[k])!==r)return;if(st.pins[k].a)mv.push(k);else busy.push(st.pins[k]);});
+    mv.sort(function(a,b){return a.localeCompare(b,'en',{numeric:true});}).forEach(function(k){var p=spot(r,mv.length+busy.length,busy);st.pins[k]=Object.assign(pin(p.x,p.y,r.f),{a:true});busy.push(p);});});
+}
+/* 에어컨 l 을 방 r 에 놓았을 때의 설치 위치 이름. each=true 면 이미 쓰는 이름에 숫자를 붙여 한 방에 여러 대를 둠(보관함). 아니면 같은 이름을 돌려주고 부른 쪽이 서로 바꿈(보고서)
+   「거실 큰 것」 · 「아이방」처럼 직원이 지은 위치 이름은 그대로. 다만 다른 방의 이름이거나, 이름을 직접 적은 방으로 옮겨 오면 그 방 이름으로
+   같은 이름의 방이 여러 층에 있으면 「2층 거실」처럼 층을 붙임. 다른 층 이름이 적힌 위치는 그대로 두지 않음 */
+function nameFor(st,l,r,each){
+  var R=st.rooms,cur=own(st.seen,l)?st.seen[l]:'',to=cur&&roomFor(R,cur),q=multi(R)&&cur&&floorIn(cur),far=!!q&&typeof q.f==='number'&&q.f!==fl(r);if(cur&&(to===r||(!to&&!far&&!canon(cur)&&(listed(r.n)||(st.pins[l]&&at(R,st.pins[l]))===r))))return cur;
+  function has(n){return each?used.some(function(x){return fold(x)===fold(n);}):used.indexOf(n)>=0;}
+  function ok(n){var q=!has(n)&&roomFor(R,n);return q!==false&&(!q||q===r);}   /* 「거실2」라고 직접 적은 방이 따로 있으면 그 이름은 건너뜀 */
+  function more(n){if(!each||!has(n))return n;for(var i=2,c;i<99;i++){c=n+(/\d$/.test(n)?'-':'')+i;if(ok(c))return c;}return n;}   /* 안방2 · 방1-2 */
+  var used=Object.keys(st.seen).filter(function(k){return k!==l;}).map(function(k){return st.seen[k];}),i;
+  if(twin(R,r)){var n=FK[fl(r)]+' '+r.n;if((r.n==='거실'||own(MANY,r.n))&&has(n))for(i=2;i<10;i++)if(ok(n+i))return n+i;return more(n);}
+  if(r.n==='거실'){for(i=each&&has('거실')?2:1;i<10;i++)if(ok('거실'+i))return '거실'+i;}
+  if(own(MANY,r.n)&&has(r.n)){for(i=2;i<10;i++)if(ok(r.n+i))return r.n+i;}
+  return more(r.n);
+}
+/* 보관함에 저장된 이름별 핀 → st. 이름과 방이 어긋난 핀은 이름대로 다시 놓고, 놓을 곳을 모르면 핀 없이 이름만 */
+function fromNames(R,pins){
+  var st={rooms:R,pins:{},seen:{}},P=pins&&typeof pins==='object'&&!Array.isArray(pins)?pins:{};
+  Object.keys(P).filter(function(n){return n.trim()&&P[n]&&typeof P[n]==='object';}).sort(byLoc).forEach(function(n,i){var p=P[n],l=String(i+1);st.seen[l]=n;if(num(p.x)&&num(p.y)&&fits(R,n,p))st.pins[l]=pin(p.x,p.y,p.f);});
+  seat(st,Object.keys(st.seen).filter(function(l){return !st.pins[l];}));return st;
+}
+function byName(st){var o={};Object.keys(st.pins).forEach(function(l){var n=st.seen[l],p=st.pins[l];if(n&&!/^__.*__$/.test(n))o[n]=pin(r2(p.x),r2(p.y),p.f);});return o;}   /* fromNames 의 반대: 저장할 모양 */
+/* 방 이름 순서(안방 · 방1 · … · 거실), 층은 아래부터 */
+function byLoc(a,b){
+  function k(s){var q=floorIn(s),c=canon(q&&q.rest||s),i=c?NAMES.indexOf(c.b==='방'?'방'+Math.min(4,Math.max(1,c.d)):c.b):-1;return [q&&typeof q.f==='number'?q.f:1,i<0?99:i];}
+  var x=k(a),y=k(b);return x[0]-y[0]||x[1]-y[1]||a.localeCompare(b,'ko',{numeric:true});}
+/* 글자는 달라도 같은 자리를 말하는지: 거실 = 거실1 · 마스터룸 = 안방 */
+function sameLoc(R,a,b){
+  if(fold(a)===fold(b))return true;var r=roomFor(R,a);if(!r||r!==roomFor(R,b))return false;
+  function k(s){var q=multi(R)&&floorIn(s),c=base(q&&q.rest||s);return c?c.b+(c.d||1):'';}return !!k(a)&&k(a)===k(b);}
+/* 방 배치가 달라졌을 때: 이름 · 자리 · 크기가 똑같은 방에 있던 핀만 남김 */
+function keep(from,to,pins){var o={},P=pins&&typeof pins==='object'&&!Array.isArray(pins)?pins:{};Object.keys(P).forEach(function(l){var p=P[l];if(!p||!isFinite(p.x)||!isFinite(p.y))return;var a=at(from,p),b=at(to,p);if(a&&b&&JSON.stringify(bare([a]))===JSON.stringify(bare([b])))o[l]=p;});return o;}
+
 /* ══ 직원용: 핀을 끌어 옮기는 배치도 ══
-   el 안에 그림. cb = {name(라벨,방) 놓았을 때 이름 미리보기, place(라벨,{x,y,f}) 놓음, next() 눌러서 놓을 라벨 또는 '', pick(라벨) 핀을 눌러 고름(층이 여럿일 때만)}
+   el 안에 그림. cb = {name(라벨,방) 놓았을 때 이름 미리보기, place(라벨,{x,y,f}) 놓음, next() 눌러서 놓을 라벨 또는 '', pick(라벨) 핀을 눌러 고름(층이 여럿일 때만. solo:true 면 층이 하나여도)}
+   next() 가 '+' 면 고른 핀이 없을 때 빈 자리를 눌러 새로 놓는 화면(보관함) → place('+',자리)
    층이 여럿이면 el 안에 층마다 제목과 그림을 1층부터 차례로. 다른 층으로는 핀을 누른 다음 그 층 그림을 눌러 옮김 */
 function stage(el,cb){
   var A=null,M={};
@@ -357,7 +401,7 @@ function stage(el,cb){
       if(el.children[i]!==m.e)el.insertBefore(m.e,el.children[i]||null);m.s.draw(s,units);});}};
 }
 function one(el,cb,fn){   /* fn = 층 번호. 층이 하나뿐인 배치도면 없음 */
-  var S=null,P=null,PIN={},moved=false;
+  var S=null,P=null,PIN={},moved=false,sel=fn!=null||!!cb.solo;   /* sel = 핀을 눌러 고르는 화면 */
   function go(k,p){cb.place(k,p?pin(p.x,p.y,fn):null);}
   function off(){S=null;el.classList.remove('fp-stage','fp-move','fp-aim');el.style.cssText='';el.innerHTML='';PIN={};}
   function draw(s,units){
@@ -365,9 +409,9 @@ function one(el,cb,fn){   /* fn = 층 번호. 층이 하나뿐인 배치도면 �
     if(fn!=null){S={rooms:onF(s.rooms,fn),flip:s.flip,pins:{}};Object.keys(s.pins).forEach(function(k){if(fl(s.pins[k])===fn)S.pins[k]=s.pins[k];});}
     P=build(S.rooms,s.rooms);el.style.cssText=frame(P);base();
     var keep={};units.forEach(function(u){var p=S.pins[u.label];if(!p)return;keep[u.label]=1;var b=PIN[u.label]||(PIN[u.label]=make(u.label));if(b.parentNode!==el)el.appendChild(b);put(b,p);
-      b.querySelector('.fp-lb').textContent=u.loc||u.label;var r=roomAt(S.rooms,p.x,p.y);b.setAttribute('data-rw',r?r2(r.w*GU/P.w):0);b.toggleAttribute('data-cu',!!r&&!listed(r.n));b.setAttribute('aria-label',u.label+' '+(u.loc||'')+'. 끌거나 화살표 키로 옮기기'+(fn!=null?'. 누른 다음 다른 층을 누르거나 Page Up, Page Down 키를 누르면 층을 옮깁니다':''));if(fn!=null)b.setAttribute('aria-pressed',cb.next()===u.label);else b.removeAttribute('aria-pressed');});
+      b.querySelector('.fp-lb').textContent=u.loc||u.label;var r=roomAt(S.rooms,p.x,p.y);b.setAttribute('data-rw',r?r2(r.w*GU/P.w):0);b.toggleAttribute('data-cu',!!r&&!listed(r.n));b.setAttribute('aria-label',u.label+' '+(u.loc||'')+'. 끌거나 화살표 키로 옮기기'+(fn!=null?'. 누른 다음 다른 층을 누르거나 Page Up, Page Down 키를 누르면 층을 옮깁니다':''));if(sel)b.setAttribute('aria-pressed',cb.next()===u.label);else b.removeAttribute('aria-pressed');});
     Object.keys(PIN).forEach(function(k){if(!keep[k]&&PIN[k].parentNode)el.removeChild(PIN[k]);});
-    el.classList.toggle('fp-aim',!!cb.next());fit(el);
+    var nx=cb.next();el.classList.toggle('fp-aim',!!nx&&nx!=='+');fit(el);
   }
   function base(hl){[].slice.call(el.children).forEach(function(e){if(!e.classList.contains('fp-pin'))el.removeChild(e);});
     var has={};Object.keys(S.pins).forEach(function(k){var p=S.pins[k],r=roomAt(S.rooms,p.x,p.y);if(r)has[r.id]=1;});el.insertAdjacentHTML('afterbegin',plane(P,{flip:S.flip,hl:hl,has:has}));snug(el);}
@@ -403,8 +447,8 @@ function one(el,cb,fn){   /* fn = 층 번호. 층이 하나뿐인 배치도면 �
     return b;
   }
   el.addEventListener('click',function(e){
-    var pn=e.target.closest('.fp-pin');if(pn&&(moved||(!e.detail&&fn==null))){moved=false;return;}   /* 끌고 난 뒤의 누름 · 키보드는 제외 */
-    if(!S||(pn&&fn!=null&&cb.pick&&cb.pick(pn.getAttribute('data-l'))))return;
+    var pn=e.target.closest('.fp-pin');if(pn&&(moved||(!e.detail&&!sel))){moved=false;return;}   /* 끌고 난 뒤의 누름 · 키보드는 제외 */
+    if(!S||(pn&&sel&&cb.pick&&cb.pick(pn.getAttribute('data-l'))))return;
     var k=cb.next();if(!k||(pn&&!e.detail))return;var R=box();go(k,apart(k,cell(e.clientX-R.left,e.clientY-R.top)));});
   return {draw:draw,off:off};
 }
@@ -733,7 +777,7 @@ var CSS='.fp-root{--n:#0E2350;--n2:#16346E;--bl:#2563EB;--ink:#14192A;--ink2:#5A
 '@media (prefers-reduced-motion:reduce){.fp-root *{transition:none!important}}';
 var st=document.createElement('style');st.id='fp-css';st.textContent=CSS;(document.head||document.documentElement).appendChild(st);
 
-window.HHCFloor={read:read,rooms:rooms,out:out,bare:bare,roomAt:roomAt,roomFor:roomFor,canon:canon,listed:listed,at:at,pin:pin,levels:levels,multi:multi,storey:storey,floorIn:floorIn,floorEn:floorEn,toks:toks,twin:twin,enName:enName,FK:FK,FE:FE,spot:spot,into:into,carry:carry,
+window.HHCFloor={read:read,rooms:rooms,out:out,bare:bare,roomAt:roomAt,roomFor:roomFor,canon:canon,listed:listed,at:at,pin:pin,levels:levels,multi:multi,storey:storey,floorIn:floorIn,floorEn:floorEn,toks:toks,twin:twin,enName:enName,FK:FK,FE:FE,spot:spot,into:into,carry:carry,fits:fits,seat:seat,nameFor:nameFor,fromNames:fromNames,byName:byName,byLoc:byLoc,sameLoc:sameLoc,keep:keep,
   condoKey:condoKey,unitKey:unitKey,sameLine:sameLine,home:home,street:street,area:area,josa:josa,WARN:WARN,
   mini:mini,stage:stage,edit:edit,ask:ask,fit:fit,report:report,select:select,_t:{build:build,PRE:PRE,preRooms:preRooms,enName:enName,split1:split1,house:house}};
 try{window.dispatchEvent(new Event('hhcfloor'));}catch(e){}
