@@ -1390,7 +1390,8 @@ function inspPresetApply(force){
   if(!force&&wrap.querySelector('.rcard'))return;          // 이미 담긴 항목이 있으면 건드리지 않음
   wrap.innerHTML='';
   var _tpl=null;try{_tpl=window.__m34items?window.__m34items():null;}catch(e){}   // m34 이 보고서에 고른 보고서 틀(없으면 기본 틀)
-  (_tpl||inspPreset()).forEach(function(r){addResultRow(r.cat,r.name,r.status,'',r.note);});
+  var _d58=true;try{_d58=localStorage.getItem('hhc_m58')!=='0';}catch(e){}   // m58 새 작성 화면: 배수배관 주의는 단추로 고름 — 틀에 「주의」로 저장돼 있어도 꺼진 채 시작(저장된 틀은 그대로)
+  (_tpl||inspPreset()).forEach(function(r){var off=_d58&&reportType==='inspect'&&r.name==='드레인 배수 및 배관 상태'&&r.status!=='ok';addResultRow(r.cat,r.name,off?'ok':r.status,'',off?'이상 없음':r.note);});
   if(typeof sortResultRows==='function')sortResultRows(true);
   if(typeof updateStats==='function')updateStats();
   _presetSig=JSON.stringify(inspRowsNow());
@@ -12418,8 +12419,12 @@ body.m38q .m38-drain{display:block}
   function units(){return [].slice.call(document.querySelectorAll('#cool-units .cu-item')).map(function(w){
     return {id:w.id.replace('cu-wrap-',''),lbl:w._cuLbl?w._cuLbl():'',loc:w._cuLoc?w._cuLoc():''};});}
   function uName(u){return u.loc||u.lbl||'에어컨';}
-  function st(u){if(!DST[u.lbl])DST[u.lbl]={on:true,r:{slope:1,ins:1,slow:0}};return DST[u.lbl];}
+  function n58(){return !!(window.__m58&&window.__m58.enabled())&&RT()==='inspect';}   /* m58: 새 작성 화면 — 배수배관은 단추로 고름(기본 꺼짐). 예전 화면은 그대로 기본 켜짐 */
+  function st(u){if(!DST[u.lbl])DST[u.lbl]=n58()?st58():{on:true,r:{slope:1,ins:1,slow:0}};return DST[u.lbl];}
+  function st58(){var L=units().filter(function(x){return DST[x.lbl];}).map(function(x){return DST[x.lbl];});   /* 나중에 더한 에어컨: 이미 모두 켜져 있으면 같이 켬 */
+    return L.length&&L.every(function(o){return o.on;})?{on:true,r:Object.assign({},L[0].r)}:{on:false,r:{slope:1,ins:1,slow:0}};}
   function drawDrain(){
+    if(n58())dRead();
     var U=units(),h='';
     if(!U.length)h='<p class="m38-p" style="margin:0 0 8px">위 <b>점검 대상 설비</b>에 에어컨을 넣으면 여기에 에어컨별로 나옵니다.</p>';
     var anyOn=U.some(function(u){return st(u).on&&reasonTxt(st(u)).length;});
@@ -12433,7 +12438,8 @@ body.m38q .m38-drain{display:block}
   }
   /* 📷 드레인 불량 사진 (2026-11-26) — 에어컨마다 「기타/문제 사진」 한 줄(해당 에어컨 지정)에 담김 → 고객 보고서 그 에어컨 카드의 「문제 사진」
      사진을 안 넣으면 아무것도 만들지 않음(예전과 같음). 그 줄 표시: dataset.m38d = 에어컨 번호 */
-  function dRow(lbl){return [].slice.call(document.querySelectorAll('#problem-rows .unit-item')).filter(function(w){return w.dataset.m38d===lbl;})[0]||null;}
+  function dRow(lbl){return [].slice.call(document.querySelectorAll('#problem-rows .unit-item')).filter(function(w){return w.dataset.m38d===lbl||(n58()&&!w.dataset.m38d&&w.dataset.rec==='drain'&&dKey(w)===lbl);})[0]||null;}
+  function dKey(w){var us=w._getProblemData?w._getProblemData().units||[]:[];return us.length===1?us[0]:'*';}   /* m58: 저장된 보고서의 배수 사진 줄 */
   function dPhotos(lbl){var w=dRow(lbl);if(!w)return [];return [].slice.call(w.querySelectorAll('.ph-item')).map(function(it){return {k:it.dataset.key,src:photoData[it.dataset.key]};}).filter(function(x){return x.src;});}
   function dMemo(u){if(u.lbl==='*'){var a={};units().forEach(function(x){var s=st(x);if(s.on)RS.forEach(function(r){if(s.r[r[0]])a[r[0]]=1;});});return RS.filter(function(r){return a[r[0]];}).map(function(r){return r[2];}).join(' · ')||'배수 배관 사진';}
     var s=st(u);return (s.on&&reasonTxt(s).join(' · '))||'배수 배관 사진';}
@@ -12476,13 +12482,11 @@ body.m38q .m38-drain{display:block}
   var REC_TITLES=['배수배관 기울기 및 단열 처리 개선','배수배관 기울기 개선','배수배관 단열 처리 개선','배수 배관 점검 및 세정','배수배관 기울기 개선 및 단열 처리','배수배관 단열 처리'];
   /* 숨은 칸에 반영 (빠른 보고서일 때만) */
   function sync(){
+    if(n58()){sync58();return;}
     if(!document.body.classList.contains('m38q'))return;
-    /* m58: 새 작성 화면에서는 기사가 고른 판정 · 고친 비고 · 지운 할 일을 되돌리지 않음 — 드레인 내용이 바뀐 때만 한 번 반영 */
-    var n58=!!(window.__m58&&window.__m58.enabled()),keepEv=n58&&!!evalVal;
-    var ev0=document.querySelector('.ev-btn[data-val="normal"]');if(!keepEv&&ev0&&!ev0.classList.contains('sel')&&typeof setEval==='function')setEval(ev0);
+    var ev0=document.querySelector('.ev-btn[data-val="normal"]');if(ev0&&!ev0.classList.contains('sel')&&typeof setEval==='function')setEval(ev0);
     if(!units().length){sumDrain();return;}   /* 에어컨을 아직 안 넣었으면 드레인 항목은 건드리지 않음 */
     var p=drainPlan();
-    if(n58){var sg=[p.on,p.note,p.title,p.desc].join('|');if(DST._sg===sg){dMemoSync();sumDrain();return;}DST._sg=sg;}
     var c=typeof ipFind==='function'?ipFind('드레인 배수 및 배관 상태'):null;
     if(!c&&p.on&&typeof addResultRow==='function'){addResultRow('배수','드레인 배수 및 배관 상태','warn','',p.note);c=ipFind('드레인 배수 및 배관 상태');}
     if(c){var want=p.on?'warn':'ok';if(c._statusSel.value!==want){c._statusSel.value=want;c._statusSel.dispatchEvent(new Event('change',{bubbles:true}));}
@@ -12494,9 +12498,94 @@ body.m38q .m38-drain{display:block}
       if(!p.on){mine.forEach(function(w){w.remove();});}
       else if(!cur||cur.title!==p.title||cur.desc!==p.desc){mine.forEach(function(w){w.remove();});
         if(typeof addRecRow==='function'){addRecRow('regular',p.title,p.desc);var last=rr.lastElementChild;if(last)last.dataset.m38='1';}}}
-    var ev=document.querySelector('.ev-btn[data-val="normal"]');if(!keepEv&&ev&&!ev.classList.contains('sel')&&typeof setEval==='function')setEval(ev);
+    var ev=document.querySelector('.ev-btn[data-val="normal"]');if(ev&&!ev.classList.contains('sel')&&typeof setEval==='function')setEval(ev);
     dMemoSync();sumDrain();draft();
   }
+  /* ── m58 · 새 작성 화면의 배수배관 (2026-12-24 대표님 요청 「버튼으로 쉽게 선택」)
+     · 자동으로 넣지 않음. 「추가」를 누르면 점검표 주의 + 권장 정비를 함께 넣고, 「빼기」로 함께 되돌림
+     · 상태는 점검표 · 할 일 줄에서 읽음(dRead) — 저장된 보고서를 열거나 줄을 직접 고쳐도 맞음. 읽기만으로는 아무 칸도 바꾸지 않음
+     · 손으로 고친 비고 · 제목 · 설명은 그대로 두고, 「고른 내용으로 다시 쓰기」를 눌러야 바뀜 */
+  var DN='드레인 배수 및 배관 상태';
+  function dItem(){return typeof ipFind==='function'?ipFind(DN):null;}
+  function dRecs(){return [].slice.call(document.querySelectorAll('#rec-rows .unit-item')).filter(function(w){var d=w._getRecData&&w._getRecData();
+    return !!d&&(w.dataset.m38==='1'||REC_TITLES.indexOf(d.title)>=0||(/배수|드레인/.test(d.title)&&/기울기|구배|단열/.test(d.title)));});}
+  function dPhRows(){return [].slice.call(document.querySelectorAll('#problem-rows .unit-item')).filter(function(w){return w.dataset.rec==='drain'||w.dataset.m38d;});}
+  function dNote(){var c=dItem();return c?c._getNoteInp().value:'';}
+  function dBad(){var c=dItem();return !!c&&c._statusSel.value!=='ok';}
+  function dSig(){var c=dItem();return JSON.stringify([c?c._statusSel.value:'',dNote(),dRecs().map(function(w){var d=w._getRecData();return [d.title,d.desc];}),dPhRows().length]);}
+  function uSig(){return units().map(function(u){return u.lbl+'='+u.loc;}).join('|');}
+  function dSeen(){DST._sig=dSig();DST._u=uSig();DST._p=drainPlan();}
+  function dStrict(note,U){   /* 「이유 · 이유 (거실 · 안방) / …」 — 이 화면이 쓴 모양 그대로일 때만 */
+    var o={},ok=!!note&&note.split(' / ').every(function(x){var m=x.match(/^(.+) \((.+)\)$/);if(!m)return false;
+      var r={},k=m[1].split(' · ').every(function(t){var z=RS.filter(function(q){return q[2]===t;})[0];if(z)r[z[0]]=1;return !!z;});if(!k)return false;
+      if(m[2]==='전체 에어컨'){U.forEach(function(u){o[u.lbl]=r;});return true;}
+      return m[2].split(' · ').every(function(n){var u=U.filter(function(v){return !o[v.lbl]&&uName(v)===n;})[0];if(u)o[u.lbl]=r;return !!u;});});
+    return ok?o:null;}
+  function dParse(first){
+    var U=units(),bad=dBad(),R=dRecs(),on=bad||R.length||dPhRows().length,had=U.some(function(u){return DST[u.lbl]&&DST[u.lbl].on;});
+    if(!on){U.forEach(function(u){st(u).on=false;});DST._b=null;return;}
+    var o=bad?dStrict(dNote(),U):null;
+    if(!o){if(!first&&had)return;
+      var d=R[0]?R[0]._getRecData():{title:'',desc:''},t=(bad?dNote():'')+' '+d.title+' '+d.desc,r={},c=dItem(),P=dPhRows();
+      if(/미처리|단열재가 없는/.test(t))r.noins=1;else if(/단열/.test(t))r.ins=1;if(/기울기|구배/.test(t))r.slope=1;if(/배수 지연|배수.{0,4}느|막힘/.test(t))r.slow=1;
+      var pick=bad&&c._acPick?c._acPick.get():[],nm=U.filter(function(u){return t.indexOf(uName(u))>=0;}).map(function(u){return u.lbl;});if(!pick.length)pick=nm;
+      if(!pick.length&&!bad&&!R.length)P.forEach(function(w){var k=dKey(w);if(k!=='*')pick.push(k);});
+      o={};U.forEach(function(u){if(!pick.length||pick.indexOf(u.lbl)>=0)o[u.lbl]=r;});}
+    U.forEach(function(u){DST[u.lbl]=o[u.lbl]?{on:true,r:Object.assign({slope:0,ins:0,noins:0,slow:0},o[u.lbl])}:{on:false,r:{slope:1,ins:1,slow:0}};});
+  }
+  function dRead(){
+    if(!DST._t)DST._t=Date.now();
+    var sg=dSig(),us=uSig(),first=DST._sig===undefined||Date.now()-DST._t<1500;
+    if(DST._sig===sg&&DST._u===us)return;
+    if(!first&&DST._sig===sg){units().forEach(st);dWrite(DST._p);dSeen();return;}   /* 에어컨이 늘거나 위치 이름이 바뀜 → 이 화면이 쓴 글만 따라 바꿈 */
+    dParse(first);dSeen();
+    units().concat([{lbl:'*'}]).forEach(function(u){var w=u.lbl&&dRow(u.lbl),ta=w&&w.querySelector('textarea');if(ta&&!w.dataset.m38memo&&ta.value===dMemo(u))w.dataset.m38memo=ta.value;});
+  }
+  function dPut(i,v){if(i&&i.value!==v){i.value=v;i.dispatchEvent(new Event('input',{bubbles:true}));i.dispatchEvent(new Event('change',{bubbles:true}));}}
+  function dSt(c,v){if(c._statusSel.value!==v){c._statusSel.value=v;c._statusSel.dispatchEvent(new Event('change',{bubbles:true}));}}
+  function dInp(w){return [].slice.call(w.querySelectorAll('input[type=text]'));}
+  /* q = 직전에 쓴 글. 그것과 같은 칸만 새 글로 (force = 모두 새로) · add = 처음 넣기 */
+  function dWrite(q,force,add){
+    var p=drainPlan(),c=dItem(),R=dRecs(),nw=!dBad();if(!p.on)return;q=q||{};
+    if(add){if(!DST._b)DST._b=c?{st:c._statusSel.value,note:dNote()}:{none:1};
+      if(!c){addResultRow('배수',DN,'warn','',p.note);c=dItem();}else{if(!dBad())dSt(c,'warn');}}
+    if(c&&dBad()&&(add&&nw||force||dNote()===q.note||!dNote().trim()||dNote()==='이상 없음'))dPut(c._getNoteInp(),p.note);
+    if(!R.length&&(add||force)){addRecRow('regular',p.title,p.desc);var l=$('rec-rows').lastElementChild;if(l)l.dataset.m38='1';}
+    else if(R[0]){var d=R[0]._getRecData(),I=dInp(R[0]);if(force||d.title===q.title)dPut(I[0],p.title);if(force||d.desc===q.desc)dPut(I[1],p.desc);}
+    dMemoSync();
+  }
+  function dDone(){dSeen();try{updateStats();}catch(e){}sumDrain();draft();}
+  function dEdited(){var p=DST._p||drainPlan(),R=dRecs(),d=R[0]&&R[0]._getRecData();return {note:dBad()&&!!dNote().trim()&&dNote()!==p.note,rec:!!d&&(d.title!==p.title||d.desc!==p.desc)};}
+  function dAdd(){dRead();var U=units();if(!U.length||dBad()||dRecs().length)return false;
+    U.forEach(function(u){DST[u.lbl]={on:true,r:{slope:1,ins:1,noins:0,slow:0}};});dWrite(null,false,true);dDone();return true;}
+  function dOff(){var c=dItem(),b=DST._b;
+    dRecs().forEach(function(w){w.remove();});
+    dPhRows().forEach(function(w){[].forEach.call(w.querySelectorAll('.ph-item'),function(i){delete photoData[i.dataset.key];});w.remove();});if(window.renumberUnits)renumberUnits();if(typeof updatePhotoBadges==='function')updatePhotoBadges();
+    if(c){if(b&&b.none)c.remove();else{dSt(c,b?b.st:'ok');dPut(c._getNoteInp(),b?b.note:'이상 없음');}}
+    units().forEach(function(u){st(u).on=false;});DST._b=null;dDone();}
+  function sync58(){   /* 전체 입력 칸의 예전 배수 카드에서 누른 것 반영 */
+    if(document.body.classList.contains('m38q')&&!evalVal){var ev=document.querySelector('.ev-btn[data-val="normal"]');if(ev&&typeof setEval==='function')setEval(ev);}
+    if(!units().length){sumDrain();return;}
+    dRead();var p=drainPlan(),q=DST._p||{},was=dBad()||dRecs().length;
+    if(p.on!==q.on||p.note!==q.note||p.title!==q.title||p.desc!==q.desc){if(p.on)dWrite(q,false,!was);else if(was)dOff();dDone();}
+    dMemoSync();sumDrain();
+  }
+  window.__m38drain={name:DN,read:dRead,add:dAdd,off:dOff,
+    get:function(){dRead();var U=units(),c=dItem(),R=dRecs(),p=drainPlan(),O=U.filter(function(u){return st(u).on;});
+      return {on:dBad()||R.length>0||dPhRows().length>0,item:dBad()?{el:c,note:dNote(),st:c._statusSel.value}:null,rec:R[0]?{el:R[0],d:R[0]._getRecData()}:null,recs:R.length,plan:p,edited:dEdited(),
+        units:U.map(function(u){return {lbl:u.lbl,name:uName(u),on:st(u).on};}),rs:RS.map(function(r){return [r[0],r[1],O.length>0&&O.some(function(u){return st(u).r[r[0]];})];}),
+        ph:dPhRows().reduce(function(a,w){return a.concat([].slice.call(w.querySelectorAll('.ph-item')).map(function(i){return {k:i.dataset.key,src:photoData[i.dataset.key]||(i.querySelector('img')||{}).src};}));},[]),phRows:dPhRows().length};},
+    /* 에어컨 · 이유 — 하나는 남아 있어야 함(모두 빼려면 off) */
+    unit:function(l){dRead();var U=units(),q=DST._p,O=U.filter(function(u){return st(u).on;}),x=U.filter(function(u){return u.lbl===l;})[0];if(!x)return true;
+      if(st(x).on){if(O.length<2)return false;st(x).on=false;}else DST[l]={on:true,r:Object.assign({},(O[0]?st(O[0]):st(x)).r)};dWrite(q);dDone();return true;},
+    all:function(){dRead();var U=units(),q=DST._p,O=U.filter(function(u){return st(u).on;}),r=(O[0]?st(O[0]):{r:{slope:1,ins:1}}).r;U.forEach(function(u){if(!st(u).on)DST[u.lbl]={on:true,r:Object.assign({},r)};});dWrite(q);dDone();},
+    reason:function(k){dRead();var q=DST._p,O=units().filter(function(u){return st(u).on;}),on=O.some(function(u){return st(u).r[k];});
+      if(on&&O.some(function(u){return !RS.some(function(r){return r[0]!==k&&st(u).r[r[0]];});}))return false;
+      O.forEach(function(u){var z=st(u).r;z[k]=on?0:1;if(!on&&k==='ins')z.noins=0;if(!on&&k==='noins')z.ins=0;});dWrite(q);dDone();return true;},
+    fill:function(){dRead();if(!drainPlan().on)units().forEach(function(u){if(st(u).on)DST[u.lbl]={on:true,r:{slope:1,ins:1,noins:0,slow:0}};});dWrite(DST._p,false,true);dDone();},   /* 한쪽만 있을 때 나머지 채우기 */
+    rewrite:function(){dRead();dWrite(null,true,!dBad());dDone();},
+    photo:function(cam){var O=units().filter(function(u){return st(u).on;});dPick(O.length===1&&units().length>1&&!dRow('*')?O[0].lbl:'*',cam);},
+    delPhoto:function(k){dDel(k);dSeen();}};
   drain.addEventListener('click',function(e){
     if(e.target.closest('[data-detail]')){toDetail(null);return;}
     var o=e.target.closest('[data-oth]');if(o){toDetail(o.getAttribute('data-oth'));return;}
@@ -14988,6 +15077,7 @@ body.m45f #m45-back{display:flex}
   function probN(){return document.querySelectorAll('#problem-rows .unit-item').length;}
   function probBadge(){var e=$('m45-pc');if(!e)return;var n=probN();if(e.hidden!==!n)e.hidden=!n;if(e.textContent!==String(n))e.textContent=n;}
   function openProb(){
+    if(window.__m58&&window.__m58.on()){if(ov.classList.contains('on'))closeSh();window.__m58.go('prob|');return;}   /* m58: 새 작성 화면은 같은 배치의 새 창 (저장은 아래 putProb 그대로) */
     shMode='prob';var U=units();PB={fs:[],urls:[],ac:U.length===1?U[0].label:'',txt:''};drawProb();ov.classList.add('on');document.body.style.overflow='hidden';
   }
   function drawProb(){
@@ -15015,15 +15105,19 @@ body.m45f #m45-back{display:flex}
     if(!PB.fs.length&&!txt){toastM('사진을 찍거나 설명을 써 주세요');return;}
     if(typeof addProblemRow!=='function'){toastM('문제 사진 칸을 찾지 못했습니다');return;}
     var lc=PB.ac?(units().filter(function(u){return u.label===PB.ac;})[0]||{}).loc:'';
-    addProblemRow(txt,null,undefined,PB.ac?[PB.ac]:[]);
-    var L=document.querySelectorAll('#problem-rows .unit-item'),w=L[L.length-1],row=w&&w.querySelector('.photo-row');
-    if(PB.fs.length&&row&&window.ingestPhotos)window.ingestPhotos(row,PB.fs);
-    try{if(w){var m=w.querySelector('textarea');if(m)m.dispatchEvent(new Event('input',{bubbles:true}));}if(window.__scheduleDraft)window.__scheduleDraft();}catch(_){}
+    putProb(txt,PB.fs,PB.ac?[PB.ac]:[]);
     PB.urls.forEach(function(u){try{URL.revokeObjectURL(u);}catch(_){}});
     var n=PB.fs.length,where=PB.ac?(PB.ac+(lc&&lc!==PB.ac?' '+lc:'')):'공통';
     closeSh();probBadge();setTimeout(function(){render(true);},900);
     toastM('📸 문제 사진 '+(n?n+'장':'(설명만)')+' — '+where+'에 넣었습니다');
   });
+  function putProb(txt,fs,acs){   /* 문제 한 줄 넣기 — m58 새 창도 같은 길로 */
+    addProblemRow(txt,null,undefined,acs);
+    var L=document.querySelectorAll('#problem-rows .unit-item'),w=L[L.length-1],row=w&&w.querySelector('.photo-row');
+    if(fs.length&&row&&window.ingestPhotos)window.ingestPhotos(row,fs);
+    try{if(w){var m=w.querySelector('textarea');if(m)m.dispatchEvent(new Event('input',{bubbles:true}));}if(window.__scheduleDraft)window.__scheduleDraft();}catch(_){}
+    return w;
+  }
   /* ── 2026-12-04 이미 넣은(중간 저장 포함) 문제 고치기 · 지우기 ── */
   function probRows(){return [].slice.call(document.querySelectorAll('#problem-rows > .unit-item'));}
   function probList(){
@@ -15081,7 +15175,7 @@ body.m45f #m45-back{display:flex}
     if(!ov.classList.contains('on'))render(false);else drawBar();
   },700);
   setTimeout(decide,1200);
-  window.__m45={set:setPH,ph:function(){return PH;},memo:openMemo,photo:openPh};
+  window.__m45={set:setPH,ph:function(){return PH;},memo:openMemo,photo:openPh,putProb:putProb};
 })();
 </script>
 
@@ -16994,7 +17088,7 @@ body.m58 #m58{display:block;max-width:760px;margin:0 auto;padding-bottom:calc(12
 body.m58 #m58-bar{display:block}
 body.m58 #m45-bar,body.m58 .m26-bar,body.m58 #m55-bar{display:none!important}
 body.m58 .hdr{box-shadow:none}
-body.m58 .toast{bottom:calc(104px + env(safe-area-inset-bottom))!important;width:max-content;max-width:calc(100vw - 32px);white-space:normal!important;text-align:center}
+body.m58 .toast{bottom:calc(104px + env(safe-area-inset-bottom))!important;width:max-content;max-width:calc(100vw - 32px);white-space:normal!important;text-align:center;z-index:9700!important}
 body.m58 #m50-chip{bottom:calc(104px + env(safe-area-inset-bottom))!important}
 body.m58 #hhcAuthChip{display:none!important}
 #m58 *,#m58-bar *,.m58-ov *{box-sizing:border-box}
@@ -17112,6 +17206,36 @@ body.m58 #hhcAuthChip{display:none!important}
 .m58-it .m58-c,.m58-it input{margin-top:8px}
 .m58-cat{margin:18px 0 6px;font-size:13px;font-weight:700;color:var(--ink3)}
 
+/* 배수배관 */
+.m58-dr{margin-bottom:10px;scroll-margin-top:calc(var(--m58h,50px) + 46px)}
+#m58 .m58-dra{display:flex;align-items:center;gap:12px;width:100%;min-height:72px;padding:12px 20px;background:#FFF6DF;color:#5C3A00}
+.m58-dra div{flex:1;min-width:0}.m58-dra b{display:block;font-size:16px;line-height:22px;font-weight:800;letter-spacing:-.03em}.m58-dra small{display:block;margin-top:1px;font-size:13px;line-height:18px;color:#7A5A1A}
+.m58-dra i{flex:none;width:40px;height:40px;border-radius:50%;background:var(--n);color:#fff;display:flex;align-items:center;justify-content:center}
+.m58-dr .m58-t{margin-bottom:0}#m58 .m58-dr .m58-t .m58-b{min-width:44px;margin-right:-4px}
+.m58-dr .m58-fold span{color:var(--ink);font-weight:600;line-height:21px}
+.m58-dv{margin-top:14px;padding:12px 14px;border-radius:12px;background:var(--soft)}
+.m58-dv>small{display:block;font-size:13px;line-height:18px;font-weight:600;color:var(--ink3)}
+.m58-dv>b{display:block;margin-top:4px;font-size:16px;line-height:22px;font-weight:700}
+.m58-dv>p{margin:3px 0 0;font-size:14px;line-height:21px;color:var(--ink2)}.m58-dv>p.n{margin-top:8px;font-size:13px;line-height:19px}
+.m58-dv>.m58-bs:empty{display:none}#m58 .m58-dv .m58-b:not(.pr){background:#fff}#m58 .m58-dv>.m58-b{margin-top:10px}
+
+/* 문제 창 */
+.m58-pk{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.m58-sh .m58-pk .m58-b{min-height:56px;justify-content:center;font-size:17px;font-weight:800}
+.m58-pls{margin:-12px 0 12px;border-bottom:1px solid var(--line)}
+.m58-pls .m58-b{flex:none}.m58-sh .m58-ib{flex:none;width:44px;height:44px;margin-left:-8px;display:flex;align-items:center;justify-content:center;color:var(--red)}
+.m58-pt{display:flex;flex-wrap:wrap;gap:10px;margin-top:12px}
+.m58-pt span{position:relative;width:84px;height:84px}.m58-pt img{width:84px;height:84px;border-radius:12px;object-fit:cover;background:var(--soft)}
+#m58 .m58-pt button,.m58-sh .m58-pt button{position:absolute;right:-8px;top:-8px;width:44px;height:44px;display:flex;align-items:flex-start;justify-content:flex-end;padding:10px;color:#fff}
+.m58-pt button svg{width:24px;height:24px;padding:4px;border-radius:50%;background:rgba(8,18,40,.72)}
+.m58-lh{display:flex;align-items:center;gap:8px;margin:12px 0 6px}.m58-lh .m58-l{flex:1;margin:0;min-height:44px;display:flex;align-items:center;flex-wrap:wrap}
+.m58-sh #m58-pt{min-height:92px}
+.m58-c.m58-fr{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;margin:8px -20px 0;padding:0 20px}.m58-fr::-webkit-scrollbar{display:none}
+.m58-sh .m58-c.m58-fr button{flex:none;white-space:nowrap;font-size:14px;font-weight:500}
+.m58-sh>footer .m58-b{justify-content:center}
+.m58-sh>footer .m58-b[data-m58=pno]{flex:0 0 34%}
+.m58-c.m58-g2{display:grid;grid-template-columns:1fr 1fr}
+
 /* 시작 */
 .m58-st .m58-r{min-height:72px}
 .m58-st .m58-r>svg:first-child{color:var(--n)}
@@ -17142,7 +17266,7 @@ body.m58 #hhcAuthChip{display:none!important}
 /* 아래 시트(폰) · 오른쪽 칸(PC) */
 .m58-ov{position:fixed;inset:0;z-index:9400;display:none;background:rgba(8,18,40,.45);align-items:flex-end;justify-content:center}
 .m58-ov.on{display:flex}
-.m58-sh{display:flex;flex-direction:column;width:100%;max-width:640px;max-height:93vh;max-height:93dvh;background:#fff;border-radius:20px 20px 0 0;overflow:hidden;animation:m58up .22s cubic-bezier(.22,.61,.36,1)}
+.m58-sh{display:flex;flex-direction:column;width:100%;max-width:640px;max-height:93vh;max-height:min(93dvh,100%);background:#fff;border-radius:20px 20px 0 0;overflow:hidden;animation:m58up .22s cubic-bezier(.22,.61,.36,1)}
 @keyframes m58up{from{transform:translateY(24px);opacity:.6}to{transform:none;opacity:1}}
 .m58-sh>header{display:flex;align-items:center;gap:10px;padding:12px 8px 10px 20px;box-shadow:0 1px var(--line);flex:none;min-height:64px}
 .m58-ti{flex:1;min-width:0}
@@ -17223,6 +17347,7 @@ body.m58 #hhcAuthChip{display:none!important}
   @keyframes m58in{from{transform:translateX(24px);opacity:.6}to{transform:none;opacity:1}}
 }
 body:has(.m58-ov.on) #hhcAuthChip{display:none!important}
+@media (max-height:700px) and (max-width:767px){.m58-ov .m58-sh{max-height:min(97dvh,100%)}.m58-sh>header{min-height:56px;padding-top:6px;padding-bottom:6px}.m58-bd{padding-top:14px;padding-bottom:16px}}
 @media (prefers-reduced-motion:reduce){.m58-sh{animation:none!important}.m58-sw,.m58-sw::after{transition:none}}
 </style>
 <script id="m58-js">
@@ -17253,7 +17378,7 @@ body:has(.m58-ov.on) #hhcAuthChip{display:none!important}
     go:'<path d="M9.500 6l6 6-6 6"/>',dn:'<path d="M6 9.500l6 6 6-6"/>',up:'<path d="M6 14.500l6-6 6 6"/>',note:'<path d="M5 4h14v11l-5 5H5zM14 20v-5h5M8.500 9h7M8.500 12.500h4"/>',save:'<path d="M5 4h11l3 3v13H5zM8.500 4v5h6V4M8.500 20v-6h7v6"/>',
     img:'<rect x="4" y="5" width="16" height="14" rx="2.500"/><path d="M4.500 16l4.500-4 3.500 3 2.500-2 4.500 4M15 9.200v.1"/>',pin:'<path d="M12 21s-6.500-5.700-6.500-11a6.500 6.500 0 0 1 13 0c0 5.300-6.500 11-6.500 11z"/><circle cx="12" cy="10" r="2.300"/>',
     list:'<path d="M9 6.500h11M9 12h11M9 17.500h11M4.500 6.500h.01M4.500 12h.01M4.500 17.500h.01"/>',back:'<path d="M9 7l-5 5 5 5M4 12h11a5 5 0 0 1 0 10"/>',copy:'<rect x="8" y="8" width="12" height="12" rx="2.500"/><path d="M16 8V6.500A2.500 2.500 0 0 0 13.500 4h-7A2.500 2.500 0 0 0 4 6.500v7A2.500 2.500 0 0 0 6.500 16H8"/>',
-    type:'<path d="M6 3.500h8l4 4v13H6zM14 3.500v4h4M9 12.500h6M9 16h6"/>',tpl:'<rect x="4" y="4" width="16" height="16" rx="2.500"/><path d="M4 9.500h16M10 9.500V20"/>',pen:'<path d="M4 20l1-4.500L16 4.500l3.500 3.500L8.500 19zM13.500 7l3.500 3.500"/>',clock:'<circle cx="12" cy="12" r="8.500"/><path d="M12 7v5l3.500 2"/>',mic:'<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.500 11.500a6.500 6.500 0 0 0 13 0M12 18v3"/>',user:'<circle cx="12" cy="8" r="3.800"/><path d="M4.500 20c.8-4 4-5.500 7.500-5.500s6.700 1.500 7.500 5.500"/>'};
+    type:'<path d="M6 3.500h8l4 4v13H6zM14 3.500v4h4M9 12.500h6M9 16h6"/>',tpl:'<rect x="4" y="4" width="16" height="16" rx="2.500"/><path d="M4 9.500h16M10 9.500V20"/>',pen:'<path d="M4 20l1-4.500L16 4.500l3.500 3.500L8.500 19zM13.500 7l3.500 3.500"/>',clock:'<circle cx="12" cy="12" r="8.500"/><path d="M12 7v5l3.500 2"/>',mic:'<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.500 11.500a6.500 6.500 0 0 0 13 0M12 18v3"/>',drop:'<path d="M12 3.500s6 6.300 6 10.700a6 6 0 0 1-12 0C6 9.800 12 3.500 12 3.500z"/><path d="M9.300 14.500a2.800 2.800 0 0 0 2.700 2.700"/>',trash:'<path d="M5 7h14M10 4h4M7 7l1 13h8l1-13M10.500 11v5M13.500 11v5"/>',user:'<circle cx="12" cy="8" r="3.800"/><path d="M4.500 20c.8-4 4-5.500 7.500-5.500s6.700 1.500 7.500 5.500"/>'};
   function ic(k,s){return '<svg width="'+(s||22)+'" height="'+(s||22)+'" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'+P[k]+'</svg>';}
 
   /* ══ ① 고객 화면과 같은 계산 (에어컨 상태 이름 · 결론 문장) — inspect.html 새 보고서와 같은 규칙 ══ */
@@ -17468,7 +17593,7 @@ body:has(.m58-ov.on) #hhcAuthChip{display:none!important}
   var tpl=document.createElement('div');
   function draw(el,h){if(el._h===h)return false;el._h=h;tpl.innerHTML=h;kids(el,tpl);tpl.textContent='';return true;}
 
-  var S={rec:'',more:false,okItems:false,m:null,nav:'top'},SH=null,busy='';
+  var S={rec:'',more:false,okItems:false,dr:false,m:null,nav:'top'},SH=null,busy='';
   function b(act,txt,cls,at){return '<button type="button" class="m58-b '+(cls||'')+'" data-m58="'+esc(act)+'"'+(at||'')+'>'+txt+'</button>';}
   function seg(act,L,cur,cl){return '<div class="m58-g" role="group">'+L.map(function(x){return '<button type="button" data-m58="'+esc(act+'|'+x[0])+'" aria-pressed="'+(x[0]===cur)+'" class="'+(x[0]===cur?'on '+(cl?cl[x[0]]||'':''):'')+(x[2]?' rec':'')+'">'+x[1]+'</button>';}).join('')+'</div>';}
   function acChips(m,act,on){return '<div class="m58-c">'+m.L.map(function(u){return '<button type="button" data-m58="'+esc(act+'|'+u.label)+'" aria-pressed="'+(arr(on).indexOf(u.label)>=0)+'" class="'+(arr(on).indexOf(u.label)>=0?'on':'')+'">'+esc(u.name)+'</button>';}).join('')+'</div>';}
@@ -17545,6 +17670,24 @@ body:has(.m58-ov.on) #hhcAuthChip{display:none!important}
     h+='<div class="m58-bs">'+(Q.length>1?b('confall','확인 전 '+Q.length+'대 모두 이상 없음','pr'):'')+b('addac',ic('plus',18)+'에어컨 추가')+b('loc',ic('pin',18)+'위치 한 번에')+'</div>';
     return sec('ac','에어컨별',mi,h);
   }
+  /* 배수배관 — 대부분의 집에 있어 단추 한 번으로 점검표 주의 + 권장 정비. 원본은 m38 배수 자료(window.__m38drain) */
+  function DR(){return window.__m38drain||null;}
+  function drain(m){
+    var D=DR();if(!D||!m.L.length)return '';var g=D.get(),p=g.plan;
+    if(!g.on)return '<section class="m58-dr" id="m58-dr" data-k="dr0"><button type="button" class="m58-dra" data-m58="dradd">'+ic('drop',26)+'<div><b>배수배관 주의 · 권장 정비 추가</b><small>기울기 · 단열 불량 · 모든 에어컨</small></div><i>'+ic('plus',22)+'</i></button></section>';
+    var O=g.units.filter(function(u){return u.on;}),R=g.rs.filter(function(r){return r[2];}),all=O.length===g.units.length,n=g.ph.length,E=g.edited;
+    var h='<section class="m58-s m58-dr" id="m58-dr" data-k="dr"><div class="m58-t"><h3>배수배관 주의</h3>'+b('droff','빼기','rd')+'</div>'+
+      '<button type="button" class="m58-fold" data-m58="drop" aria-expanded="'+S.dr+'"><span>'+esc((all?'모든 에어컨':O.map(function(u){return u.name;}).join(' · '))+(R.length?' — '+R.map(function(r){return r[1].replace('(구배)','');}).join(' · '):''))+(n?' · 사진 '+n+'장':'')+'</span>'+ic(S.dr?'up':'dn',20)+'</button>';
+    if(S.dr)h+='<div data-k="drb"><span class="m58-l">어느 에어컨</span><div class="m58-c">'+(g.units.length>1?'<button type="button" data-m58="drall" aria-pressed="'+all+'" class="'+(all?'on':'')+'">전체</button>':'')+g.units.map(function(u){return '<button type="button" data-m58="drac|'+esc(u.lbl)+'" aria-pressed="'+u.on+'" class="'+(u.on?'on':'')+'">'+esc(u.name)+'</button>';}).join('')+'</div>'+
+      '<span class="m58-l">이유</span><div class="m58-c m58-g2">'+g.rs.map(function(r){return '<button type="button" data-m58="drr|'+r[0]+'" aria-pressed="'+r[2]+'" class="'+(r[2]?'on':'')+'">'+r[1].replace('(구배)','')+'</button>';}).join('')+'</div>'+
+      '<span class="m58-l">배수 사진 <small>권장 정비 카드에 함께 나갑니다</small></span>'+(n?'<div class="m58-pt">'+g.ph.map(function(x,i){return '<span><img src="'+esc(x.src)+'" alt="배수 사진 '+(i+1)+'"><button type="button" data-m58="drpx|'+esc(x.k)+'" aria-label="사진 빼기">'+ic('x',16)+'</button></span>';}).join('')+'</div>':'')+
+      '<div class="m58-bs" style="margin-top:8px">'+b('drph|cam',ic('cam',18)+'촬영')+b('drph|alb',ic('img',18)+'앨범')+'</div></div>';
+    var half=!g.item||!g.rec;
+    h+='<div class="m58-dv" data-k="drv"><small>고객에게 나가는 글</small>'+(g.rec?'<b>'+esc(g.rec.d.title)+'</b><p>'+esc(g.rec.d.desc)+'</p>':'<p>권장 정비가 없습니다</p>')+'<p class="n">점검표: '+(g.item?(g.item.st==='bad'?'정비':'주의')+' · '+esc(g.item.note||'비고 없음'):'정상 (주의 표시 없음)')+'</p>'+
+      (half&&(p.on||!g.item&&!g.rec)?b('drfill',g.item?'권장 정비 넣기':g.rec?'점검표도 주의로':'주의 · 권장 정비 넣기','pr'):!p.on?'<p class="n">위에서 이유를 고르면 문구를 만들 수 있습니다</p>':'')+
+      '<div class="m58-bs">'+(g.rec?b('dredit',ic('pen',18)+'문구 고치기'):'')+(!half&&p.on&&(E.note||E.rec)?b('drre','고른 내용으로 다시 쓰기'):'')+'</div>'+(!half&&p.on&&(E.note||E.rec)?'<p class="n">직접 고친 문구라 그대로 두었습니다</p>':'')+'</div></section>';
+    return h;
+  }
   function opin(m,mi){
     var o=$('f-opinion'),v=o.value,nd=null;try{nd=window.__m52?window.__m52.need():null;}catch(e){}var mm=val('m31-memo').split('\n').filter(Boolean).length;
     return sec('op','기사 의견',mi,(nd?'<div class="m58-al"><div>'+esc(nd)+'</div>'+b('regen','반영해서 다시 쓰기','',busy?' disabled':'')+'</div>':'')+
@@ -17560,7 +17703,7 @@ body:has(.m58-ov.on) #hhcAuthChip{display:none!important}
     var Q=m.L.filter(function(x){return !x.conf;});
     h+='<button type="button" class="m58-fold" data-m58="oks" aria-expanded="'+S.okItems+'"><span>정상 '+K.length+'개</span>'+ic(S.okItems?'up':'dn',20)+'</button>';
     if(S.okItems){var c='';h+='<div data-k="oks">'+K.map(function(x){var t=x.cat!==c?'<div class="m58-cat">'+esc(x.cat)+'</div>':'';c=x.cat;return t+item(m,x).replace('<small>'+esc(x.cat)+'</small>','');}).join('')+'</div>';}
-    h+='<div class="m58-bs">'+(Q.length?b('confall','나머지 모두 양호','pr'):'')+b('pick','항목 고르기')+(document.querySelector('.m38-drain')&&B.classList.contains('m38q')?b('host|drain','배수 배관 불량 내용'):'')+b('host|items','순서 · 이름 고치기')+'</div>';
+    h+='<div class="m58-bs">'+(Q.length?b('confall','나머지 모두 양호','pr'):'')+b('pick','항목 고르기')+b('host|items','순서 · 이름 고치기')+'</div>';
     return sec('chk','점검표',mi,h);
   }
   function strip(sel){var L=q(sel).map(function(i){return i.getAttribute('src');}).filter(Boolean);return L.length?'<div class="m58-im">'+L.slice(0,12).map(function(s){return '<img src="'+esc(s)+'" alt="" loading="lazy">';}).join('')+'</div>':'';}
@@ -17601,7 +17744,7 @@ body:has(.m58-ov.on) #hhcAuthChip{display:none!important}
   function able(){try{return window.__m57?window.__m57.able():false;}catch(e){return false;}}
   function next(m,mi){
     var st=window.__m44&&window.__m44.state?window.__m44.state():{};
-    if(PH()==='start')return {h:'초안 전에 본 문제는 「문제 사진」 · 「더보기 → 현장 메모」로 먼저 넣어 두세요',t:'직원 사진으로 시작',a:'st|draft'};
+    if(PH()==='start')return {h:'초안 전에 본 문제는 「문제」 · 「더보기 → 현장 메모」로 먼저 넣어 두세요',t:'직원 사진으로 시작',a:'st|draft'};
     if(st.busy)return {h:'사진 확인 창이 뜨면 확인해 주세요',t:'초안 만드는 중',d:1};
     if(busy==='gen')return {h:'판정 · 한 줄 설명 · 의견을 쓰고 있습니다 (15~40초)',t:'자동 작성 중',d:1};
     if(!m.L.length)return {h:'먼저 점검한 에어컨 대수를 고르세요',t:'에어컨 넣기',a:'to|ac'};
@@ -17616,7 +17759,7 @@ body:has(.m58-ov.on) #hhcAuthChip{display:none!important}
   }
   function foot(m,mi){var n=next(m,mi),sb=$('btn-save'),bz=!!(sb&&sb.disabled),np=m.prob.length;
     return '<div class="in"><div class="h"><span>'+esc(n.h)+'</span>'+(n.t2?'<button type="button" data-m58="'+n.a2+'"'+(bz?' disabled':'')+'>'+n.t2+'</button>':'')+'</div><div class="r"><button type="button" class="go '+(n.c||'')+'" data-m58="'+esc(n.a||'')+'"'+(n.d||bz?' disabled':'')+'>'+(bz?'저장 중':esc(n.t))+'</button>'+
-      (wide()?'':'<button type="button" class="k" data-m58="pv">'+ic('eye')+'미리보기</button>')+'<button type="button" class="k" data-m58="prob|">'+ic('cam')+'문제 사진'+(np?'<em>'+np+'</em>':'')+'</button><button type="button" class="k" data-m58="menu">'+ic('more')+'더보기</button></div></div>';}
+      (wide()?'':'<button type="button" class="k" data-m58="pv">'+ic('eye')+'미리보기</button>')+'<button type="button" class="k" data-m58="prob|">'+ic('cam')+'문제'+(np?'<em>'+np+'</em>':'')+'</button><button type="button" class="k" data-m58="menu">'+ic('more')+'더보기</button></div></div>';}
 
   /* ══ ④ 시트 ══ */
   function step(lb,inp,ph,k){return '<div><label>'+lb+'</label><div class="m58-sp"><button type="button" data-m58="tmp|'+k+'|-" aria-label="'+lb+' 0.5 내리기">'+ic('minus')+'</button><input type="text" inputmode="decimal" autocomplete="off" class="m58-n" data-in="'+id(inp)+'" value="'+esc(inp.value)+'" placeholder="'+ph+'" aria-label="'+lb+'"><button type="button" data-m58="tmp|'+k+'|+" aria-label="'+lb+' 0.5 올리기">'+ic('plus')+'</button></div></div>';}
@@ -17651,7 +17794,7 @@ body:has(.m58-ov.on) #hhcAuthChip{display:none!important}
     var df=m.def.filter(function(f){var us=arr(f.d.units);return com?us.length!==1:us.indexOf(l)>=0;});
     h+='<div class="m58-bx" data-k="def"><h4>'+(com?'여러 대 · 공통 문제':'문제와 조치')+'</h4>'+df.map(function(f){return defCard(m,f);}).join('')+b('dadd',ic('plus',18)+'문제 추가','w')+'</div>';
     /* 점검 항목 — 현황판(m42)과 같은 함수로 바꿈 */
-    var IT=m.items.map(function(t){return {t:t,l:W&&W.lvOf?W.lvOf(t.el,l):'ok'};}),bad=IT.filter(function(t){return t.l!=='ok';}),sh=SH.items?IT:bad;
+    var dg=DR()?DR().get():null,IT=m.items.map(function(t){var v=W&&W.lvOf?W.lvOf(t.el,l):'ok';if(dg&&!com&&t.name===DR().name&&t.st==='warn'&&v==='ok'&&dg.units.some(function(z){return z.lbl===l&&z.on;}))v='warn';return {t:t,l:v};}),bad=IT.filter(function(t){return t.l!=='ok';}),sh=SH.items?IT:bad;
     if(IT.length)h+='<div class="m58-bx" data-k="it"><h4>점검 항목 <small>'+(bad.length?'문제 '+bad.length+'개':'모두 정상')+'</small></h4>'+sh.map(function(t){var k=id(t.t.el),nt=W.noteGet(t.t.el,l);return '<div class="m58-it" data-k="'+k+'"><b>'+esc(t.t.name)+'</b>'+seg('uit|'+k,[['ok','정상'],['warn','주의'],['bad','정비']],t.l,{ok:'ok',warn:'warn',bad:'bad'})+(t.l!=='ok'?'<button type="button" class="m58-fold" data-m58="unt|'+k+'"><span>'+(nt?'비고: '+esc(nt):'비고 쓰기 (고객에게 보입니다)')+'</span>'+ic('pen',18)+'</button>':'')+'</div>';}).join('')+
       '<button type="button" class="m58-fold" data-m58="uall"><span>'+(SH.items?'문제만 보기':'항목 '+IT.length+'개 모두 보고 고르기')+'</span>'+ic(SH.items?'up':'dn',20)+'</button></div>';
     var pvL=!com&&window.__m43prev?window.__m43prev(l):[];if(pvL.length)h+='<p class="m58-p" style="margin:10px 0 0">지난 점검에서 문제였던 항목: '+esc(pvL.map(function(z){return z.n;}).join(' · '))+'</p>';
@@ -17666,17 +17809,41 @@ body:has(.m58-ov.on) #hhcAuthChip{display:none!important}
         (w?'<div class="m58-bs">'+b('udel','이 에어컨 측정 지우기','rd')+'</div>':'')+(!w||(d.result==='na')?'':'<div class="m58-bs">'+b('na','측정 불가로 표시','tx')+'</div>')+'</div>';}
     return {h:ti,b:h,f:com?b('x','완료','pr'):(pv?b('unit|'+pv.label,'이전'):'')+(nx?b('unxt|'+nx.label,'다음 · '+esc(nx.name),'pr'):b('ufin','확인 완료','pr'))};
   }
-  /* 문제 사진: 찍기 → 설명 · 에어컨 · (한 번에) 할 일 */
+  /* 문제 — 종전처럼 한 창에서 촬영 · 앨범 / 짧은 설명 / 어디 문제 → 넣기 (2026-12-24 대표님 요청)
+     「넣기」 전에는 아무 줄도 만들지 않음. 새로 넣기는 종전과 같은 함수(__m45.putProb), 고치기도 「저장」을 눌러야 반영 */
+  var PB=null;
+  function openPb(el,l){
+    var U=units(),d=el?el._getProblemData():{memo:'',units:[]};if(SH&&SH.k==='unit')backTo=SH;SH=null;
+    PB={el:el||null,ta:document.createElement('textarea'),it:el?q('.ph-item',el).map(function(i){return {n:i,u:(i.querySelector('img')||{}).src};}):[],gone:[],acs:el?arr(d.units).slice():l?[l]:U.length===1?[U[0].label]:[],todo:false,list:false,ph:false};
+    PB.ta.value=d.memo||'';PB.m0=PB.ta.value;PB.a0=PB.acs.join();openSh({k:'prob'});
+  }
+  function pbDirty(){return !!PB&&(PB.ta.value!==PB.m0||PB.acs.join()!==PB.a0||PB.gone.length>0||PB.it.some(function(x){return x.f;}));}
+  function pbFree(){if(!PB)return;PB.it.forEach(function(x){if(x.f)try{URL.revokeObjectURL(x.u);}catch(e){}});PB=null;}
+  function pbRow(m,z){var p=pics(z.el),k=id(z.el);return '<div class="m58-r z" data-k="'+k+'">'+(p.length?'<img class="m58-th" src="'+esc(p[0])+'" alt="">':'<span class="m58-th">'+ic('img')+'</span>')+'<div><b style="font-weight:600">'+esc(z.d.memo||'설명 없음')+'</b><small>'+esc(names(m,z.d.units)||'공통 · 집 전체')+(p.length>1?' · '+p.length+'장':'')+'</small></div>'+b('pedit|'+k,'고치기')+'<button type="button" class="m58-ib" data-m58="pdel|'+k+'" aria-label="지우기">'+ic('trash',20)+'</button></div>';}
   function probSheet(m){
-    var x=SH.el?m.prob.filter(function(z){return z.el===SH.el;})[0]:null;if(SH.el&&!x){closeSh();return null;}
-    var d=x?x.d:{},p=x?pics(x.el):[],us=arr(d.units),ta=x?x.el.querySelector('textarea'):null,k=x?id(x.el):'',has=m.rec.some(function(r){return hit(r.d.units,us);});
-    if(!x)return {h:'<b>문제 사진</b><small>찍고, 설명을 쓰고, 에어컨을 고르면 끝</small>',b:'<div class="m58-bs" style="margin:0">'+b('pnew|cam',ic('cam',20)+'사진 찍기','pr')+b('pnew|alb',ic('img',20)+'앨범에서')+b('pnew|txt','사진 없이')+'</div>'+
-      (m.prob.length?'<span class="m58-l">이미 넣은 문제 '+m.prob.length+'건</span>'+m.prob.map(function(z){var q2=pics(z.el),k2=id(z.el);return '<button type="button" class="m58-r z" data-m58="pedit|'+k2+'">'+(q2.length?'<img class="m58-th" src="'+esc(q2[0])+'" alt="">':'<span class="m58-th">'+ic('img')+'</span>')+'<div><b style="font-weight:600">'+esc(z.d.memo||'설명 없음')+'</b><small>'+esc(names(m,z.d.units)||'공통')+'</small></div>'+ic('go',20)+'</button>';}).join(''):''),f:''};
-    return {h:'<b>문제 사진</b><small>고객 보고서에 그대로 나갑니다</small>',b:(p.length?'<div class="m58-im">'+p.map(function(s,i){return '<img src="'+esc(s)+'" alt="" style="width:'+(p.length>1?150:220)+'px;height:'+(p.length>1?112:165)+'px">';}).join('')+'</div>':'')+'<div class="m58-bs" style="margin-top:8px">'+b('padd|'+k+'|cam',ic('cam',18)+(p.length?'더 찍기':'찍기'))+b('padd|'+k+'|alb','앨범')+(p.length?b('pun|'+k,'마지막 사진 빼기','tx'):'')+'</div>'+
-      '<label class="m58-l">짧은 설명</label><textarea rows="2" data-in="'+id(ta)+'" placeholder="예) 배관 연결부 오일 자국">'+esc(d.memo)+'</textarea>'+(SR?'<div class="m58-bs" style="margin-top:8px">'+mic(id(ta))+'</div>':'')+
-      (m.L.length?'<span class="m58-l">어느 에어컨 <small>고르지 않으면 공통</small></span>'+acChips(m,'pac|'+k,us):'')+
-      '<div class="m58-pf"><div><b>'+(has?'이 에어컨의 할 일이 이미 있습니다':'고객이 할 일로도 넣을까요?')+'</b>'+(has?'사진이 그 할 일에 연결됩니다':'급함으로 넣고 기한을 바로 고를 수 있습니다')+'</div>'+(has?'':b('ptodo|'+k,'할 일로 추가','pr'))+'</div>'+
-      '<div class="m58-bs">'+b('pdel|'+k,'이 문제 지우기','rd')+'</div>',f:b('x','완료','pr')};
+    if(!PB||(PB.el&&!PB.el.isConnected)){closeSh();return null;}
+    var ed=!!PB.el,k=id(PB.ta),has=PB.acs.length>0&&m.rec.some(function(r){return hit(r.d.units,PB.acs);}),F=[];try{F=getPhrases('pmemo')||[];}catch(e){}
+    var h=(!ed&&m.prob.length?'<div data-k="pl" class="m58-pls"><button type="button" class="m58-fold" data-m58="plist" aria-expanded="'+PB.list+'"><span>이미 넣은 문제 '+m.prob.length+'건 · 고치기</span>'+ic(PB.list?'up':'dn',20)+'</button>'+(PB.list?m.prob.map(function(z){return pbRow(m,z);}).join(''):'')+'</div>':'')+
+      '<div class="m58-pk" data-k="pk">'+b('pf|cam',ic('cam',22)+'촬영','pr')+b('pf|alb',ic('img',22)+'앨범')+'</div>'+
+      (PB.it.length?'<div class="m58-pt" data-k="pt">'+PB.it.map(function(x,i){return '<span><img src="'+esc(x.u)+'" alt="사진 '+(i+1)+'"><button type="button" data-m58="pfx|'+i+'" aria-label="사진 빼기">'+ic('x',16)+'</button></span>';}).join('')+'</div>':'')+
+      '<div class="m58-lh" data-k="lh"><label class="m58-l" for="m58-pt">짧은 설명 <small>고객 보고서에 그대로</small></label>'+(SR?b('mic|'+k,ic('mic',18)+(mk===k?'듣는 중':'음성입력'),mk===k?'pr':''):'')+'</div>'+
+      '<textarea id="m58-pt" data-k="ta" rows="3" data-in="'+k+'" placeholder="예) 드레인 배관 물 고임 · 실외기 받침대 녹">'+esc(PB.ta.value)+'</textarea>'+
+      '<div class="m58-c m58-fr" data-k="fr">'+F.map(function(t,i){return '<button type="button" data-m58="phr|'+i+'">'+esc(t)+'</button>';}).join('')+'<button type="button" data-m58="phrs">지금 글 저장</button><button type="button" data-m58="phrm">문구 관리</button></div>'+
+      '<span class="m58-l" data-k="wl">어디 문제인가요?</span><div class="m58-c" data-k="wc">'+m.L.map(function(u){var on=PB.acs.indexOf(u.label)>=0;return '<button type="button" data-m58="pbac|'+esc(u.label)+'" aria-pressed="'+on+'" class="'+(on?'on':'')+'">'+esc(u.name)+'</button>';}).join('')+'<button type="button" data-m58="pbac|" aria-pressed="'+!PB.acs.length+'" class="'+(PB.acs.length?'':'on')+'">공통 · 집 전체</button></div>'+
+      (has?'<p class="m58-p" data-k="td" style="margin:14px 0 0">이 에어컨의 할 일이 이미 있습니다. 급한 할 일이면 사진이 그 카드에 함께 나갑니다.</p>':'<button type="button" class="m58-fold" data-k="td" data-m58="ptodo" role="switch" aria-checked="'+PB.todo+'"><span>할 일에도 추가</span><i class="m58-sw '+(PB.todo?'on':'')+'"></i></button>')+
+      (ed?'<div class="m58-bs" data-k="dl">'+b('pdel|'+id(PB.el),'이 문제 지우기','rd')+'</div>':'');
+    return {h:'<b>'+(ed?'문제 고치기':'문제 사진 바로 넣기')+'</b><small>'+(ed?'「저장」을 눌러야 바뀝니다':'사진 + 짧은 설명 · 판정은 그대로')+'</small>',b:h,f:b('pno','취소')+b('pok',ic('check',20)+(ed?'저장':'넣기'),'pr')};
+  }
+  function pbSave(m){
+    var t=PB.ta.value.trim(),fs=PB.it.filter(function(x){return x.f;}).map(function(x){return x.f;}),w=PB.el,todo=PB.todo,acs=PB.acs.slice();
+    if(!t&&!PB.it.length){say('사진을 찍거나 설명을 써 주세요');return;}
+    if(!w)w=window.__m45.putProb(t,fs,acs);
+    else{PB.gone.forEach(function(n){var x=n.querySelector('.ph-del');if(x)x.click();});put(w.querySelector('textarea'),t);
+      var o=arr(w._getProblemData().units);o.concat(acs).filter(function(l,i,A){return A.indexOf(l)===i&&(o.indexOf(l)<0)!==(acs.indexOf(l)<0);}).forEach(function(l){acTog(w,l);});
+      if(fs.length)window.ingestPhotos(w.querySelector('.photo-row'),fs);}
+    if(todo){var un=acs.length?nameOf(m,acs[0])+' 에어컨 ':'',mt=short(t).split(/[—\n]/).pop().trim();if(acs.length&&mt.indexOf(nameOf(m,acs[0]))===0)mt=mt.slice(nameOf(m,acs[0]).length).replace(/^\s*(에어컨)?[\s:·\-]*/,'');newRec('urgent',un+(mt?mt+(/점검$/.test(mt)?'':' 점검'):'점검'),'',acs);backTo=null;}
+    say(todo?'문제와 할 일을 넣었습니다 — 기한을 골라 주세요':PB.el?'고쳤습니다':'문제 '+(fs.length?'사진 '+fs.length+'장':'설명')+' — '+(names(m,acs)||'공통')+'에 넣었습니다');
+    closeSh();poke();setTimeout(poke,900);setTimeout(later,2200);if(todo)setTimeout(function(){toSec('todo');},160);
   }
   function menuSheet(m){
     var r=function(a,i,t,s){return '<button type="button" class="m58-r" data-m58="'+a+'">'+ic(i,24)+'<div><b>'+t+'</b>'+(s?'<small>'+s+'</small>':'')+'</div></button>';},pv=window.__m43&&window.__m43.has?window.__m43.has():'';
@@ -17687,7 +17854,7 @@ body:has(.m58-ov.on) #hhcAuthChip{display:none!important}
   function typeSheet(){return {h:'<b>보고서 종류</b>',b:'<div class="m58-mn" style="margin-top:-10px">'+q('.rtype-btn').map(function(x){var k=x.id.replace('rtype-','');return '<button type="button" class="m58-r" data-m58="rt|'+k+'"><div><b>'+esc(x.textContent.replace(/[^\w가-힣·\/()\s]/g,'').trim())+'</b></div>'+(k===RT()?ic('check',22):ic('go',20))+'</button>';}).join('')+'</div>',f:''};}
   /* 자주 안 쓰는 칸은 예전 입력 상자를 그대로 시트에 옮겨 보여 주고, 닫으면 제자리로 */
   var card=function(sel){var e=document.querySelector(sel);return e&&(e.closest('.card')||e);};
-  var HOST={cust:['고객 정보 · 인보이스',function(){return card('#f-client');}],equip:['점검한 설비',function(){return card('#equip-rows');}],items:['점검 항목 전체',function(){return card('#result-rows');}],clean:['세척 전 · 후 사진',function(){return card('#clean-before-photos');}],work:['작업 과정 사진',function(){return card('#work-photos');}],drain:['배수 배관 (기울기 · 단열)',function(){return document.querySelector('.m38-drain');}],out:['실외기 명판 · 사진',function(){return card('#outdoor-sets');}],vid:['작업 영상',function(){return card('#work-videos');}],wash:['세척 작업 내역',function(){return $('m54');}]};
+  var HOST={cust:['고객 정보 · 인보이스',function(){return card('#f-client');}],equip:['점검한 설비',function(){return card('#equip-rows');}],items:['점검 항목 전체',function(){return card('#result-rows');}],clean:['세척 전 · 후 사진',function(){return card('#clean-before-photos');}],work:['작업 과정 사진',function(){return card('#work-photos');}],out:['실외기 명판 · 사진',function(){return card('#outdoor-sets');}],vid:['작업 영상',function(){return card('#work-videos');}],wash:['세척 작업 내역',function(){return $('m54');}]};
   var held=[];   /* [{el,mark}] */
   function hold(el,to){if(!el||held.some(function(x){return x.el===el;}))return;var c=document.createComment('m58');el.parentNode.insertBefore(c,el);to.appendChild(el);held.push({el:el,mark:c});}
   function release(){if(!held.length)return;held.splice(0).forEach(function(x){if(x.mark.parentNode){x.mark.parentNode.insertBefore(x.el,x.mark);x.mark.remove();}
@@ -17705,8 +17872,19 @@ body:has(.m58-ov.on) #hhcAuthChip{display:none!important}
     if(SH.k==='unit'&&SH.fix&&!held.length){var x=m.L.filter(function(u){return u.label===SH.l;})[0],f=x&&x.w&&x.w.querySelector('.fixb');if(f)hold(f,$('m58-fix'));}
   }
   var backTo=null,lastF=null;
-  function openSh(o){release();if(!SH)lastF=document.activeElement;SH=o;bd._h='';bd.textContent='';bd.classList.remove('m58-host');ov.classList.add('on');document.body.style.overflow='hidden';paint();bd.scrollTop=0;var x=shH.querySelector('.m58-x');if(x&&wide())x.focus({preventScroll:true});}
-  function closeSh(){release();if(!SH)return;SH=null;ov.classList.remove('on');document.body.style.overflow='';if(backTo){var o=backTo;backTo=null;openSh(o);return;}if(lastF&&lastF.isConnected)try{lastF.focus({preventScroll:true});}catch(e){}later();}
+  function openSh(o){release();if(!SH)lastF=document.activeElement;SH=o;bd._h='';bd.textContent='';bd.classList.remove('m58-host');ov.classList.add('on');document.body.style.overflow='hidden';kb();paint();bd.scrollTop=0;var x=shH.querySelector('.m58-x');if(x&&wide())x.focus({preventScroll:true});}
+  function closeSh(){release();if(!SH)return;if(SH.k==='prob')pbFree();SH=null;kb();ov.classList.remove('on');document.body.style.overflow='';if(backTo){var o=backTo;backTo=null;openSh(o);return;}if(lastF&&lastF.isConnected)try{lastF.focus({preventScroll:true});}catch(e){}later();}
+
+  /* 글자판: 보이는 높이에 시트를 맞춰 「넣기」가 항상 보이게. 업무 허브의 틀(iframe) 안에서는 바깥 창의 보이는 영역으로 잼 */
+  var VT=window,FE=null;try{if(window.top!==window&&window.frameElement){VT=window.top;FE=window.frameElement;}void VT.innerHeight;}catch(e){VT=window;FE=null;}
+  var VV=VT.visualViewport;
+  function kb(){
+    var t=0,bt=0;if(SH&&VV&&VV.scale<1.05){var r=null;try{r=FE&&FE.getBoundingClientRect();}catch(e){}var y0=r?r.top:0,y1=r?r.bottom:window.innerHeight;t=Math.max(0,Math.round(VV.offsetTop-y0));bt=Math.max(0,Math.round(y1-VV.offsetTop-VV.height));if(bt<60){t=0;bt=0;}}
+    var a=t?t+'px':'',z=bt?bt+'px':'';if(ov.style.top!==a)ov.style.top=a;if(ov.style.bottom!==z){ov.style.bottom=z;ov.classList.toggle('kb',!!z);}
+    if(z){var f=document.activeElement;if(f&&bd.contains(f)){var A=f.getBoundingClientRect(),C=bd.getBoundingClientRect();if(A.bottom>C.bottom-8)bd.scrollTop+=A.bottom-C.bottom+12;else if(A.top<C.top)bd.scrollTop-=C.top-A.top+12;}}
+  }
+  if(VV){VV.addEventListener('resize',kb);VV.addEventListener('scroll',kb);window.addEventListener('pagehide',function(){VV.removeEventListener('resize',kb);VV.removeEventListener('scroll',kb);});}
+  ov.addEventListener('focusin',function(){setTimeout(kb,350);});
 
   /* ══ ⑤ 다시 그리기 ══ */
   var act=false,VA=null,vLast='',loadedAt=Date.now();
@@ -17726,7 +17904,7 @@ body:has(.m58-ov.on) #hhcAuthChip{display:none!important}
     if(!act)return;
     var m=M(),mi=PH()==='start'?[]:missing(m);S.m=m;
     autoVerdict(m);
-    var h=PH()==='start'?head(m)+'<div data-k="gap" style="height:10px"></div>'+start(m):head(m)+nav(mi)+miss(mi)+runBox()+top(m,mi)+todo(m,mi)+ac(m,mi)+opin(m,mi)+chk(m,mi)+photos(m,mi)+info(m,mi);
+    var h=PH()==='start'?head(m)+'<div data-k="gap" style="height:10px"></div>'+start(m):head(m)+nav(mi)+miss(mi)+runBox()+top(m,mi)+todo(m,mi)+ac(m,mi)+drain(m)+opin(m,mi)+chk(m,mi)+photos(m,mi)+info(m,mi);
     draw(box,h);draw(bar,foot(m,mi));drawSh(m);window.__m58n=(window.__m58n||0)+1;
   }
   /* 한 줄 설명: 제안을 쓴 뒤 자료가 바뀌면 따라 바뀜. 직접 고치면 멈춤. 저장 자료에는 문장만 들어감 */
@@ -17824,7 +18002,14 @@ body:has(.m58-ov.on) #hhcAuthChip{display:none!important}
       case 'uloc':x=window.__m49.set(l,p[1]);SH.loc=false;if(x)say(x);poke();break;
       case 'udel':if(confirm('이 에어컨의 온도 · 문제 · 누설 기록을 지울까요?')){var db=cu.querySelector('.cu-hdr .btn-del');if(db)db.click();setTimeout(function(){if(!cuOf(l)){closeSh();if(units().some(function(u){return u.label===l;}))say('측정 기록을 지웠습니다 — 대수까지 줄이려면 「설비」에서 고쳐 주세요');}poke();},60);}return;
       case 'uall':SH.items=!SH.items;break;
-      case 'uit':x=window.__m42.lvOf(w,l);x=[x,window.__m42.setLv(w,l,p[2])];if(p[2]==='ok'&&l!=='*')window.__m42.noteTidy(w);if(l!=='*')window.__m42.confirm(l);if(x[1])say(x[1]);if(x[0]==='ok'&&p[2]!=='ok')window.__m42.note(w,l,true);break;
+      case 'uit':if(DR()&&w._nameInp.value.trim()===DR().name&&p[2]!=='bad'&&w._statusSel.value!=='bad'){   /* 배수 항목: 배수배관 단추와 같은 자료로 */
+          x=DR().get();if(l!=='*')window.__m42.confirm(l);
+          var on1=x.units.some(function(z){return z.lbl===l&&z.on;});
+          if(p[2]==='ok'){if(!x.on||(l!=='*'&&!on1))break;if(l==='*'||!DR().unit(l))drOff(x);}
+          else if(!x.on||!x.item){DR().add();if(l!=='*')DR().get().units.forEach(function(z){if(z.lbl!==l)DR().unit(z.lbl);});}
+          else if(l!=='*'&&!on1)DR().unit(l);
+          poke();break;}
+        x=window.__m42.lvOf(w,l);x=[x,window.__m42.setLv(w,l,p[2])];if(p[2]==='ok'&&l!=='*')window.__m42.noteTidy(w);if(l!=='*')window.__m42.confirm(l);if(x[1])say(x[1]);if(x[0]==='ok'&&p[2]!=='ok')window.__m42.note(w,l,true);break;
       case 'unt':window.__m42.note(w,l,false);break;
       case 'leak':x=m.leak.filter(function(z){return z.d.label===l;})[0];
         if(!p[1]){if(x){x.el.querySelector('.btn-del').click();}}
@@ -17844,37 +18029,57 @@ body:has(.m58-ov.on) #hhcAuthChip{display:none!important}
       case 'jrec':w.querySelector('.jdg-btn[data-jdg="repair"]').click();msrOut(w._getMsrData()).forEach(function(o){var g=q('.mv-grid .mvb',w)[o.i],z=g&&g.querySelector('button[data-v="'+o.g.o+'"]');if(z)z.click();});poke();say('수리 필요로 바꿨습니다');break;
       case 'mdel':if(confirm('이 측정을 지울까요?')){w.querySelector('.btn-del').click();poke();}break;
       case 'mhost':backTo=SH;SH=null;openSh({k:'host',l:'',t:'실외기 측정 · 사진 · 수리 후 값',el:w});return;
+      /* 배수배관 */
+      case 'dradd':if(DR().add()){S.dr=true;poke();say('점검표 주의와 권장 정비를 넣었습니다');}break;
+      case 'droff':drOff(DR().get());break;
+      case 'drop':S.dr=!S.dr;break;
+      case 'drall':DR().all();poke();break;
+      case 'drac':if(!DR().unit(p[1]))say('에어컨은 한 대 이상 골라 주세요 — 모두 빼려면 「빼기」');poke();break;
+      case 'drr':if(!DR().reason(p[1]))say('이유는 하나 이상 골라 주세요 — 모두 빼려면 「빼기」');poke();break;
+      case 'drph':DR().photo(p[1]==='cam');return;
+      case 'drpx':DR().delPhoto(p[1]);poke();break;
+      case 'drfill':DR().fill();poke();break;
+      case 'drre':DR().rewrite();poke();break;
+      case 'dredit':x=DR().get().rec;if(x){S.rec=id(x.el);paint();toSec('todo');}return;
       /* 점검표 */
       case 'oks':S.okItems=!S.okItems;break;
-      case 'ist':x=/^드레인 배수 및 배관 상태$/.test(w._nameInp.value.trim())&&B.classList.contains('m38q')?q('.m38-drain .m38-dr'):[];   /* 자동으로 켜 둔 드레인 주의 → 에어컨마다 켜고 끄는 단추로 (비고 · 할 일도 함께) */
-        if(x.length&&p[2]!=='bad'){x.map(function(e){return e.getAttribute('data-u');}).forEach(function(u){var g=document.querySelector('.m38-drain .m38-dr[data-u="'+u+'"] .m38-tg');if(g&&g.classList.contains('on')!==(p[2]==='warn'))g.click();});}
+      case 'ist':if(DR()&&w._nameInp.value.trim()===DR().name){x=DR().get();   /* 배수 항목: 할 일까지 함께 넣고 뺌 */
+          if(p[2]==='ok'&&x.on){drOff(x);break;}if(p[2]==='warn'&&!x.on){DR().add();S.dr=true;poke();break;}}
         if(w._statusSel.value!==p[2]){w._statusSel.value=p[2];w._statusSel.dispatchEvent(new Event('change'));}try{updateStats();}catch(_){}poke();break;
       case 'iac':x=w._acPick;if(x){x.render();acTog(w,p[2]);try{w._paintAc();}catch(_){}}poke();break;
       case 'preset':inspPresetApply(true);poke();break;
       case 'pick':openItemPicker();return;
       case 'gen':gen();return;
       case 'regen':if(!window.__m52||busy)return;busy='gen';paint();Promise.resolve(window.__m52.regen(null)).then(function(){busy='';later();},function(){busy='';later();});return;
-      /* 문제 사진 */
-      case 'prob':if(p[1]){probNew(true,p[1]);return;}if(m.prob.length)openSh({k:'prob'});else probNew(true,'');return;
-      case 'pnew':if(p[1]==='txt'){probRow([],'');return;}probNew(p[1]==='cam','');return;
-      case 'padd':x=w.querySelector('.photo-row');pickFile(p[2]==='cam',true,function(f){window.ingestPhotos(x,f);setTimeout(poke,900);setTimeout(later,2000);});return;
-      case 'pun':x=q('.ph-item .ph-del',w).pop();if(x)x.click();poke();break;
-      case 'pedit':if(SH&&SH.k==='unit')backTo=SH;SH=null;openSh({k:'prob',el:w});return;
-      case 'pdel':if(confirm('이 문제와 사진을 지울까요?')){x=w._getProblemData().photoKey;w.querySelector('.btn-del').click();try{Object.keys(photoData).forEach(function(z){if(z===x||z.indexOf(x+'-')===0)delete photoData[z];});}catch(_){}poke();closeSh();}return;
-      case 'ptodo':x=w._getProblemData();var ul=arr(x.units),un=ul.length?nameOf(m,ul[0])+' 에어컨 ':'',mt=short(x.memo).split(/[—\n]/).pop().trim();if(ul.length&&mt.indexOf(nameOf(m,ul[0]))===0)mt=mt.slice(nameOf(m,ul[0]).length).replace(/^\s*(에어컨)?[\s:·\-]*/,'');newRec('urgent',un+(mt?mt+' 점검':'점검'),'',ul);backTo=null;closeSh();setTimeout(function(){toSec('todo');},160);say('할 일에 넣었습니다 — 기한을 골라 주세요');return;
+      /* 문제 */
+      case 'prob':openPb(null,p[1]);return;
+      case 'pedit':openPb(w);return;
+      case 'plist':PB.list=!PB.list;break;
+      case 'pf':pickFile(p[1]==='cam',p[1]!=='cam',function(f){if(!PB)return;f.forEach(function(z){PB.it.push({f:z,u:URL.createObjectURL(z)});});paint();});return;
+      case 'pfx':x=PB.it.splice(+p[1],1)[0];if(x&&x.n)PB.gone.push(x.n);else if(x)try{URL.revokeObjectURL(x.u);}catch(_){}break;
+      case 'phr':x=getPhrases('pmemo')[+p[1]];if(x)put(PB.ta,PB.ta.value.trim()?PB.ta.value.replace(/\s+$/,'')+' · '+x:x);break;
+      case 'phrs':x=PB.ta.value.trim();if(!x){say('먼저 내용을 입력하세요');return;}if(getPhrases('pmemo').indexOf(x)>=0){say('이미 저장된 문구입니다');return;}editPhraseList('pmemo').push(x);persistPhrases();refreshPhraseChips('pmemo');say('문구를 저장했습니다 — 모든 기기 공유');break;
+      case 'phrm':openPhraseMng('pmemo');return;
+      case 'pbac':if(!p[1])PB.acs=[];else if(PB.el){x=PB.acs.indexOf(p[1]);if(x<0)PB.acs.push(p[1]);else PB.acs.splice(x,1);}else PB.acs=[p[1]];break;   /* 종전처럼 새로 넣기는 한 곳, 고치기는 여러 대 */
+      case 'ptodo':PB.todo=!PB.todo;break;
+      case 'pno':closeSh();return;
+      case 'pok':pbSave(m);return;
+      case 'pdel':if(confirm('이 문제를 지울까요?\n「'+(short(w._getProblemData().memo)||'설명 없음')+'」 · 사진도 함께 지워집니다')){x=w._getProblemData().photoKey;w.querySelector('.btn-del').click();try{Object.keys(photoData).forEach(function(z){if(z===x||z.indexOf(x+'-')===0)delete photoData[z];});}catch(_){}poke();if(PB&&PB.el){closeSh();return;}}break;
       default:return;
     }
     paint();
   }
-  function probRow(fs,l){addProblemRow('',null,undefined,l?[l]:units().length===1?[units()[0].label]:[]);var L=q('#problem-rows .unit-item'),w=L[L.length-1];if(fs.length)window.ingestPhotos(w.querySelector('.photo-row'),fs);if(SH&&SH.k==='unit')backTo=SH;SH=null;openSh({k:'prob',el:w});poke();setTimeout(later,900);setTimeout(later,2200);}
-  function probNew(cam,l){pickFile(cam,!cam,function(f){probRow(f,l);});}
+  function drOff(g){   /* 사진이나 손으로 고친 글이 있으면 물어보고, 아니면 바로 */
+    var n=g.ph.length,ed=g.edited.rec||g.edited.note||(g.rec&&!g.plan.on),t=[];if(n)t.push('배수 사진 '+n+'장');if(ed&&g.rec)t.push('할 일 「'+g.rec.d.title+'」');else if(ed)t.push('직접 쓴 비고');
+    if(t.length&&!confirm('배수배관 주의와 권장 정비를 뺄까요?\n'+t.join(' · ')+'도 함께 지워집니다'))return;
+    DR().off();S.dr=false;poke();say('배수배관 주의와 권장 정비를 뺐습니다');}
 
   document.addEventListener('click',function(e){
     var t=e.target.closest&&e.target.closest('[data-m58]');if(t&&(box.contains(t)||bar.contains(t)||ov.contains(t))){e.preventDefault();act1(t.getAttribute('data-m58'),e);return;}
-    if(e.target===ov)closeSh();
+    if(e.target===ov&&!(SH&&SH.k==='prob'&&pbDirty()))closeSh();   /* 쓰던 문제는 바깥을 잘못 눌러도 안 사라짐 */
   });
   re.addEventListener('click',function(){try{localStorage.removeItem(KEY);}catch(e){}if(PH()==='full')window.__m45.set('review');sync();later();window.scrollTo(0,0);});
-  document.addEventListener('keydown',function(e){if(e.key==='Escape'&&SH&&!document.querySelector('.m42-np,.m49-ov.on,.m45-ov.on')){e.stopPropagation();closeSh();}},true);
+  document.addEventListener('keydown',function(e){if(e.key==='Escape'&&SH&&!document.querySelector('.m42-np,.m49-ov.on,.m45-ov.on')){e.stopPropagation();if(!(SH.k==='prob'&&pbDirty()))closeSh();}},true);
   /* 쓰기: 새 칸 → 예전 칸 (글 쓰는 동안은 input, 다 쓰면 change) */
   function mirror(e){var t=e.target;if(!t||!t.getAttribute)return;var k=t.getAttribute('data-in');if(!k||!(box.contains(t)||ov.contains(t)))return;var s=R[k];if(!s)return;
     if(e.type==='input'){if(k===$('f-verdict')._m58)VA=false;if(s.value!==t.value){s.value=t.value;fire(s,true);}later();}else if(e.type==='change'){s.dispatchEvent(new Event('change',{bubbles:true}));later();}}
@@ -17891,7 +18096,7 @@ body:has(.m58-ov.on) #hhcAuthChip{display:none!important}
   var stm=null;window.addEventListener('scroll',function(){if(!act||stm)return;stm=setTimeout(function(){stm=null;var y=(parseInt(getComputedStyle(box).getPropertyValue('--m58h'))||50)+110,k='top';NAV.forEach(function(n){var e=$('m58-'+n[0]);if(e&&e.getBoundingClientRect().top<y)k=n[0];});if(k!==S.nav){S.nav=k;later();}},150);},{passive:true});
   /* 다른 보고서를 열면 펼친 것 · 자동 문장 상태를 처음으로 */
   (function hook(n){var f=window.loadIntoForm,nr=window.newReport,ed=window.editReport;if(typeof f!=='function'||typeof nr!=='function'||typeof ed!=='function'){if(n<80)setTimeout(function(){hook(n+1);},200);return;}
-    var rs=function(){loadedAt=Date.now();VA=null;S.evU=false;S.rec='';S.more=false;S.okItems=false;backTo=null;if(SH)closeSh();};
+    var rs=function(){loadedAt=Date.now();VA=null;S.evU=false;S.rec='';S.more=false;S.okItems=false;S.dr=false;backTo=null;if(SH)closeSh();};
     window.loadIntoForm=function(){rs();var r=f.apply(this,arguments);later();return r;};
     window.newReport=function(){rs();var r=nr.apply(this,arguments);later();return r;};
     /* 저장된 보고서: 빠른 보고서를 먼저 꺼서 저장된 판정 · 항목이 열기만 해도 「정상」 · 「드레인 주의」로 바뀌지 않게 (예전 화면은 그대로) */
@@ -17908,6 +18113,18 @@ body:has(.m58-ov.on) #hhcAuthChip{display:none!important}
   };
   window.__m58={enabled:enabled,calc:function(d){var U=build(d);return {h:headline(d,U),s:U.map(function(u){return ST[u.s];}),v:suggest(d,U),due:arr(d.recommendations).filter(function(r){return r.type==='urgent';}).map(function(r){return dueTxt(r,d.date);})};},setDue:setDue,on:function(){return act;},go:act1,suggest:function(){var m=M();return suggest(m.D,m.U);},headline:function(){var m=M();return headline(m.D,m.U);},states:function(){return M().U.map(function(u){return [u.name,ST[u.s]];});}};
   sync();later();
+})();
+/* 업무 허브(staffapp) 틀 안에서 열렸을 때, 바깥 화면의 계정 동그라미가 창의 「취소」 · 아래 단추를 가리지 않게 — 창이 열린 동안(예전 화면 포함)과 새 작성 화면에서만 숨기고 바로 되돌림 */
+(function(){
+  var F=null;try{if(window.parent!==window&&window.frameElement)F=window.frameElement;}catch(e){}if(!F)return;
+  var OV='.m58-ov.on,.m45-ov.on,.m46-ov.on,.m47-ov.on,.m48-ov.on,.m42-ov.on,.m44-ov.on,.m49-ov.on,.m51-ov.on,.m52-ov.on,#m38-ov.on',hid=false,t=null;
+  function chip(){try{return F.ownerDocument.getElementById('hhcAuthChip');}catch(e){return null;}}
+  function set(on){var c=chip();if(!c)return;if(on){if(c.style.display!=='none')c.style.setProperty('display','none','important');}else if(hid)c.style.removeProperty('display');hid=on;}
+  function chk(){t=null;var vis=F.getClientRects().length>0;set(vis&&(document.body.classList.contains('m58')||!!document.querySelector(OV)));}
+  function soon(){if(!t)t=setTimeout(chk,30);}
+  new MutationObserver(soon).observe(document.body,{attributes:true,attributeFilter:['class'],subtree:true});
+  setInterval(chk,700);   /* 허브에서 다른 메뉴로 옮긴 것은 이 문서에 신호가 없어 짧게 확인 */
+  window.addEventListener('pagehide',function(){set(false);});
 })();
 </script>
 <!-- m58:end -->
