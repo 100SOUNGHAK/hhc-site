@@ -187,7 +187,7 @@ QR이 미리 그려진 SVG(`qrKo`, `qrEn`)로 코드에 박혀 있다. 주소 �
 `contracts`(name, package_id, amount_paid, usage_history JSON) · `coupons`(name 구매자, receiver, code, type: gift/discount, status) ·
 `bookings`(customer_name, booking_date/time, status: waiting/booked/confirmed) · `quotes` · `memos`(수리요청: name, req_date, visit_date, status: pending/contacted/done) ·
 `schedules` · `settings/{points,kakao,insp_phrases}` ·
-`floorplans`(집 배치도 보관함, 문서ID=콘도키(영문·숫자·한글만 대문자), name, plans{pid:{name, sqft, rooms[], off, pins?}}, units{동호수키:{pid, flip, pins}}. 네모가 아닌 방은 rooms 에 모양 글자 `s`(11장 「방 다각형」). 직접 넣은 벽·문·창문은 글자 칸 `b`(11장 「벽·문·창문」). 방과 핀의 `f` = 층(없으면 1층, 0 지하, 2, 3, 9 다락 — `HHCFloor.FK/FE`). 관리자 화면만 읽고 씀) ·
+`floorplans`(집 배치도 보관함, 문서ID=콘도키(영문·숫자·한글만 대문자), name, plans{pid:{name, sqft, rooms[], off, pins?}}, units{동호수키:{pid, flip, pins}}. 네모가 아닌 방은 rooms 에 모양 글자 `s`(11장 「방 다각형」). 직접 넣은 벽·문·창문과 지운 벽은 글자 칸 `b`(11장 「벽·문·창문」·「벽 지우기·긴 문」). 방과 핀의 `f` = 층(없으면 1층, 0 지하, 2, 3, 9 다락 — `HHCFloor.FK/FE`). 관리자 화면만 읽고 씀) ·
 `promos`(문서ID=`YYYY-MM`, status: live/draft, from·to, emoji, title_ko/en·head·sub(비우면 자동 문구), items[]{it 품목, m 방식, q 최소수량, kind price특가/off할인액/pct할인율, val, best}, min_on·min_charge, notes[], **disp**{t_ko,t_en,c_ko,c_en} = 전자명함용 요약, 관리자 저장 시 자동 생성)
 
 - 고객 매칭 규칙: 이름 정규화(`공백 제거·소문자`) + 별칭(aliases) + 전화번호 뒷자리. 수동 연결은 `ca_link`/`ca_links` 필드.
@@ -347,6 +347,9 @@ QR이 미리 그려진 SVG(`qrKo`, `qrEn`)로 코드에 박혀 있다. 주소 �
 여러 집이 쓰는 배치도를 고치면 그 집들의 새 보고서에 모두 적용(저장 전에 묻고 「새 배치도로 저장」도 가능). 저장한 보고서는 복사본이라 안 바뀜. `units.pins` 가 비어 있으면 보고서에서 설치 위치대로 자동으로 놓임.
 점검보고서(m59)는 새 보고서 시작·「집 배치도」 창을 열 때 보관함을 다시 읽음.
 「콘도명 고치기」는 콘도키(문서ID)가 바뀌면 문서를 옮기고(runTransaction 으로 새 문서 쓰기+옛 문서 지우기) 이미 있는 콘도면 물어본 뒤 합침. `floorplans` 의 **있는 콘도는 updateDoc 으로만** 쓸 것(setDoc 이면 옛 자리에 반쪽 문서가 생김).
+
+**배치도 벽 지우기·긴 문 (12/24)** — 「벽·문·창문」 안의 「벽 지우기」와 문 종류 「긴 문(현관문)」. 방의 `b` 에 낱말 두 가지를 더함: `x` = 지운 자동 벽(예 `xv5,2,3`, 끝 숫자는 길이), `g` = 긴 문(두 칸, 예 `gh0,3,1`, 끝 숫자는 방향 0~3). `x` 는 저절로 그려지는 벽 자리에만, 문·긴 문·창문은 남은 벽 위에만 있음(`assign` 이 거름). 두 방의 짝이 달라지면 지운 표시가 빠져 벽이 다시 생김.
+⚠️ `?v=20261224g` 이전에 열어 둔 화면에서 배치도를 고쳐 저장하면 `x`·`g` 가 지워짐. `hhc-floorplan.js` 를 고치면 세 화면(`inspect-admin`·`inspect`·`floorplan-admin`)의 `?v=` 를 함께 올릴 것.
 
 **배치도 벽·문·창문 (12/24)** — 만들기·고치기 창의 「벽·문·창문」. 직접 넣은 것은 방의 글자 칸 `b` 하나에 담음(없으면 칸도 없음). 빈칸으로 나눈 낱말 = [없음 벽·d 문·w 창문][h 가로선·v 세로선]x,y,n(예 `'h1,2,3 dv4,1,3 wh0,0,4'`). x·y 는 그 방의 x·y 에서 잰 칸, n 은 벽·창문은 길이, 문은 방향 0~3.
 ⚠️ 방을 옮겨 담을 때 `s` 와 `b` 를 모두 빠뜨리지 말 것(`HHCFloor.bare` · `mirror` 사용). 벽은 방 안쪽이나 저절로 벽이 생기지 않는 두 방 사이(OPEN)에만, 문·창문은 벽 위에만 있음(비스듬한 벽은 안 됨). 두 방 사이의 것은 왼쪽·위쪽 방에 담음(`assign`). 방 배치를 바꾸는 기능을 더하면 `commit` 을 거칠 것 — `settle` 이 벽·문·창문의 자리를 다시 맞춤.
