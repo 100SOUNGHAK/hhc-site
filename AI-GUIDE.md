@@ -187,7 +187,7 @@ QR이 미리 그려진 SVG(`qrKo`, `qrEn`)로 코드에 박혀 있다. 주소 �
 `contracts`(name, package_id, amount_paid, usage_history JSON) · `coupons`(name 구매자, receiver, code, type: gift/discount, status) ·
 `bookings`(customer_name, booking_date/time, status: waiting/booked/confirmed) · `quotes` · `memos`(수리요청: name, req_date, visit_date, status: pending/contacted/done) ·
 `schedules` · `settings/{points,kakao,insp_phrases}` ·
-`floorplans`(집 배치도 보관함, 문서ID=콘도키(영문·숫자·한글만 대문자), name, plans{pid:{name, sqft, rooms[], off}}, units{동호수키:{pid, flip, pins}}. 방과 핀의 `f` = 층(없으면 1층, 0 지하, 2, 3, 9 다락 — `HHCFloor.FK/FE`). 관리자 화면만 읽고 씀) ·
+`floorplans`(집 배치도 보관함, 문서ID=콘도키(영문·숫자·한글만 대문자), name, plans{pid:{name, sqft, rooms[], off, pins?}}, units{동호수키:{pid, flip, pins}}. 방과 핀의 `f` = 층(없으면 1층, 0 지하, 2, 3, 9 다락 — `HHCFloor.FK/FE`). 관리자 화면만 읽고 씀) ·
 `promos`(문서ID=`YYYY-MM`, status: live/draft, from·to, emoji, title_ko/en·head·sub(비우면 자동 문구), items[]{it 품목, m 방식, q 최소수량, kind price특가/off할인액/pct할인율, val, best}, min_on·min_charge, notes[], **disp**{t_ko,t_en,c_ko,c_en} = 전자명함용 요약, 관리자 저장 시 자동 생성)
 
 - 고객 매칭 규칙: 이름 정규화(`공백 제거·소문자`) + 별칭(aliases) + 전화번호 뒷자리. 수동 연결은 `ca_link`/`ca_links` 필드.
@@ -347,6 +347,9 @@ QR이 미리 그려진 SVG(`qrKo`, `qrEn`)로 코드에 박혀 있다. 주소 �
 여러 집이 쓰는 배치도를 고치면 그 집들의 새 보고서에 모두 적용(저장 전에 묻고 「새 배치도로 저장」도 가능). 저장한 보고서는 복사본이라 안 바뀜. `units.pins` 가 비어 있으면 보고서에서 설치 위치대로 자동으로 놓임.
 점검보고서(m59)는 새 보고서 시작·「집 배치도」 창을 열 때 보관함을 다시 읽음.
 「콘도명 고치기」는 콘도키(문서ID)가 바뀌면 문서를 옮기고(runTransaction 으로 새 문서 쓰기+옛 문서 지우기) 이미 있는 콘도면 물어본 뒤 합침. `floorplans` 의 **있는 콘도는 updateDoc 으로만** 쓸 것(setDoc 이면 옛 자리에 반쪽 문서가 생김).
+
+**배치도의 기본 에어컨 위치 (12/24)** — 동호수가 없어도 배치도 자체에 에어컨 위치를 정함: `plans.{pid}.pins`(`units.*.pins` 와 같은 모양, 없으면 칸도 없음). 집에 따로 정한 위치가 있으면 그 집 것만, 비어 있으면 기본 위치를 씀(`HHCFloor.pinsOf`, 섞지 않음).
+⚠️ 이미 있는 `plans.{pid}` 를 **통째로 쓰면 기본 위치가 지워지므로 칸마다 쓸 것.** 기본 위치는 보관함에서만 정하고, 보고서는 방 배치를 고쳐 맞지 않게 된 핀만 뺌. 보고서가 집 위치를 처음 저장할 때는 점검하지 않은 자리도 기본 위치에서 옮겨 적고, 결과가 기본과 같으면 집 pins 는 비워 둠.
 
 **배치도 보관함 에어컨 위치 · 완전히 지우기 (12/24)** — `floorplans.units.{동호수키}.pins` 는 보관함(「에어컨 위치」)과 점검보고서(m59)가 함께 씀. 바뀐 이름만 칸마다 쓰고, 보고서에 없는 에어컨의 자리는 지우지 않음(m59 store 의 merge — 5대 중 2대만 점검해도 3대가 남음).
 같은 배치도의 다른 집에 복사 · 여러 집 지우기 · 되돌리기는 한 번의 쓰기로. 새 보고서의 「저장한 에어컨 위치로 채우기」는 빈 설치 위치만 채우고 에어컨 대수는 바꾸지 않음(점검하지 않은 에어컨이 고객에게 나가지 않게).
