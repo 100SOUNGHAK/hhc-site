@@ -6056,13 +6056,13 @@ function fsVal(v){
   if(typeof v==='object'){const f={};Object.keys(v).forEach(k=>{if(v[k]!==undefined)f[k]=fsVal(v[k]);});return {mapValue:{fields:f}};}
   return {stringValue:String(v)};
 }
-async function fsRest(col,id,data,mask){
+async function fsRest(col,id,data,mask,must){   /* must = 문서가 이미 있을 때만 (없으면 e.code 'not-found') */
   const u=window.HHCAuth&&window.HHCAuth.user;if(!u||!u.getIdToken)throw new Error('로그인 정보를 찾지 못했습니다 — 화면을 새로고침한 뒤 다시 저장해 주세요');
   const tk=await u.getIdToken();
-  const q=mask?'?'+mask.map(k=>'updateMask.fieldPaths='+encodeURIComponent([].concat(k).map(x=>'`'+x.replace(/`/g,'\\`')+'`').join('.'))).join('&'):'';
+  const q=mask?'?'+mask.map(k=>'updateMask.fieldPaths='+encodeURIComponent([].concat(k).map(x=>'`'+x.replace(/`/g,'\\`')+'`').join('.'))).join('&')+(must?'&currentDocument.exists=true':''):'';
   const f={};Object.keys(data).forEach(k=>{if(data[k]!==undefined)f[k]=fsVal(data[k]);});
   const r=await fetch(FS_URL+col+'/'+encodeURIComponent(id)+q,{method:'PATCH',headers:{'Content-Type':'application/json','Authorization':'Bearer '+tk},body:JSON.stringify({fields:f})});
-  if(!r.ok){let m='';try{m=((await r.json()).error||{}).message||'';}catch(_){}throw new Error('서버 직접 저장 실패 ('+r.status+(m?' · '+m.slice(0,60):'')+')');}
+  if(!r.ok){let m='';try{m=((await r.json()).error||{}).message||'';}catch(_){}const e=new Error('서버 직접 저장 실패 ('+r.status+(m?' · '+m.slice(0,60):'')+')');if(r.status===404)e.code='not-found';throw e;}
 }
 function fsNote(){if(window.__fsNoted)return;window.__fsNoted=true;
   setTimeout(()=>{if(typeof toast==='function')toast('⚠ 이 기기 데이터 보관함이 꼬여 서버에 직접 저장했습니다 · 다음 보고서 전에 화면을 새로고침해 주세요');},1200);}
@@ -6088,14 +6088,15 @@ window.__fpdb={
   put:(k,name,d)=>{const v={},m=[];if(name){v.name=name;m.push(['name']);}
     if(d.plan){v.plans={[d.pid]:d.plan};m.push(['plans',d.pid]);}
     if(d.unit){v.units={[d.u]:d.unit};m.push(['units',d.u]);}
-    return fpWrite(k,v,m);},
-  off:(k,pid,on)=>fpWrite(k,{plans:{[pid]:{off:!!on,updated_at:new Date().toISOString()}}},[['plans',pid,'off'],['plans',pid,'updated_at']])
+    return fpWrite(k,v,m,!!name);},
+  off:(k,pid,on)=>fpWrite(k,{plans:{[pid]:{off:!!on,updated_at:new Date().toISOString()}}},[['plans',pid,'off'],['plans',pid,'updated_at']],false)
 };
-async function fpWrite(id,v,m){
+async function fpWrite(id,v,m,make){
+  /* make = 새 콘도 문서(name 포함). 아니면 있는 문서만 고침(updateDoc) — 배치도 보관함에서 콘도명을 바꾸면 옛 문서가 없어지므로, 이름 없는 반쪽 문서가 옛 자리에 생기지 않게. 없으면 e.code 'not-found' */
   /* 인터넷이 끊기면 setDoc 이 끝나지 않으므로 15초까지만 기다리고 알림 (연결되면 기기에 남은 쓰기가 이어서 저장됨) */
   if(!DB)throw new Error('Firebase 연결 안됨');
-  if(!window.__fsBroken){try{return await Promise.race([setDoc(doc(DB,'floorplans',id),v,{mergeFields:m.map(p=>new FieldPath(...p))}),new Promise((_,no)=>setTimeout(()=>no(new Error('시간 초과')),15000))]);}catch(e){if(!fsBad(e))throw e;window.__fsBroken=true;}}
-  await fsRest('floorplans',id,v,m);fsNote();
+  if(!window.__fsBroken){try{return await Promise.race([make?setDoc(doc(DB,'floorplans',id),v,{mergeFields:m.map(p=>new FieldPath(...p))}):updateDoc(doc(DB,'floorplans',id),...m.flatMap(p=>[new FieldPath(...p),p.reduce((o,x)=>o[x],v)])),new Promise((_,no)=>setTimeout(()=>no(new Error('시간 초과')),15000))]);}catch(e){if(!fsBad(e))throw e;window.__fsBroken=true;}}
+  await fsRest('floorplans',id,v,m,!make);fsNote();
 }
 
 
@@ -18417,7 +18418,8 @@ function getNew(k){if(!db())return Promise.reject(new Error('준비 전'));retur
 function getDoc1(k){return own(DOC,k)?Promise.resolve(DOC[k]):getNew(k);}
 var loading=false,OLD=false,READ=0;
 function renew(){if(BUSY)return;OLD=true;ALLERR=false;tried='';}
-function loadAll(){if(loading||!db())return;loading=true;ALLERR=OLD=false;READ=Date.now();db().all().then(function(m){ALL=m;Object.keys(m).forEach(function(k){DOC[k]=m[k];});H.base=H.own?H.base:null;},function(e){ALLERR=!ALL;console.error('m59 보관함',e);}).then(function(){loading=false;tick();draw();});}
+function took(m){ALL=m;Object.keys(DOC).forEach(function(k){DOC[k]=null;});Object.keys(m).forEach(function(k){DOC[k]=m[k];});}
+function loadAll(){if(loading||!db())return;loading=true;ALLERR=OLD=false;READ=Date.now();db().all().then(function(m){took(m);H.base=H.own?H.base:null;},function(e){ALLERR=!ALL;console.error('m59 보관함',e);}).then(function(){loading=false;tick();draw();});}
 function plansOf(k){var d=DOC[k]||(ALL&&ALL[k]);if(!d||!d.plans||typeof d.plans!=='object')return [];var out=[],U=d.units&&typeof d.units==='object'?d.units:{};
   Object.keys(d.plans).forEach(function(pid){var p=d.plans[pid],r=p&&F.rooms(p.rooms);if(!r)return;out.push({pid:pid,name:String(p.name||'배치도'),area:+p.sqft||0,rooms:r,off:p.off===true,at:String(p.updated_at||''),units:Object.keys(U).filter(function(u){return U[u]&&U[u].pid===pid;}).map(function(u){return {k:u,t:String(U[u].unit||u),r:U[u]};})});});
   return out;}
@@ -18432,11 +18434,20 @@ function store(job,okMsg){
   var mine=TOK;FAIL=null;MSG='보관함에 저장하는 중입니다.';draw();
   if(!db()){fail(new Error('연결 전'));return Promise.resolve(false);}
   function fail(e){console.error('m59 저장',e);if(mine!==TOK)return;MSG='';FAIL={job:job,why:''};draw();}
-  return getDoc1(k).catch(function(){return null;}).then(function(old){
-    if(d.unit&&!d.plan){   /* 보관함의 배치도와 이 집이 확인한 방 배치가 같을 때만 「이 집은 이 배치도」로 기록. 보관함에 없는 배치도면 함께 저장 */
-      var p=old&&old.plans&&old.plans[d.unit.pid];if(old&&!p){d.pid=d.unit.pid;d.plan={name:'직접 만든 배치도',rooms:F.bare(job.rooms),updated_at:at,by:by};}
-      else if(p&&JSON.stringify(F.bare(F.rooms(p.rooms)||[]))!==JSON.stringify(F.bare(job.rooms)))return null;}
-    return db().put(k,old?null:name,d);}).then(function(){
+  function full(old){var p=d.unit&&!d.plan&&old&&old.plans&&old.plans[d.unit.pid];if(d.unit&&!d.plan){d.pid=d.unit.pid;d.plan=p||{name:'직접 만든 배치도',rooms:F.bare(job.rooms),updated_at:at,by:by};}}
+  /* 보관함의 배치도와 이 집이 확인한 방 배치가 같을 때만 「이 집은 이 배치도」로 기록. 보관함에 없는 배치도면 함께 저장 */
+  function known(c){if(!d.unit||d.plan)return true;var p=c.plans&&c.plans[d.unit.pid];if(!p){full(null);return true;}return JSON.stringify(F.bare(F.rooms(p.rooms)||[]))===JSON.stringify(F.bare(job.rooms));}
+  /* 이 콘도 문서가 없음: 처음 쓰는 콘도이거나, 그사이 보관함에서 콘도명이 바뀐 것. 같은 배치도가 옮겨 간 콘도가 있으면 거기에, 없으면 온전한 새 문서로 */
+  function follow(old){return db().all().then(function(m){
+    took(m);var L=Object.keys(old&&old.plans||{}).concat(d.pid||[],d.unit?d.unit.pid:[]),to=own(m,k)?k:Object.keys(m).filter(function(x){return m[x].plans&&L.some(function(p){return own(m[x].plans,p);});})[0];
+    if(!to){full(old);return db().put(k,name,d);}
+    if(to!==k&&mine===TOK){var s=sig()===HK;k=to;H.condo=String(m[to].name||to);H.own=true;if(s)HK=sig();okMsg='콘도명이 「'+H.condo+'」 이름으로 바뀌어 그 콘도에 저장했습니다.';}
+    k=to;return known(m[to])?db().put(to,null,d):null;});}
+  return getDoc1(k).catch(function(){}).then(function(old){
+    if(old&&!known(old))return null;
+    if(old)return db().put(k,null,d).catch(function(e){if(e.code!=='not-found')throw e;return follow(old);});
+    if(old===null)return follow(null);
+    full(null);return db().put(k,name,d);}).then(function(){
     var c=DOC[k]||(DOC[k]={name:name,plans:{},units:{}});c.plans=c.plans||{};c.units=c.units||{};if(d.plan)c.plans[d.pid]=d.plan;if(d.unit)c.units[d.u]=d.unit;if(ALL)ALL[k]=c;
     if(mine===TOK){MSG=okMsg||'';draw();}return true;},function(e){fail(e);return false;});
 }

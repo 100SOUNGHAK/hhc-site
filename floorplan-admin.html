@@ -12,6 +12,7 @@
      점검보고서(inspect-admin.html m59)와 같은 자료를 씀: Firestore floorplans/{콘도키}
        {name, plans:{pid:{name,sqft?,rooms,off?,updated_at,by}}, units:{동호수키:{pid,flip,pins,unit,updated_at}}}
      ⚠️ pins(에어컨 자리)는 점검보고서가 채움. 이 화면은 뒤집기만 바꿀 때 pins 를 건드리지 않는다.
+     ⚠️ 콘도명을 고치면 콘도키(문서ID)가 달라질 수 있음 → 새 문서로 옮기고 옛 문서는 지움(runTransaction 한 번에). 이미 있는 콘도면 물어보고 합침.
      ⚠️ 쓰기는 단추를 눌렀을 때만, 바뀐 항목만(mergeFields) — 다른 직원이 동시에 넣은 것은 그대로.
      그림 · 만들기 창은 /hhc-floorplan.js (점검보고서 · 고객 화면과 같은 파일)
      ══════════════════════════════════════════════════════════════ -->
@@ -60,9 +61,14 @@ p,h1,h2,h3{text-wrap:pretty;overflow-wrap:anywhere}
 #app .fl-back{margin:0 0 4px -4px;padding:0 14px 0 0;background:none}
 .fl-h{margin:0 4px 16px}
 .fl-h h2{font-size:22px;line-height:31px;font-weight:700;letter-spacing:-.02em}
+.fl-hr{display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px}
+.fl-hr h2{min-width:0}
+.fl-ren{margin-bottom:16px}
+.fl-ren .fl-dim{margin-top:10px}
+.fl-err{margin-top:10px;color:var(--wn-t);font-weight:600}
 .fl-f{display:grid;gap:16px}
-.fl-f label{display:block;font-size:15px;line-height:22px;font-weight:600}
-.fl-f .fl-in{margin-top:6px;font-weight:400}
+.fl-f label,.fl-f1 label{display:block;font-size:15px;line-height:22px;font-weight:600}
+.fl-f .fl-in,.fl-f1 .fl-in{margin-top:6px;font-weight:400}
 .fl-f small{display:block;margin-top:6px;font-size:14px;line-height:21px;font-weight:400;color:var(--ink2);text-wrap:pretty}
 .fl-tip{margin-top:16px;padding:14px;border-radius:12px;background:var(--bg)}
 .fl-tip.wn{background:var(--wn-bg)}
@@ -116,7 +122,7 @@ p,h1,h2,h3{text-wrap:pretty;overflow-wrap:anywhere}
 <script src="/hhc-floorplan.js?v=20261224"></script>
 <script type="module">
 import { initializeApp } from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-app.js';
-import { getFirestore, collection, doc, getDoc, getDocs, setDoc, deleteField, FieldPath } from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js';
+import { getFirestore, collection, doc, getDoc, getDocs, setDoc, updateDoc, runTransaction, deleteField, FieldPath } from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js';
 /* hhc-auth.js 의 CFG 와 같은 값 */
 const FIREBASE_CFG={
   apiKey:"AIzaSyAxAaB-CtySH2_ZHJKidwjbhn8ava6rM00",
@@ -137,8 +143,8 @@ const names=L=>L.slice(0,3).join(', ')+(L.length>3?' 외 '+(L.length-3)+'집':''
 /* ══ 상태 ══
    ALL = 보관함 전체 {콘도키:문서}, V = 보고 있는 화면, PEND = 아직 저장되지 않은 일 하나(저장 중 · 실패 · 확인 기다림) */
 let db=null,ALL=null,ERR=false,LOADING=false,GEN=0,READ=0,Q='',HID=false,SAY='',PEND=null;
-let V={v:'list'},NEW={condo:'',unit:''},LOOK=null,ADD=null;
-/* LOOK={pid,u,flip} 그림으로 보고 있는 집, ADD={pid,txt,rows:[{u,t,flip}],err} 동호수 더하는 중 */
+let V={v:'list'},NEW={condo:'',unit:''},LOOK=null,ADD=null,REN=null;
+/* LOOK={pid,u,flip} 그림으로 보고 있는 집, ADD={pid,txt,rows:[{u,t,flip}],err} 동호수 더하는 중, REN={txt,err} 콘도명 고치는 중 */
 
 /* ══ 읽기 ══ */
 const wait=(p,ms)=>Promise.race([p,new Promise((_,no)=>setTimeout(()=>no(new Error('시간 초과')),ms))]);
@@ -155,7 +161,13 @@ async function loadAll(quiet){
 }
 /* 쓰기 전에 그 콘도만 다시 읽음: 다른 직원이 그사이 바꾼 것을 알아차리기 위해. 못 읽으면 가지고 있던 것으로 진행(쓰기가 실패를 알려 줌) */
 async function fresh(k){const g=GEN;try{const s=await wait(getDoc(doc(db,'floorplans',k)),8000);if(g!==GEN||!ALL)return;if(s.exists())ALL[k]=s.data();else if(!(s.metadata&&s.metadata.fromCache))delete ALL[k];}catch(e){console.error('보관함 다시 읽기',e);}}
-const idle=()=>!ADD&&!LOOK&&!PEND&&V.v!=='new'&&!$('fpEd')?.open&&!document.querySelector('dialog[open]')&&(document.activeElement||{}).id!=='q';
+/* 그사이 콘도명이 바뀌어 문서가 옮겨 갔으면 같은 배치도(pid)가 있는 콘도를 따라감 */
+async function track(k,pid){
+  await fresh(k);if(own(ALL,k))return k;
+  const s=await wait(getDocs(collection(db,'floorplans')),8000),m={};s.docs.forEach(d=>{m[d.id]=d.data();});GEN++;ALL=m;
+  const to=Object.keys(m).find(x=>own(obj(m[x].plans),pid));if(!to)return k;if(V.k===k)V.k=to;return to;
+}
+const idle=()=>!ADD&&!REN&&!LOOK&&!PEND&&V.v!=='new'&&!$('fpEd')?.open&&!document.querySelector('dialog[open]')&&(document.activeElement||{}).id!=='q';
 function plans(k){
   const d=ALL&&own(ALL,k)?ALL[k]:null,P=obj(d&&d.plans),U=obj(d&&d.units);
   return Object.keys(P).map(pid=>{const p=P[pid],r=p&&F.rooms(p.rooms);return r&&{pid,name:String(p.name||'배치도'),area:+p.sqft||0,rooms:r,off:p.off===true,at:String(p.updated_at||''),
@@ -174,10 +186,10 @@ const by=()=>(window.HHCAuth||{}).email||'';
 
 /* ══ 쓰기 ══ 점검보고서의 __fpdb 와 같은 길: 바뀐 칸만, 15초까지 기다림(인터넷이 끊기면 setDoc 이 끝나지 않으므로) */
 const DEL={};
-async function write(k,L){   /* L = [[칸 이름들,값],…] */
-  const v={},m=[];
-  L.forEach(([p,x])=>{let o=v;p.forEach((s,i)=>{if(i<p.length-1)o=own(o,s)?o[s]:(o[s]={});else o[s]=x===DEL?deleteField():x;});m.push(new FieldPath(...p));});
-  await wait(setDoc(doc(db,'floorplans',k),v,{mergeFields:m}),15000);
+async function write(k,L){   /* L = [[칸 이름들,값],…]. 있는 콘도는 문서가 있을 때만 고침(updateDoc) — 이름을 바꿔 옮긴 뒤 옛 자리에 반쪽 문서가 생기지 않게 */
+  const to=doc(db,'floorplans',k),fp=p=>new FieldPath(...p),val=x=>x===DEL?deleteField():x,v={};
+  L.forEach(([p,x])=>{let o=v;p.forEach((s,i)=>{if(i<p.length-1)o=own(o,s)?o[s]:(o[s]={});else o[s]=val(x);});});
+  await wait(own(ALL,k)?updateDoc(to,...L.flatMap(([p,x])=>[fp(p),val(x)])):setDoc(to,v,{mergeFields:L.map(([p])=>fp(p))}),15000);
   GEN++;const d=own(ALL,k)?ALL[k]:(ALL[k]={});
   L.forEach(([p,x])=>{let o=d;p.forEach((s,i)=>{if(i<p.length-1)o=o[s]&&typeof o[s]==='object'?o[s]:(o[s]={});else if(x===DEL)delete o[s];else o[s]=x;});});
 }
@@ -189,14 +201,14 @@ async function save(job){
     const r=await job.run();if(PEND!==job)return;
     if(r==='ask'){job.st='ask';note();return;}
     PEND=null;SAY=r||'저장했습니다.';render();
-  }catch(e){console.error('배치도 저장',e);if(PEND!==job)return;job.st='fail';render();scrollTo({top:0});}
+  }catch(e){console.error('배치도 저장',e);if(PEND!==job)return;if(e.code==='not-found'&&!job.again){job.again=1;return save(job);}job.st='fail';render();scrollTo({top:0});}
 }
 /* 그리는 동안 저장이 막히지 않게: 앞의 일이 남아 있으면 먼저 끝내도록 안내 */
 function free(){if(!PEND)return true;scrollTo({top:0});$('note').querySelector('button')?.focus();return false;}
 
 /* ══ 화면 ══ */
 /* 저장하지 않은 것(그리는 중 · 더하는 중 · 저장 못 함)이 있으면 직원앱이 이 화면을 내리지 않게 */
-function hold(){$('hold').classList.toggle('open',!!(PEND||ADD||$('fpEd')?.open));}
+function hold(){$('hold').classList.toggle('open',!!(PEND||ADD||REN||$('fpEd')?.open));}
 document.addEventListener('close',hold,true);
 const draw=o=>{F.edit(o);hold();};
 function note(){
@@ -207,13 +219,13 @@ function note(){
 }
 function render(){
   note();const e=$('view'),a=document.activeElement,f=a&&e.contains(a)&&(a.id?'#'+a.id:a.dataset.a?'[data-a="'+CSS.escape(a.dataset.a)+'"]':''),c=f&&a.selectionStart;
-  if(V.v==='condo'&&ALL&&!plans(V.k).length)V={v:'list'};
+  if(V.v==='condo'&&ALL&&!plans(V.k).length){V={v:'list'};REN=null;}
   e.innerHTML=ERR&&!ALL?'<div class="fl-card"><p>배치도 보관함을 불러오지 못했습니다. 인터넷을 확인하고 다시 시도해 주세요.</p><div class="fl-row">'+btn('reload','다시 시도')+'</div></div>':
     !ALL?'<p class="fl-dim" style="padding:0 4px">불러오는 중입니다.</p>':V.v==='new'?vNew():V.v==='condo'?vCondo(V.k):vList();
   if(ALL&&V.v==='list')rows();if(ALL&&V.v==='new')tips();if(ALL&&V.v==='condo')pics();
   const n=f&&e.querySelector(f);if(n&&!n.disabled){n.focus({preventScroll:true});if(c!=null&&n.setSelectionRange)try{n.setSelectionRange(c,c);}catch(_){}}
 }
-function go(v){V=v;SAY='';LOOK=ADD=null;HID=false;render();scrollTo({top:0});}
+function go(v){V=v;SAY='';LOOK=ADD=REN=null;HID=false;render();scrollTo({top:0});}
 
 /* 콘도 목록 */
 function vList(){
@@ -250,12 +262,15 @@ function tips(){
 /* 콘도 하나 */
 function vCondo(k){
   const P=plans(k),on=P.filter(p=>!p.off),off=P.filter(p=>p.off),bad=Object.keys(obj(ALL[k].plans)).length-P.length;
-  return btn('list',BK+'콘도 목록','fp-b2 fl-back')+'<div class="fl-h"><h2>'+esc(cname(k))+'</h2></div>'+
+  return btn('list',BK+'콘도 목록','fp-b2 fl-back')+(REN?renBox():'<div class="fl-h fl-hr"><h2>'+esc(cname(k))+'</h2>'+btn('ren','콘도명 고치기')+'</div>')+
     (on.length?on.map(p=>card(k,p)).join(''):'<div class="fl-card"><p>배치도를 모두 숨겨 두었습니다. 점검보고서 목록에도 나오지 않습니다.</p></div>')+
     (HID?off.map(p=>card(k,p)).join(''):'')+
     (bad?'<p class="fl-dim fl-more" style="padding:0 4px">읽을 수 없는 배치도가 '+bad+'개 있습니다.</p>':'')+
     '<div class="fl-row fl-more">'+btn('more','배치도 더 만들기')+(off.length&&!HID?btn('hid','숨긴 배치도 '+off.length+'개 보기'):'')+'</div>';
 }
+function renBox(){return '<div class="fl-card fl-ren"><div class="fl-f1"><label for="rn">콘도명<input class="fl-in" id="rn" maxlength="60" autocomplete="off" value="'+esc(REN.txt)+'"></label></div>'+
+  '<p class="fl-dim">고객 주소에 적는 이름과 같게 적어 주세요. 새 점검보고서는 고친 이름으로 찾습니다. 이미 저장한 보고서는 바뀌지 않습니다.</p>'+(REN.err?'<p class="fl-err" role="alert">'+esc(REN.err)+'</p>':'')+
+  '<div class="fl-row">'+btn('rsave','저장','fp-btn')+btn('rcancel','그만두기')+'</div></div>';}
 const area=p=>p.area?Number(p.area).toLocaleString('en-US')+' sq ft':'';
 function card(k,p){
   const at=x=>p.pid+'|'+x,lk=LOOK&&LOOK.pid===p.pid?LOOK:null,ad=ADD&&ADD.pid===p.pid,u=lk&&p.units.find(x=>x.k===lk.u);
@@ -287,9 +302,10 @@ function pics(){document.querySelectorAll('#view .fl-p').forEach(s=>{const p=pla
 const item=(c,name)=>Object.assign({name,rooms:F.bare(c.rooms),updated_at:now(),by:by()},c.area?{sqft:c.area}:{});
 /* 새 배치도 저장. unit 이 있으면 그 집도 이 배치도로 */
 function saveNew(c){   /* c={k,name(콘도명),unit,rooms,pname,area} */
+  c.sib=(plans(c.k)[0]||{}).pid;
   c.pid=newId();const u=F.unitKey(c.unit||'');
   save({t:'「'+c.pname+'」 배치도를',rooms:c.rooms,run:async function(){
-    await fresh(c.k);const old=u&&unit(c.k,u),q=old&&old.pid!==c.pid&&plan(c.k,old.pid),job=this;
+    if(c.sib)c.k=await track(c.k,c.sib);else await fresh(c.k);const old=u&&unit(c.k,u),q=old&&old.pid!==c.pid&&plan(c.k,old.pid),job=this;
     if(q&&c.move==null){F.ask({t:'이미 배치도가 있는 집입니다',p:F.josa(c.unit,'은','는')+' 지금 「'+q.name+'」 배치도를 씁니다. 새 배치도로 바꿀까요? 이미 저장한 보고서는 바뀌지 않습니다.',a:['새 배치도로 바꾸기',()=>{c.move=true;save(job);}],b:['배치도만 저장하기',()=>{c.move=false;save(job);}]});return 'ask';}
     const L=[],put=u&&c.move!==false;if(!own(ALL,c.k)||!ALL[c.k].name)L.push([['name'],c.name]);
     L.push([['plans',c.pid],item(c,own(obj(own(ALL,c.k)&&ALL[c.k].plans),c.pid)?c.pname:uniq(c.k,c.pname))]);
@@ -307,11 +323,12 @@ function drawNew(){
 const okUnit=u=>/\d/.test(u)&&!!F.unitKey(u);
 /* 다른 배치도로 옮길 때: 이름 · 자리 · 크기가 똑같은 방에 있던 핀만 남김. 나머지는 비워 두면 보고서에서 설치 위치대로 다시 놓임 */
 function keep(from,to,pins){const o={},P=obj(pins);Object.keys(P).forEach(l=>{const p=P[l];if(!p||!isFinite(p.x)||!isFinite(p.y))return;const a=F.roomAt(from,p.x,p.y),b=F.roomAt(to,p.x,p.y);if(a&&b&&same([a],[b]))o[l]=p;});return o;}
-function edit(k,p){
+function edit(k0,p){
+  let k=k0;
   draw({rooms:p.rooms,name:p.name,area:p.area,done:v=>{
     if(v.same)return;const c={k,name:cname(k),pname:v.name,area:v.area,rooms:v.rooms},moved=!same(p.rooms,v.rooms);let mode='';
     save({t:'「'+v.name+'」 배치도를',rooms:v.rooms,run:async function(){
-      await fresh(k);const cur=plan(k,p.pid),job=this,asNew=['새 배치도로 저장',()=>{if(PEND===job)PEND=null;saveNew(c);}];if(!cur){PEND=null;saveNew(c);return;}
+      c.k=k=await track(k,p.pid);const cur=plan(k,p.pid),job=this,asNew=['새 배치도로 저장',()=>{if(PEND===job)PEND=null;saveNew(c);}];if(!cur){PEND=null;saveNew(c);return;}
       const other=!same(cur.rooms,p.rooms)||cur.name!==p.name||cur.area!==p.area,mine=same(cur.rooms,v.rooms)&&cur.name===v.name&&cur.area===v.area;
       if(!mode&&other&&!mine){F.ask({t:'그사이 다른 사람이 고친 배치도입니다',p:'이 배치도에 저장하면 그 내용이 지금 그린 것으로 바뀝니다. 둘 다 남기려면 새 배치도로 저장해 주세요.',a:asNew,b:['이 배치도 바꾸기',()=>{mode='over';save(job);}]});return 'ask';}
       if(!mode&&moved&&cur.units.length>1){F.ask({t:cur.units.length+'집이 쓰는 배치도입니다',p:names(cur.units.map(x=>x.t))+'에서 쓰고 있습니다. 이 배치도를 고치면 모두 함께 바뀝니다. 일부 집만 다르면 새 배치도로 저장해 주세요. 이미 저장한 보고서는 어느 쪽이든 바뀌지 않습니다.',a:asNew,b:['이 배치도 고치기',()=>{mode='all';save(job);}]});return 'ask';}
@@ -337,9 +354,9 @@ const look=()=>{const r=ADD.rows[ADD.rows.length-1];LOOK=r?{pid:ADD.pid,u:r.u,t:
 function saveUnits(){
   if(ADD.txt.trim()||!ADD.rows.length){   /* 적어만 둔 동호수: 그림으로 방향을 먼저 보여 주고, 한 번 더 눌러야 저장 */
     if(push())ADD.tip='방향을 확인하고 저장을 눌러 주세요.';look();render();if(ADD.err)$('au').focus();return;}
-  const k=V.k,pid=ADD.pid,R=ADD.rows.slice();let mode='';
+  const pid=ADD.pid,R=ADD.rows.slice();let mode='',k=V.k;
   save({t:names(R.map(r=>r.t))+' 동호수를',run:async function(){
-    await fresh(k);const p=plan(k,pid),job=this;if(!p)throw new Error('배치도 없음');
+    k=await track(k,pid);const p=plan(k,pid),job=this;if(!p)throw new Error('배치도 없음');
     const other=r=>{const o=unit(k,r.u);return o&&o.pid!==pid?plan(k,o.pid):null;},mv=R.filter(other);
     if(mv.length&&!mode){F.ask({t:'다른 배치도를 쓰는 집이 있습니다',p:'지금은 '+names(mv.map(r=>r.t+' 「'+other(r).name+'」'))+' 배치도를 씁니다. 「'+p.name+'」 배치도로 바꾸면 에어컨 자리도 여기에 맞춰 다시 놓입니다. 이미 저장한 보고서는 바뀌지 않습니다.',
       a:['바꿔서 저장',()=>{mode='move';save(job);}],b:[mv.length<R.length?'이 집은 빼고 저장':'그만두기',()=>{if(mv.length<R.length){mode='skip';save(job);}else{PEND=null;render();}}]});return 'ask';}
@@ -352,21 +369,61 @@ function saveUnits(){
   }});
 }
 function saveFlip(){
-  const k=V.k,l=Object.assign({},LOOK);
+  const l=Object.assign({},LOOK);let k=V.k;
   save({t:l.t+' 방향을',run:async()=>{
-    await fresh(k);const o=unit(k,l.u);if(!o||o.pid!==l.pid){LOOK=null;return '그사이 '+l.t+' 배치도가 바뀌어 저장하지 않았습니다. 다시 확인해 주세요.';}
+    k=await track(k,l.pid);const o=unit(k,l.u);if(!o||o.pid!==l.pid){LOOK=null;return '그사이 '+l.t+' 배치도가 바뀌어 저장하지 않았습니다. 다시 확인해 주세요.';}
     await write(k,[[['units',l.u,'flip'],l.flip],[['units',l.u,'updated_at'],now()]]);LOOK=null;return l.t+' 방향을 저장했습니다.';}});
 }
 function delUnit(){
-  const k=V.k,l=Object.assign({},LOOK);
+  const l=Object.assign({},LOOK);let k=V.k;
   F.ask({t:l.t+' 집을 뺄까요?',p:'이 집의 새 점검보고서에 배치도가 자동으로 들어가지 않습니다. 저장해 둔 방향과 에어컨 자리도 함께 지워집니다. 배치도와 이미 저장한 보고서는 그대로입니다.',a:['그대로 두기'],del:true,b:['빼기',()=>save({t:l.t+' 빼기를',run:async()=>{
-    await fresh(k);const o=unit(k,l.u);if(o&&o.pid!==l.pid){LOOK=null;return '그사이 '+l.t+' 배치도가 바뀌어 빼지 않았습니다. 다시 확인해 주세요.';}
+    k=await track(k,l.pid);const o=unit(k,l.u);if(o&&o.pid!==l.pid){LOOK=null;return '그사이 '+l.t+' 배치도가 바뀌어 빼지 않았습니다. 다시 확인해 주세요.';}
     if(o)await write(k,[[['units',l.u],DEL]]);LOOK=null;return l.t+' 집을 뺐습니다.';}})]});
 }
 function setOff(k,p,on){
-  const run=()=>save({t:'「'+p.name+'」 '+(on?'숨기기를':'다시 보이기를'),run:async()=>{await write(k,[[['plans',p.pid,'off'],on],[['plans',p.pid,'updated_at'],now()]]);LOOK=ADD=null;return on?'목록에서 숨겼습니다. 아래 「숨긴 배치도 보기」에서 다시 보이게 할 수 있습니다.':'목록에 다시 보입니다.';}});
+  const run=()=>save({t:'「'+p.name+'」 '+(on?'숨기기를':'다시 보이기를'),run:async()=>{k=await track(k,p.pid);await write(k,[[['plans',p.pid,'off'],on],[['plans',p.pid,'updated_at'],now()]]);LOOK=ADD=null;return on?'목록에서 숨겼습니다. 아래 「숨긴 배치도 보기」에서 다시 보이게 할 수 있습니다.':'목록에 다시 보입니다.';}});
   if(!on)return run();
   F.ask({t:'목록에서 숨길까요?',p:'「'+p.name+'」 배치도가 점검보고서 목록에 나오지 않습니다.'+(p.units.length?' 이 배치도를 쓰는 '+p.units.length+'집의 새 보고서에도 자동으로 들어가지 않습니다.':'')+' 이미 저장한 보고서는 그대로이고, 언제든 다시 보이게 할 수 있습니다.',a:['그대로 두기'],b:['숨기기',run],del:true});
+}
+
+/* ══ 콘도명 고치기 ══ 문서ID 가 콘도키라서, 키가 같으면 이름만 쓰고 달라지면 새 문서로 옮김(쓰기 + 옛 문서 지우기를 한 번에 — 반쪽만 남지 않게) */
+function merge(a,b){   /* a 를 b(이미 있는 콘도)에 합침. 배치도는 모두 남기고, 같은 동호수는 b 쪽을 남김 */
+  const o=Object.assign({},a,b),A=obj(a.plans),B=obj(b.plans),P=o.plans=Object.assign({},B),U=o.units={},to={},dup=[],has=Object.values(P).map(p=>p&&p.name);let i=0;
+  Object.keys(A).forEach(pid=>{
+    if(own(P,pid)&&JSON.stringify(A[pid])===JSON.stringify(P[pid])){to[pid]=pid;return;}
+    const p=A[pid]&&typeof A[pid]==='object'?Object.assign({},A[pid]):A[pid];let id=pid;while(own(P,id))id=newId()+(i++);to[pid]=id;
+    if(p&&has.includes(p.name)){const n=String(p.name).replace(/ \d+$/,'');let j=2;while(has.includes(n+' '+j))j++;p.name=n+' '+j;}
+    if(p)has.push(p.name);P[id]=p;});
+  const ok=(D,u)=>D[u]&&typeof D[u]==='object',X=obj(a.units),Y=obj(b.units);
+  Object.keys(X).forEach(u=>{U[u]=ok(X,u)&&own(to,X[u].pid)?Object.assign({},X[u],{pid:to[X[u].pid]}):X[u];});
+  Object.keys(Y).forEach(u=>{if(own(U,u)){if(!(ok(Y,u)&&own(B,Y[u].pid)))return;if(ok(X,u))dup.push(String(X[u].unit||u));}U[u]=Y[u];});
+  return {doc:o,dup};
+}
+function saveName(){
+  const name=REN.txt.trim().replace(/\s+/g,' '),nk=F.condoKey(name),was=cname(V.k),pid=(plans(V.k)[0]||{}).pid;let k=V.k,seen=null;
+  REN.err=!name?'콘도명을 적어 주세요.':!nk?'콘도명은 한글이나 영문으로 적어 주세요.':'';if(REN.err){render();$('rn').focus();return;}
+  if(name===was){REN=null;render();return;}
+  save({t:'「'+name+'」 콘도명을',run:async function(){
+    const job=this,done=(d,t)=>{GEN++;if(k!==nk)delete ALL[k];if(d)ALL[nk]=d;V={v:'condo',k:nk};REN=null;scrollTo({top:0});return t;};
+    k=await track(k,pid);const cur=own(ALL,k)?cname(k):'';
+    if(cur===name&&k===nk)return done(null,'콘도명을 「'+name+'」 이름으로 바꿨습니다.');   /* 앞선 저장이 늦게 닿은 것 */
+    if(k===nk&&seen!=null)return done(null,'「'+cur+'」 콘도에 합쳤습니다.');
+    if(cur!==was){REN=null;return cur?'그사이 콘도명이 「'+cur+'」 이름으로 바뀌어 저장하지 않았습니다. 다시 확인해 주세요.':'그사이 없어진 콘도입니다. 콘도 목록에서 다시 확인해 주세요.';}
+    if(k===nk){await write(k,[[['name'],name]]);return done(null,'콘도명을 「'+name+'」 이름으로 바꿨습니다.');}
+    let off=false;
+    const r=await wait(runTransaction(db,async tx=>{
+      const A=doc(db,'floorplans',k),B=doc(db,'floorplans',nk),a=await tx.get(A),b=await tx.get(B);if(off)throw new Error('시간 초과');
+      if(!a.exists()){const e=new Error('옮겨 간 콘도');e.code='not-found';throw e;}
+      const x=a.data(),y=b.exists()?b.data():null,full=y&&(Object.keys(obj(y.plans)).length||Object.keys(obj(y.units)).length),m=y?merge(x,y):{doc:Object.assign({},x),dup:[]};
+      if(!full)m.doc.name=name;else{const s=JSON.stringify([y.name,m.dup]);if(seen!==s)return {ask:s,y,m,x};}   /* 물었을 때와 겹치는 집이 달라졌으면 다시 물음 */
+      tx.set(B,m.doc);tx.delete(A);return {doc:m.doc,full};}),15000).catch(e=>{off=true;throw e;});
+    if(r.ask){
+      const N=String(r.y.name||nk),D=r.m.dup,n=Object.keys(obj(r.x.plans)).length,u=Object.keys(obj(r.x.units)).length-D.length;
+      F.ask({t:'이미 있는 콘도입니다. 합칠까요?',p:'이 콘도의 배치도 '+n+'개'+(u?'와 집 '+u+'곳을':'를')+' 「'+N+'」 콘도로 옮기고, 「'+was+'」 이름은 목록에서 없앱니다. 이름이 겹치는 배치도는 뒤에 숫자를 붙입니다.'+
+        (D.length?' 양쪽에 다 있는 '+D.slice(0,8).join(', ')+(D.length>8?' 외 '+(D.length-8)+'집':'')+' 집은 「'+N+'」에 저장된 내용을 남기고, 이 콘도에서 정한 배치도 · 방향 · 에어컨 자리는 지웁니다.':'')+' 합친 뒤에는 되돌릴 수 없습니다.',
+        a:['그만두기',()=>{PEND=null;render();}],b:['합치기',()=>{seen=r.ask;save(job);}],del:true});return 'ask';}
+    return done(r.doc,r.full?'「'+String(r.doc.name||nk)+'」 콘도에 합쳤습니다.':'콘도명을 「'+name+'」 이름으로 바꿨습니다.');
+  }});
 }
 
 /* ══ 누르기 ══ */
@@ -376,7 +433,8 @@ $('app').addEventListener('click',e=>{
   if(a==='drop'){F.ask({t:'저장하지 않고 버릴까요?',p:'방금 만든 내용이 사라집니다.',a:['그대로 두기'],b:['버리기',()=>{PEND=null;render();}],del:true});return;}
   if(a==='reload')return void loadAll();
   /* 적어 둔 동호수가 있으면 묻고 나감 */
-  if(ADD&&(ADD.rows.length||ADD.txt.trim())&&!PEND&&/^(list|more|edit|copy|hide|show|unit|add|acancel)$/.test(a)&&!(a==='add'&&x===ADD.pid)){F.ask({t:'더하던 동호수를 버릴까요?',p:'아직 저장하지 않았습니다.',a:['계속 하기'],b:['버리기',()=>{ADD=LOOK=null;render();if(a!=='acancel')act(a,x,y,k);}],del:true});return;}
+  if(ADD&&(ADD.rows.length||ADD.txt.trim())&&!PEND&&/^(list|more|edit|copy|hide|show|unit|add|acancel|ren)$/.test(a)&&!(a==='add'&&x===ADD.pid)){F.ask({t:'더하던 동호수를 버릴까요?',p:'아직 저장하지 않았습니다.',a:['계속 하기'],b:['버리기',()=>{ADD=LOOK=null;render();if(a!=='acancel')act(a,x,y,k);}],del:true});return;}
+  if(REN&&!PEND&&REN.txt.trim()!==cname(k)&&/^(list|more|edit|copy|hide|show|unit|add)$/.test(a)){F.ask({t:'고치던 콘도명을 버릴까요?',p:'아직 저장하지 않았습니다.',a:['계속 하기'],b:['버리기',()=>{REN=null;render();act(a,x,y,k);}],del:true});return;}
   act(a,x,y,k);
 });
 function act(a,x,y,k){
@@ -389,6 +447,7 @@ function act(a,x,y,k){
   else if(a==='uflip'){LOOK.flip=!LOOK.flip;render();}
   else if(a==='unit'){const u=p&&p.units.find(z=>z.k===y);ADD=null;LOOK=!u||(LOOK&&LOOK.pid===x&&LOOK.u===y)?null:{pid:x,u:y,t:u.t,flip:u.flip};SAY='';render();
     const s=LOOK&&$('view').querySelector('[data-p="'+CSS.escape(x)+'"]');if(s&&s.querySelector('.fl-pic').getBoundingClientRect().top<0)s.scrollIntoView({block:'start'});}   /* 동호수가 많으면 그림이 위로 지나가 있음 */
+  else if(a==='rcancel'){REN=null;render();}
   else if(a==='acancel'){ADD=LOOK=null;render();}
   else if(a==='apush'){push();look();render();$('au').focus();}
   else if(a==='aflip'){const r=ADD.rows[+x];r.flip=!r.flip;LOOK={pid:ADD.pid,u:r.u,t:r.t,flip:r.flip};render();}
@@ -398,6 +457,8 @@ function act(a,x,y,k){
   else if(a==='newq'){NEW={condo:Q.trim(),unit:''};go({v:'new'});}
   else if(a==='more'){NEW={condo:cname(k),unit:''};go({v:'new'});}
   else if(a==='draw')drawNew();
+  else if(a==='ren'){ADD=LOOK=null;SAY='';REN={txt:cname(k),err:''};render();$('rn').focus();}
+  else if(a==='rsave')saveName();
   else if(a==='usave')saveFlip();
   else if(a==='udel')delUnit();
   else if(a==='asave')saveUnits();
@@ -411,9 +472,10 @@ function act(a,x,y,k){
 $('app').addEventListener('input',e=>{const t=e.target;
   if(t.id==='q'){Q=t.value;rows();}
   else if(t.id==='nc'||t.id==='nu'){NEW[t.id==='nc'?'condo':'unit']=t.value;NEW.err='';tips();}
-  else if(t.id==='au')ADD.txt=t.value;});
-$('app').addEventListener('keydown',e=>{if(e.key!=='Enter'||e.isComposing)return;const g={au:'apush',nc:'draw',nu:'draw'}[e.target.id];if(g){e.preventDefault();$('app').querySelector('[data-a="'+g+'"]').click();}});
-addEventListener('beforeunload',e=>{if(PEND||$('fpEd')?.open||(ADD&&(ADD.rows.length||ADD.txt.trim()))){e.preventDefault();e.returnValue='';}});
+  else if(t.id==='au')ADD.txt=t.value;
+  else if(t.id==='rn')REN.txt=t.value;});
+$('app').addEventListener('keydown',e=>{if(e.key!=='Enter'||e.isComposing)return;const g={au:'apush',nc:'draw',nu:'draw',rn:'rsave'}[e.target.id];if(g){e.preventDefault();$('app').querySelector('[data-a="'+g+'"]').click();}});
+addEventListener('beforeunload',e=>{if(PEND||$('fpEd')?.open||(ADD&&(ADD.rows.length||ADD.txt.trim()))||(REN&&V.v==='condo'&&REN.txt.trim()!==cname(V.k))){e.preventDefault();e.returnValue='';}});
 /* 다른 화면에 갔다 돌아오면(직원앱 탭 · 휴대폰 화면) 조용히 다시 읽음. 작업 중이면 하지 않음 */
 const back=()=>{if(ALL&&!document.hidden&&Date.now()-READ>10000&&idle())loadAll(true);};
 document.addEventListener('visibilitychange',back);
