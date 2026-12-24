@@ -6088,10 +6088,11 @@ window.__fpdb={
   get:async k=>{const s=await getDoc(doc(DB,'floorplans',k));return s.exists()?s.data():null;},
   all:async()=>{const m={};(await getDocs(collection(DB,'floorplans'))).docs.forEach(d=>{m[d.id]=d.data();});return m;},
   put:(k,name,d)=>{const v={},m=[];if(name){v.name=name;m.push(['name']);}
-    if(d.plan){v.plans={[d.pid]:d.plan};m.push(['plans',d.pid]);}
+    /* d.pp = 이미 있는 배치도를 고침 → 칸마다 따로 씀: 배치도의 기본 에어컨 위치(plans.*.pins)는 그대로 두고, 방이 바뀌어 맞지 않는 이름(d.pg)만 지움 */
+    if(d.plan){v.plans={[d.pid]:d.plan};if(d.pp)m.push(...['name','sqft','rooms','updated_at','by'].filter(f=>f in d.plan).map(f=>['plans',d.pid,f]));else m.push(['plans',d.pid]);}
     /* d.part = 이 집 기록이 이미 있음 → 칸마다 따로 씀: 보고서에 없는 에어컨의 자리와 그사이 보관함에서 정한 자리는 그대로. d.gone = 지울 이름 */
     if(d.unit){v.units={[d.u]:d.unit};if(d.part)m.push(...['pid','flip','unit','updated_at'].map(f=>['units',d.u,f]),...d.part.map(n=>['units',d.u,'pins',n]));else m.push(['units',d.u]);}
-    return fpWrite(k,v,m,!!name,d.unit&&d.part?(d.gone||[]).map(n=>['units',d.u,'pins',n]):[]);},
+    return fpWrite(k,v,m,!!name,[...(d.unit&&d.part?(d.gone||[]).map(n=>['units',d.u,'pins',n]):[]),...(d.plan&&d.pp?d.pg:[])]);},
   off:(k,pid,on)=>fpWrite(k,{plans:{[pid]:{off:!!on,updated_at:new Date().toISOString()}}},[['plans',pid,'off'],['plans',pid,'updated_at']],false)
 };
 async function fpWrite(id,v,m,make,del=[]){
@@ -18311,7 +18312,7 @@ return partsOf;})();
 <!-- m58:end -->
 <script src="date-quick.js"></script>
 <!-- m59:start 집 배치도 (2026-12-24 대표님 지시 「실제 점검보고서에 연결하는 작업」) — 점검보고서(inspect) 전용 · 선택 항목 -->
-<script src="/hhc-floorplan.js?v=20261224d"></script>
+<script src="/hhc-floorplan.js?v=20261224e"></script>
 <style id="m59-css">
 #fpl-card.fpl-off{display:none!important}
 #fpl{font-size:15px;line-height:1.55;letter-spacing:-.01em}
@@ -18354,6 +18355,7 @@ return partsOf;})();
    · 새 보고서 + 같은 동호수에 저장해 둔 배치도(지난 보고서 · 배치도 보관함 floorplan-admin.html)가 있을 때만 자동으로 넣음. 저장된 보고서는 단추를 눌러야만 바뀜
    · 보고서(inspections)에는 floorplan 한 칸만 더 저장 — 그때 모습의 복사본. 콘도명 · 동호수는 넣지 않음. 배치도가 없으면 칸 자체가 없음
    · 「저장한 에어컨 위치로 채우기」: 새 보고서에서 설치 위치가 빈 에어컨만. 보관함에 쓸 때 보고서에 없는 에어컨의 저장된 자리는 남김(store 의 merge)
+   · 배치도의 기본 위치(plans.*.pins): 집에 따로 정한 위치가 없을 때 씀(HHCFloor.pinsOf). 보고서는 기본 위치를 바꾸지 않음
    · 보관함에 쓰는 때: 「완료」(배치도 만들기 · 고치기) · 「보고서에 넣기」 · 「목록에서 숨기기」를 누른 때뿐
    · 그림 · 핀 · 만들기 창은 hhc-floorplan.js (고객 화면 inspect.html 과 같은 파일)
    · 되돌리기: 이 블록(m59:start~m59:end) + 「m59」 주석이 달린 줄(#fpl-card · collectData · loadIntoForm · saveDraft · __fpdb · m49 raw · m58 HOST/줄 · m36 STEPS) 삭제. 저장된 floorplan 은 다시 열어 저장해도 __fpKeep 두 줄이 지킴 */
@@ -18416,10 +18418,10 @@ function count(st){return Object.keys(st.pins).length;}
 
 /* ══ 저장한 에어컨 위치로 채우기 ══ 새 보고서에서 설치 위치가 빈 에어컨에만. 단추를 눌렀을 때만 채우고, 에어컨 대수와 이미 적은 위치는 바꾸지 않음 */
 function blanks(){return units().filter(function(u){return !u.loc;}).map(function(u){return u.label;});}
-/* 이 집에 저장해 둔 위치 가운데 보고서가 아직 쓰지 않은 것 [{n 이름, p 핀}] */
+/* 이 집(동호수를 모르거나 따로 정한 것이 없으면 배치도의 기본 위치)에 저장해 둔 위치 가운데 보고서가 아직 쓰지 않은 것 [{n 이름, p 핀}] */
+function here(st){var k=key(),u=ukey(),d=own(DOC,k)?DOC[k]:null,o=u&&d&&d.units&&own(d.units,u)?d.units[u]:null;return {p:d&&d.plans&&own(d.plans,st.pid)?d.plans[st.pid]:null,u:o&&o.pid===st.pid?o:null};}
 function spare(st){
-  if(!st||EID()||PAUSE)return [];var k=key(),u=ukey(),d=own(DOC,k)?DOC[k]:null,o=d&&d.units&&own(d.units,u)?d.units[u]:null;if(!o||o.pid!==st.pid)return [];
-  var q=F.fromNames(st.rooms,o.pins),L=units();return Object.keys(q.seen).filter(function(l){return q.pins[l]&&!L.some(function(x){return x.loc&&F.sameLoc(st.rooms,x.loc,q.seen[l]);});}).map(function(l){return {n:q.seen[l],p:q.pins[l]};});}
+  if(!st||EID()||PAUSE)return [];var h=here(st),q=F.fromNames(st.rooms,F.pinsOf(h.p,h.u)),L=units();return Object.keys(q.seen).filter(function(l){return q.pins[l]&&!L.some(function(x){return x.loc&&F.sameLoc(st.rooms,x.loc,q.seen[l]);});}).map(function(l){return {n:q.seen[l],p:q.pins[l]};});}
 function fill(names){
   var S=spare(W||R),B=blanks(),done={},ks;names.forEach(function(n){var x=S.filter(function(y){return y.n===n;})[0],l=B[0];if(!x||!l)return;B.shift();done[l]=n;
     [R,W].forEach(function(st){if(st)st.mem[n]=F.pin(x.p.x,x.p.y,x.p.f);});if(W){W.moved=W.moved||{};if(!own(W.moved,l))W.moved[l]={was:''};W.moved[l].to=n;}});
@@ -18431,7 +18433,7 @@ function unfill(){var D=FILL,now=snap(units());FILL=null;BUSY++;try{Object.keys(
 function fillBox(st){
   if(FILL)return '<div class="fpl-n"><p>'+esc(Object.keys(FILL).map(function(l){return l+' '+FILL[l];}).join(', '))+' 위치로 채웠습니다.</p>'+b2('unfill','되돌리기')+'</div>';
   var S=spare(st),B=S.length?blanks():[];if(!B.length){PICK=null;return '';}
-  if(!PICK)return '<div class="fpl-n"><p>설치 위치가 비어 있는 에어컨이 '+B.length+'대 있습니다. 이 집에 저장해 둔 위치가 '+S.length+'곳 있습니다.</p>'+b2('fill','저장한 에어컨 위치로 채우기')+'</div>';
+  if(!PICK)return '<div class="fpl-n"><p>설치 위치가 비어 있는 에어컨이 '+B.length+'대 있습니다. '+(Object.keys(F.pinsOf(null,here(st).u)).length?'이 집에 저장해 둔':'이 배치도에 정해 둔')+' 위치가 '+S.length+'곳 있습니다.</p>'+b2('fill','저장한 에어컨 위치로 채우기')+'</div>';
   PICK=PICK.filter(function(n){return S.some(function(x){return x.n===n;});}).slice(0,B.length);
   return '<div class="fpl-n"><p><b>이번에 점검하는 에어컨은 어디에 있나요?</b><br>'+B.join(', ')+' 차례대로 위치를 눌러 주세요. 누르지 않은 곳은 보고서에 나오지 않습니다.</p><div class="fpl-u" style="flex:1 0 100%;margin:0">'+S.map(function(x,j){var i=PICK.indexOf(x.n);return b2('pk|'+j,(i<0?'':'<i>'+esc(B[i])+'</i>')+esc(x.n),'fp-b2',' aria-pressed="'+(i>=0)+'"'+(i<0?' style="padding:0 14px"':''));}).join('')+'</div>'+
     b2('pkok',PICK.length?PICK.length+'대 채우기':'채우기','fp-b2 fpl-pk',PICK.length?'':' disabled')+b2('pkno','그만두기')+'</div>';}
@@ -18447,14 +18449,14 @@ function renew(){if(BUSY)return;OLD=true;ALLERR=false;tried='';}
 function took(m){ALL=m;Object.keys(DOC).forEach(function(k){DOC[k]=null;});Object.keys(m).forEach(function(k){DOC[k]=m[k];});}
 function loadAll(){if(loading||!db())return;loading=true;ALLERR=OLD=false;READ=Date.now();db().all().then(function(m){took(m);H.base=H.own?H.base:null;},function(e){ALLERR=!ALL;console.error('m59 보관함',e);}).then(function(){loading=false;tick();draw();});}
 function plansOf(k){var d=DOC[k]||(ALL&&ALL[k]);if(!d||!d.plans||typeof d.plans!=='object')return [];var out=[],U=d.units&&typeof d.units==='object'?d.units:{};
-  Object.keys(d.plans).forEach(function(pid){var p=d.plans[pid],r=p&&F.rooms(p.rooms);if(!r)return;out.push({pid:pid,name:String(p.name||'배치도'),area:+p.sqft||0,rooms:r,off:p.off===true,at:String(p.updated_at||''),units:Object.keys(U).filter(function(u){return U[u]&&U[u].pid===pid;}).map(function(u){return {k:u,t:String(U[u].unit||u),r:U[u]};})});});
+  Object.keys(d.plans).forEach(function(pid){var p=d.plans[pid],r=p&&F.rooms(p.rooms);if(!r)return;out.push({pid:pid,name:String(p.name||'배치도'),area:+p.sqft||0,rooms:r,pins:F.pinsOf(p),off:p.off===true,at:String(p.updated_at||''),units:Object.keys(U).filter(function(u){return U[u]&&U[u].pid===pid;}).map(function(u){return {k:u,t:String(U[u].unit||u),r:U[u]};})});});
   return out;}
 var MADE={};function newId(){var i='p'+Date.now().toString(36)+Math.random().toString(36).slice(2,6);MADE[i]=1;return i;}
 /* job = {plan:{pid,name,sqft,rooms}?, unit:{pid,flip,pins,now:{라벨:이름},hist}?, rooms} */
 function store(job,okMsg){
   var k=key(),u=ukey(),name=H.condo.trim(),uname=H.unit.trim();if(!k){FAIL={job:job,why:'콘도명이 비어 있어 보관함에는 저장하지 않았습니다. 콘도명이나 길 이름을 적고 저장하면 다음에 다시 쓸 수 있습니다.'};draw();return Promise.resolve(false);}
   var at=new Date().toISOString(),by='',d={};try{by=(window.HHCAuth.user||{}).email||'';}catch(e){}
-  if(job.plan){d.pid=job.plan.pid;d.plan={name:job.plan.name,rooms:F.bare(job.plan.rooms),updated_at:at,by:by};if(job.plan.sqft)d.plan.sqft=job.plan.sqft;}
+  if(job.plan){d.pid=job.plan.pid;d.plan={name:job.plan.name,rooms:F.bare(job.plan.rooms),updated_at:at,by:by};if(job.plan.sqft)d.plan.sqft=job.plan.sqft;if(job.plan.pins&&Object.keys(job.plan.pins).length)d.plan.pins=job.plan.pins;}
   if(job.unit&&u){d.u=u;d.unit={pid:job.unit.pid,flip:!!job.unit.flip,pins:Object.assign({},job.unit.pins),unit:uname,updated_at:at};}
   if(!d.plan&&!d.unit)return Promise.resolve(false);
   var mine=TOK;FAIL=null;MSG='보관함에 저장하는 중입니다.';draw();
@@ -18466,17 +18468,28 @@ function store(job,okMsg){
   /* 보관함의 배치도와 이 집이 확인한 방 배치가 같을 때만 「이 집은 이 배치도」로 기록. 보관함에 없는 배치도면 함께 저장 */
   function same(a,b){return JSON.stringify(F.bare(F.rooms(a)||[]))===JSON.stringify(F.bare(b));}
   function known(c){if(!d.unit||d.plan)return true;var p=c.plans&&c.plans[d.unit.pid];if(!p){full(null);return true;}return same(p.rooms,job.rooms);}
+  /* 이미 있는 배치도를 고침: 기본 에어컨 위치는 방이 그대로인 것만 남기고 나머지 칸만 씀 */
+  function fixPlan(c){
+    delete d.pp;delete d.pg;if(!c&&d.plan&&!MADE[d.pid]){d.pp=true;d.pg=[];return;}   /* 콘도 문서를 읽지 못함: 있을지도 모르는 기본 위치를 지우지 않게 칸마다 */
+    var q=d.plan&&c&&c.plans&&own(c.plans,d.pid)&&c.plans[d.pid];if(!q||d.plan===q)return;
+    var fr=F.rooms(q.rooms),P=F.pinsOf(q),K=fr?F.keep(fr,job.plan?job.plan.rooms:job.rooms,P):{},ks=Object.keys(K);d.pp=true;d.pg=[['plans',d.pid,'off']];if(!d.plan.sqft)d.pg.push(['plans',d.pid,'sqft']);
+    delete d.plan.pins;if(ks.length){d.plan.pins=K;Object.keys(P).forEach(function(n){if(!own(K,n)&&n&&!/^__.*__$/.test(n))d.pg.push(['plans',d.pid,'pins',n]);});}else if('pins' in q)d.pg.push(['plans',d.pid,'pins']);}
   /* 이 집에 저장된 에어컨 자리 가운데 이번 보고서에 없는 것은 남김(5대를 정해 두고 2대만 점검해도 3대가 그대로). 이름을 바꾼 에어컨의 옛 이름은 뺌 */
   function merge(c){
     if(!d.unit)return;var J=job.unit,o=c&&c.units&&own(c.units,u)&&c.units[u]&&typeof c.units[u]==='object'?c.units[u]:null,P=J.pins,was=o&&o.pins&&typeof o.pins==='object'&&!Array.isArray(o.pins)?o.pins:{};
-    delete d.part;delete d.gone;d.unit.pins=Object.assign({},P);if(c&&!o)return;if(!c){d.part=Object.keys(P);return;}   /* 콘도 문서를 읽지 못함: 있을지도 모르는 자리를 지우지 않게 칸마다 */
-    var q=c.plans&&own(c.plans,o.pid)&&c.plans[o.pid],from=o.pid===J.pid&&job.from||q&&F.rooms(q.rooms)||(o.pid===J.pid?job.rooms:null),left=from?F.keep(from,job.rooms,was):{},gone={};
+    delete d.part;delete d.gone;d.unit.pins=Object.assign({},P);if(!c){d.part=Object.keys(P);return;}   /* 콘도 문서를 읽지 못함: 있을지도 모르는 자리를 지우지 않게 칸마다 */
+    function pl(p){return c.plans&&own(c.plans,p)&&c.plans[p]||null;}
+    var q=o&&pl(o.pid),from=o&&(o.pid===J.pid&&job.from||q&&F.rooms(q.rooms)||(o.pid===J.pid?job.rooms:null)),left=from?F.keep(from,job.rooms,was):{},gone={},raw=was,df=null;
+    /* 집에 따로 정한 것이 없음(처음 저장 · 비어 있음 · 다른 배치도에서 옮겨 와 맞는 것이 없음): 배치도의 기본 위치를 쓰던 집이므로 거기서 시작 → 이번에 점검하지 않은 자리도 이 집 것으로 함께 옮겨 적음 */
+    if(!Object.keys(was).length||(o.pid!==J.pid&&!Object.keys(left).length)){var g=d.plan&&d.pid===J.pid?d.plan:pl(J.pid),gr=g&&F.rooms(g.rooms);was=df=left=gr?F.keep(gr,job.rooms,F.pinsOf(g)):{};}
     Object.keys(J.hist||{}).forEach(function(k){var n=J.now[k],L=J.hist[k].filter(function(x){return x!==n&&own(was,x);});if(n&&!own(was,n)&&L.length===1)gone[L[0]]=1;});   /* 새 이름도 저장돼 있거나 거쳐 간 이름이 여럿이면 다른 에어컨을 고른 것으로 봄 */
     Object.keys(P).forEach(function(n){if(!own(was,n))Object.keys(was).forEach(function(x){if(!own(P,x)&&F.sameLoc(job.rooms,x,n))gone[x]=1;});});   /* 거실 → 거실1 처럼 적기만 다른 같은 자리 */
     Object.keys(left).forEach(function(n){if(!own(P,n)&&!gone[n])d.unit.pins[n]=left[n];});
-    if(o.pid===J.pid&&o.pins===was){d.part=Object.keys(P);d.gone=Object.keys(was).filter(function(n){return !own(d.unit.pins,n)&&n&&!/^__.*__$/.test(n);});}
+    /* 기본 위치와 똑같으면 따로 적지 않음 → 나중에 기본 위치를 고치면 이 집도 따라감 */
+    if(df&&Object.keys(df).length){var a=d.unit.pins,ks=Object.keys(a);if(ks.length===Object.keys(df).length&&ks.every(function(n){return own(df,n)&&a[n].x===df[n].x&&a[n].y===df[n].y&&(a[n].f==null?1:a[n].f)===(df[n].f==null?1:df[n].f);}))d.unit.pins={};}
+    if(!o)return;if(o.pid===J.pid&&o.pins===raw){d.part=Object.keys(df?d.unit.pins:P);d.gone=Object.keys(raw).filter(function(n){return !own(d.unit.pins,n)&&n&&!/^__.*__$/.test(n);});}
   }
-  function send(c,nm){merge(c);return db().put(k,nm,d);}
+  function send(c,nm){fixPlan(c);merge(c);return db().put(k,nm,d);}
   /* 이 콘도 문서가 없음: 처음 쓰는 콘도이거나, 그사이 보관함에서 콘도명이 바뀐 것. 같은 배치도가 옮겨 간 콘도가 있으면 거기에, 없으면 온전한 새 문서로 */
   function follow(old){return db().all().then(function(m){
     took(m);var L=Object.keys(old&&old.plans||{}).concat(d.pid||[],d.unit?d.unit.pid:[]),to=own(m,k)?k:Object.keys(m).filter(function(x){return m[x].plans&&L.some(function(p){return own(m[x].plans,p);});})[0];
@@ -18502,7 +18515,7 @@ function auto(){
   var k=key(),u=ukey();if(!canAuto()||!k||!u||!db())return;var id=TOK+'|'+k+'|'+u;if(tried===id)return;tried=id;
   getNew(k).catch(function(e){if(DOC[k])return DOC[k];throw e;}).then(function(d){
     if(id!==TOK+'|'+key()+'|'+ukey()||!canAuto())return;var r=d&&d.units&&own(d.units,u)?d.units[u]:null,p=r&&plansOf(k).filter(function(x){return x.pid===r.pid;})[0];if(!p||p.off)return;
-    R=start(p.rooms,r.flip,p.pid,r.pins);SRC='auto';HK=sig();NOTE='저장해 둔 배치도를 불러왔습니다.';changed();say('이 집 배치도를 불러왔습니다');
+    R=start(p.rooms,r.flip,p.pid,F.pinsOf(p,r));SRC='auto';HK=sig();NOTE='저장해 둔 배치도를 불러왔습니다.';changed();say('이 집 배치도를 불러왔습니다');
   },function(){tried='';});   /* 못 읽으면 조용히 다음에 다시 */
 }
 
@@ -18617,6 +18630,7 @@ function make(){
     if(v.same){draw();return;}P=plan1(W.pid);if(mir)v.rooms=mirror(v.rooms);
     var was=W.rooms,P2={},lost=[];Object.keys(W.pins).forEach(function(k){var q=F.carry(was,v.rooms,W.pins[k]);if(q){P2[k]=q;if(W.pins[k].a)q.a=true;}else lost.push(k);});W.rooms=v.rooms;W.pins=P2;W.mem={};seat(W,lost.concat(units().map(function(u){return u.label;}).filter(function(l){return !P2[l]&&lost.indexOf(l)<0;})));
     W.from=W.from||was;W.draft={name:v.name,sqft:v.area};MSG='';
+    var dp=P?F.keep(P.rooms,v.rooms,P.pins):ds&&ds.pins?F.keep(was,v.rooms,ds.pins):null;if(dp&&Object.keys(dp).length)W.draft.pins=dp;   /* 새 배치도로 갈라져도 기본 에어컨 위치를 가져감 */
     var pid=W.pid,me=ukey(),oth=P?P.units.filter(function(u){return u.k!==me;}):[];
     if(!P&&pid&&!ds)W.pid=newId();   /* 보관함에서 확인할 수 없는 배치도: 다른 집 것을 덮어쓰지 않게 새것으로 */
     if(oth.length){
@@ -18624,18 +18638,18 @@ function make(){
       F.ask({t:'다른 집도 쓰는 배치도입니다',p:oth.slice(0,3).map(function(u){return u.t;}).join(', ')+(oth.length>3?' 외 '+(oth.length-3)+'집':'')+'에서 쓰고 있습니다. 이 집만 다르면 새 배치도로 저장해 주세요. 이미 저장한 보고서는 어느 쪽이든 바뀌지 않습니다.',a:['새 배치도로 저장',savePlan],b:['이 배치도 고치기',function(){W.pid=pid;savePlan();}]});return;}
     changed();savePlan();}});
 }
-function planJob(){return {pid:W.pid,name:W.draft.name,sqft:W.draft.sqft,rooms:W.rooms};}
+function planJob(){return {pid:W.pid,name:W.draft.name,sqft:W.draft.sqft,rooms:W.rooms,pins:W.draft.pins};}
 function savePlan(){if(!W||!W.draft)return;var w=W;return store({plan:planJob()},'보관함에 저장했습니다.').then(function(ok){if(ok)delete w.draft;});}
 function take(){
   var w=W;if(!w||!count(w))return;AIM='';MSG='';NOTE='';delete w.moved;R=w;W=null;SRC='own';PAUSE=PK=false;NO=false;HK=sig();NOTE='보고서에 넣었습니다.';
-  var had=FAIL&&FAIL.job.plan,job={unit:unitJob(R),rooms:R.rooms,from:R.from,st:R};if(w.draft||had)job.plan=had&&!w.draft?had:{pid:R.pid,name:w.draft.name,sqft:w.draft.sqft,rooms:R.rooms};
+  var had=FAIL&&FAIL.job.plan,job={unit:unitJob(R),rooms:R.rooms,from:R.from,st:R};if(w.draft||had)job.plan=had&&!w.draft?had:{pid:R.pid,name:w.draft.name,sqft:w.draft.sqft,rooms:R.rooms,pins:w.draft.pins};
   changed();
   if(key()&&(ukey()||job.plan))store(job,'').then(function(ok){if(ok)delete w.draft;});else if(job.plan)store(job);
 }
 box.addEventListener('click',function(e){
   var b=e.target.closest('[data-a]');if(!b||b.disabled)return;var a=b.getAttribute('data-a').split('|'),k=a[0];if(k!=='unfill')FILL=null;
   if(k==='use'||k==='show'){var p=plansOf(a[1]).filter(function(x){return x.pid===a[2];})[0];if(!p)return;
-    if(k==='show'){setOff(p,false);return;}var q=near(p),r=q.u&&q.u.r;W=start(p.rooms,r&&r.flip,p.pid,q.n===2&&r?r.pins:{});FAIL=null;MSG=q.n===2?'':'이 집과 맞는지 보고 고쳐 주세요. 좌우가 반대면 「좌우 뒤집기」를 눌러 주세요.';changed();top();}
+    if(k==='show'){setOff(p,false);return;}var q=near(p),r=q.u&&q.u.r;W=start(p.rooms,r&&r.flip,p.pid,F.pinsOf(p,q.n===2?r:null));FAIL=null;MSG=q.n===2?'':'이 집과 맞는지 보고 고쳐 주세요. 좌우가 반대면 「좌우 뒤집기」를 눌러 주세요.';changed();top();}
   else if(k==='condo'){H={condo:String((ALL[a[1]]||{}).name||a[1]),unit:H.unit,own:true,base:H.base};draw();}
   else if(k==='new')make();
   else if(k==='rooms')make();

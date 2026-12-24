@@ -384,6 +384,8 @@ function byLoc(a,b){
 function sameLoc(R,a,b){
   if(fold(a)===fold(b))return true;var r=roomFor(R,a);if(!r||r!==roomFor(R,b))return false;
   function k(s){var q=multi(R)&&floorIn(s),c=base(q&&q.rest||s);return c?c.b+(c.d||1):'';}return !!k(a)&&k(a)===k(b);}
+/* 이 집에 쓸 에어컨 자리: 집에 따로 정한 것(units.*.pins)이 있으면 그것만, 비어 있으면 배치도의 기본 위치(plans.*.pins). 섞지 않음 */
+function pinsOf(plan,unit){function ob(v){return v&&typeof v==='object'&&!Array.isArray(v)?v:{};}var a=ob(unit&&unit.pins);return Object.keys(a).length?a:ob(plan&&plan.pins);}
 /* 방 배치가 달라졌을 때: 이름 · 자리 · 크기가 똑같은 방에 있던 핀만 남김 */
 function keep(from,to,pins){var o={},P=pins&&typeof pins==='object'&&!Array.isArray(pins)?pins:{};Object.keys(P).forEach(function(l){var p=P[l];if(!p||!isFinite(p.x)||!isFinite(p.y))return;var a=at(from,p),b=at(to,p);if(a&&b&&JSON.stringify(bare([a]))===JSON.stringify(bare([b])))o[l]=p;});return o;}
 
@@ -777,7 +779,7 @@ var CSS='.fp-root{--n:#0E2350;--n2:#16346E;--bl:#2563EB;--ink:#14192A;--ink2:#5A
 '@media (prefers-reduced-motion:reduce){.fp-root *{transition:none!important}}';
 var st=document.createElement('style');st.id='fp-css';st.textContent=CSS;(document.head||document.documentElement).appendChild(st);
 
-window.HHCFloor={read:read,rooms:rooms,out:out,bare:bare,roomAt:roomAt,roomFor:roomFor,canon:canon,listed:listed,at:at,pin:pin,levels:levels,multi:multi,storey:storey,floorIn:floorIn,floorEn:floorEn,toks:toks,twin:twin,enName:enName,FK:FK,FE:FE,spot:spot,into:into,carry:carry,fits:fits,seat:seat,nameFor:nameFor,fromNames:fromNames,byName:byName,byLoc:byLoc,sameLoc:sameLoc,keep:keep,
+window.HHCFloor={read:read,rooms:rooms,out:out,bare:bare,roomAt:roomAt,roomFor:roomFor,canon:canon,listed:listed,at:at,pin:pin,levels:levels,multi:multi,storey:storey,floorIn:floorIn,floorEn:floorEn,toks:toks,twin:twin,enName:enName,FK:FK,FE:FE,spot:spot,into:into,carry:carry,fits:fits,seat:seat,nameFor:nameFor,fromNames:fromNames,byName:byName,byLoc:byLoc,sameLoc:sameLoc,pinsOf:pinsOf,keep:keep,
   condoKey:condoKey,unitKey:unitKey,sameLine:sameLine,home:home,street:street,area:area,josa:josa,WARN:WARN,
   mini:mini,stage:stage,edit:edit,ask:ask,fit:fit,report:report,select:select,_t:{build:build,PRE:PRE,preRooms:preRooms,enName:enName,split1:split1,house:house}};
 try{window.dispatchEvent(new Event('hhcfloor'));}catch(e){}
