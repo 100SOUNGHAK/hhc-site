@@ -187,7 +187,7 @@ QR이 미리 그려진 SVG(`qrKo`, `qrEn`)로 코드에 박혀 있다. 주소 �
 `contracts`(name, package_id, amount_paid, usage_history JSON) · `coupons`(name 구매자, receiver, code, type: gift/discount, status) ·
 `bookings`(customer_name, booking_date/time, status: waiting/booked/confirmed) · `quotes` · `memos`(수리요청: name, req_date, visit_date, status: pending/contacted/done) ·
 `schedules` · `settings/{points,kakao,insp_phrases}` ·
-`floorplans`(집 배치도 보관함, 문서ID=콘도키(영문·숫자·한글만 대문자), name, plans{pid:{name, sqft, rooms[], off}}, units{동호수키:{pid, flip, pins}}. 관리자 화면만 읽고 씀) ·
+`floorplans`(집 배치도 보관함, 문서ID=콘도키(영문·숫자·한글만 대문자), name, plans{pid:{name, sqft, rooms[], off}}, units{동호수키:{pid, flip, pins}}. 방과 핀의 `f` = 층(없으면 1층, 0 지하, 2, 3, 9 다락 — `HHCFloor.FK/FE`). 관리자 화면만 읽고 씀) ·
 `promos`(문서ID=`YYYY-MM`, status: live/draft, from·to, emoji, title_ko/en·head·sub(비우면 자동 문구), items[]{it 품목, m 방식, q 최소수량, kind price특가/off할인액/pct할인율, val, best}, min_on·min_charge, notes[], **disp**{t_ko,t_en,c_ko,c_en} = 전자명함용 요약, 관리자 저장 시 자동 생성)
 
 - 고객 매칭 규칙: 이름 정규화(`공백 제거·소문자`) + 별칭(aliases) + 전화번호 뒷자리. 수동 연결은 `ca_link`/`ca_links` 필드.
@@ -347,6 +347,10 @@ QR이 미리 그려진 SVG(`qrKo`, `qrEn`)로 코드에 박혀 있다. 주소 �
 여러 집이 쓰는 배치도를 고치면 그 집들의 새 보고서에 모두 적용(저장 전에 묻고 「새 배치도로 저장」도 가능). 저장한 보고서는 복사본이라 안 바뀜. `units.pins` 가 비어 있으면 보고서에서 설치 위치대로 자동으로 놓임.
 점검보고서(m59)는 새 보고서 시작·「집 배치도」 창을 열 때 보관함을 다시 읽음.
 「콘도명 고치기」는 콘도키(문서ID)가 바뀌면 문서를 옮기고(runTransaction 으로 새 문서 쓰기+옛 문서 지우기) 이미 있는 콘도면 물어본 뒤 합침. `floorplans` 의 **있는 콘도는 updateDoc 으로만** 쓸 것(setDoc 이면 옛 자리에 반쪽 문서가 생김).
+
+**층별 배치도 · 주택 (12/24)** — 만들기 창 「+ 층 추가」(지하·1·2·3층·다락). 고객 화면·PDF 는 아래층부터 차례로, 영어는 1층 Ground Floor·2층 First Floor(층이 여럿인 배치도가 든 보고서만. 나머지는 예전 「2F」).
+핀을 만들거나 옮길 때는 `{x,y}` 를 직접 쓰지 말고 `HHCFloor.pin(x,y,f)`, 핀이 있는 방은 `roomAt` 대신 `HHCFloor.at(rooms,pin)` 을 쓸 것(층이 빠짐). 메모와 에어컨 위치를 견줄 때는 `HHCFloor.toks`.
+주택은 `floorplans` 이름이 「길 이름, 동네」, units 가 집 번호. 주소가 애매하면 **자동으로 넣지 않는 것이 원칙**이니 `house()` 규칙을 느슨하게 하지 말 것(다른 집 배치도가 고객에게 나감).
 
 **배치도 방 이름 직접 적기 (12/24)** — 만들기·고치기 창의 「이름 바꾸기」「방 추가」에 입력칸(12글자까지, 여러 개 둘 수 있는 이름 말고는 중복 불가). 위치와 방을 맞출 때 `r.n===` 로 비교하지 말고 `HHCFloor.roomFor` 를 쓸 것.
 영어 고객 화면에서 사전에 없는 방 이름은 에어컨 위치와 같은 번역(`locName`)을 거침.
