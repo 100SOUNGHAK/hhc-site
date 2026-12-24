@@ -64,6 +64,7 @@
 | `schedule.html` | 일정 캘린더 (방문 안내 메시지 3종 포함) |
 | `schedule-widget.html` | 일정 위젯 (달력 + 오늘·내일). ☀️ 화면 켜둠(Wake Lock) 버튼 있음 · `?w=1` 초압축 모드 |
 | `schedule-list-widget.html` | **일정 리스트 위젯.** 달력 없이 오늘 + 앞으로 2일만 리스트로. 위와 별개 앱 아이콘 |
+| `floorplan-admin.html` | **배치도 보관함 (직원앱 「청구 → 배치도」, 2026-12-24).** 보고서와 따로 콘도별 집 배치도를 만들고 고침. 동호수를 더해 두면 그 집의 새 점검보고서에 자동으로 들어감. 저장 자료는 `floorplans`(5장), 그림·만들기 창은 `hhc-floorplan.js` |
 | `draw-admin.html` | **🎯 추첨 이벤트 관리 (직원앱 「추첨 이벤트」 탭, 2026-12-13).** 이벤트(기간·참여 방식 my/link/both·1인 횟수·유효기간·공통 유의사항)와 상품(비중·총수량·혜택·조건·유의사항 한/영) 설정, 당첨 내역에서 왓츠앱·카톡(hhc-kkcard) 안내 발송·사용 처리·당첨 취소. 컬렉션 `draw_events`(서버만 `used` 를 고침) · `draw_wins` · `draw_entries`(중복 참여 막기). 당첨되면 관리자 앱에 푸시 알림 |
 | `promo-admin.html` | **월별 프로모션 관리 (직원앱 「이벤트관리」 탭).** 달마다 할인 품목·최소 청구금액·안내문 입력 → 홈페이지 이벤트 영역 · 견적 계산기 · 의뢰신청서 계산기 · 전자명함 이벤트 줄 · `event.html` 에 한꺼번에 반영. 시작일·종료일에 맞춰 자동 노출/종료 |
 | `quote-admin.html` / `request-admin.html` / `memo-admin.html` / `coupon-admin.html` / `expense-admin.html` / `review-admin.html` | 견적·의뢰·메모(수리요청)·상품권·지출·리뷰 관리 |
@@ -79,7 +80,9 @@
 - `_headers` — 브라우저 캐시 규칙(`/*` 에 `Cache-Control: no-cache`) + **보안 헤더**(2026-11-09 추가:
   frame-ancestors·nosniff·Referrer-Policy·HSTS·Permissions-Policy) + 관리자·고객 개인문서 화면의 `X-Robots-Tag: noindex`.
   올린 파일이 화면에 바로 반영되게 하는 장치다. `_redirects` 와 **다른 파일**이니 헷갈리지 말 것.
-  **새 관리자 화면을 만들면 `_headers` 의 noindex 목록에도 추가할 것.** 카메라·마이크는 점검보고서가 쓰므로 막지 말 것.
+  **새 관리자 화면을 만들면 `_headers` 의 noindex 목록에도 추가할 것.** (2026-12-24) Cloudflare 는 규칙을 **위에서 100개까지만** 적용한다(넘치면
+  아래쪽 화면이 조용히 검색에 노출됨 — 117개라 고객 문서가 빠져 있던 것을 82개로 줄임). 그래서 `/x`·`/x.html` 두 줄 대신 `/x*` 한 줄로 넣되,
+  공개 페이지나 manifest 와 앞 글자가 겹치는 이름(coupon ↔ coupon-info)은 두 줄로. 고객 문서를 맨 앞에. `/api/` 응답의 noindex 는 `functions/_middleware.js` 가 붙임. 카메라·마이크는 점검보고서가 쓰므로 막지 말 것.
 - `hhc-auth.js` / `hhc-auth-boot.js` — **관리자 화면 공통 로그인**(Firebase Auth, 2026-11-09). 관리자 화면 `<head>` 의
   `<script type="module" src="/hhc-auth.js">` 한 줄로 붙는다(다른 module 스크립트보다 앞). compat 화면(hhc-invoice·expense-admin)은
   본문 firestore-compat 뒤에 auth-compat + `/hhc-auth-boot.js` 두 줄이 더 있다. 허용 계정 목록은 hhc-auth.js 의 `ALLOWED`.
@@ -104,8 +107,8 @@
   폰 홈 화면 위젯이 이 캘린더를 읽는다. 권한 `calendar.app.created` 가 필요해 권한을 바꾸면 `/auth` 로 다시 로그인해야 함
 - `hhc-calpush.js` — (2026-12-15) schedule.html · booking-admin.html 의 실시간 구독에서 예약·일정이 바뀌면
   4초 뒤 Worker `/push-now` 에 「바뀌었다」 신호만 보냄(내용은 안 보냄). Worker 는 우리 도메인 출처만 받고 10초에 한 번만 처리
-- `hhc-floorplan.js` — (2026-12-24) **집 배치도 엔진**(전역 `HHCFloor`). `inspect-admin.html`(만들기·핀)과 `inspect.html`(고객 화면·PDF)이 함께 쓴다.
-  고치면 두 화면을 모두 확인하고, 두 파일의 `?v=` 숫자도 같이 올릴 것
+- `hhc-floorplan.js` — (2026-12-24) **집 배치도 엔진**(전역 `HHCFloor`). `inspect-admin.html`(만들기·핀)·`inspect.html`(고객 화면·PDF)·`floorplan-admin.html`(보관함)이 함께 쓴다.
+  고치면 세 화면을 모두 확인하고, 세 파일의 `?v=` 숫자도 같이 올릴 것
 - 작업용 미리보기·백업 파일(`*-preview.html`, `my (30).html` 같은 것)은 저장소에 올리지 말 것 — 공개 주소로 그대로 서빙된다 (2026-11-09 정리)
 
 ## 3. ⚠️ 미러 스텁 파일 — 절대 덮어쓰지 말 것
@@ -339,6 +342,11 @@ QR이 미리 그려진 SVG(`qrKo`, `qrEn`)로 코드에 박혀 있다. 주소 �
 > 커밋 기록에 설명이 없다(10월 프로모션은 13장).
 
 ### 2026-12 (12/01~12/24)
+
+**배치도 보관함 (12/24)** — 새 화면 `floorplan-admin.html` (직원앱 「청구 → 배치도」, 앱 사용자 메뉴 id `floorplan`). 콘도 목록·찾기, 새로 만들기·고치기·복사·숨기기, 동호수 여러 개 더하기(집마다 좌우 뒤집기)·빼기.
+여러 집이 쓰는 배치도를 고치면 그 집들의 새 보고서에 모두 적용(저장 전에 묻고 「새 배치도로 저장」도 가능). 저장한 보고서는 복사본이라 안 바뀜. `units.pins` 가 비어 있으면 보고서에서 설치 위치대로 자동으로 놓임.
+점검보고서(m59)는 새 보고서 시작·「집 배치도」 창을 열 때 보관함을 다시 읽음.
+「콘도명 고치기」는 콘도키(문서ID)가 바뀌면 문서를 옮기고(runTransaction 으로 새 문서 쓰기+옛 문서 지우기) 이미 있는 콘도면 물어본 뒤 합침. `floorplans` 의 **있는 콘도는 updateDoc 으로만** 쓸 것(setDoc 이면 옛 자리에 반쪽 문서가 생김).
 
 **점검보고서 집 배치도 (12/24)** — `inspect-admin.html` 「에어컨별」 맨 아래 「집 배치도」(선택 항목, m59 블록) + `inspect.html` v5 「에어컨별 상태」 맨 위 + 새 파일 `hhc-floorplan.js`.
 기본 배치(방 2·3·4개)에서 방을 옮기고 크기를 바꿔 만들고, 에어컨 핀은 설치 위치대로 자동 배치. 핀을 다른 방에 놓으면 설치 위치도 m49 와 같은 길로 바뀜.

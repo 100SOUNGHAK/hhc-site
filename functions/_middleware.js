@@ -145,6 +145,12 @@ export async function onRequest(context){
   const { request } = context;
   if (request.method !== 'GET') return context.next();
   const url = new URL(request.url);
+  // 서버 창구(/api) 응답에는 _headers 규칙이 붙지 않으므로 검색 차단 표시를 여기서 붙입니다 (2026-12-24)
+  if (url.pathname.startsWith('/api/')){
+    const r = await context.next(), o = new Response(r.body, r);
+    o.headers.set('X-Robots-Tag', 'noindex, nofollow, noarchive');
+    return o;
+  }
   const m = /^\/([a-z-]+?)(\.html)?$/.exec(url.pathname);
   const key = m && m[1];
   // 문서 화면: 주소에 ?…가 없을 때(관리자 앱이 여는 인보이스·계약 화면)만 지문을 붙입니다 — 고객 링크는 그대로
