@@ -37,7 +37,7 @@
 |---|---|
 | `my.html` | 고객 마이페이지 (핵심). **자료는 `/api/my?c=` 에서 받음(2026-11-09)**. 앱형 UI: 흰 상단바·남색 인사카드·납부예정·**상단 고정 빠른메뉴**·회원권잔액/포인트·문서현황 행·하단 4탭. PWA 설치 지원 |
 | `hhc-invoice.html` | 인보이스 작성(관리자)+고객 보기(`?view=ID`). Firebase **compat SDK** 사용 (유일). 첨부 사진 기능 있음 |
-| `inspect.html` | 고객용 점검보고서 (부위 다이어그램·냉방성능·팝업). 관리자 화면은 inspect-admin |
+| `inspect.html` | 고객용 점검보고서 (부위 다이어그램·냉방성능·팝업). 출장·수리·설치·세탁기/건조기 보고서도 여기서 그림(`install.html`·`washer.html` 은 넘겨 줌). 관리자 화면은 inspect-admin |
 | `quote.html` | 고객용 견적서 (`?id=`) |
 | `admin.html` | 계약서 작성 + 고객 보기(`?view=ID&mode=all`) + 서비스 이용내역 |
 | `coupon.html` | 고객용 상품권 보기 |
@@ -183,7 +183,7 @@ QR이 미리 그려진 SVG(`qrKo`, `qrEn`)로 코드에 박혀 있다. 주소 �
 
 `customers`(고객 원장: name, phone, aliases[], member 등급, ca_ch 연락경로, pt_used/pt_adj/pt_ovr 포인트) ·
 `invoices`(id=INV번호, customer{name,phone}, items[], status: billing/paid/overdue, creditUse, pointUse, **files[] 첨부**) ·
-`inspections`(client, phone, type: inspect/dispatch/install/washer, results[], coolUnits[], workVideos[], pastFix[{d,l,loc,s,w,*_en}](dispatch 에서 켰을 때만)) ·
+`inspections`(client, phone, type: inspect/dispatch/install/washer, results[], coolUnits[], workVideos[], pastFix[{d,l,loc,s,w,*_en}](dispatch 에서 켰을 때만). install: products[]·coolTests[]·refrigTests[]·installLeaks[] 의 줄은 `loc`(위치 이름)이 같으면 한 에어컨. washer: checklist[{key,result ok/bad}]·eval(빈칸=점검표대로)·wProblems[]) ·
 `contracts`(name, package_id, amount_paid, usage_history JSON) · `coupons`(name 구매자, receiver, code, type: gift/discount, status) ·
 `bookings`(customer_name, booking_date/time, status: waiting/booked/confirmed) · `quotes` · `memos`(수리요청: name, req_date, visit_date, status: pending/contacted/done) ·
 `schedules` · `settings/{points,kakao,insp_phrases}` ·
@@ -345,6 +345,11 @@ QR이 미리 그려진 SVG(`qrKo`, `qrEn`)로 코드에 박혀 있다. 주소 �
 
 ### 2026-12 (12/01~12/25)
 
+**설치 · 세탁기/건조기 보고서 새 디자인 (12/25)** — type `install`·`washer`(productType `top`|`front`|`dryer`)도 점검보고서와 같은 v5 · m58. 새로 저장하는 필드 없음. 주방후드·커튼은 그대로.
+· 고객 화면은 `inspect.html` 한 곳이 그림(`#v5js` 「⑨」 묶음, `IW`·`L7`). `install.html`·`washer.html` 은 head 의 한 줄이 쿼리·해시를 그대로 붙여 `inspect?pg=install|washer` 로 넘기고, 넘어온 화면이 주소를 다시 `/install`·`/washer` 로 돌려 놓음 → **이미 보낸 링크·QR·링크 미리보기(og)는 그대로. 두 파일을 지우거나 og 를 옮기지 말 것.** `?design=old` 는 넘기지 않고 그 파일의 예전 화면. 그 한 줄을 지우면 예전으로 돌아감.
+· 작성 화면은 `inspect-admin.html` m61 블록(틀·시트·보내기 창은 m58·m48 것을 씀, `window.__m58kit`). 설치는 에어컨 한 대 창에서 위치·온도·누설·냉매·제품을 함께 넣으면 네 표에 **같은 위치 이름**의 줄로 저장되고, 고객 화면은 그 이름으로 다시 묶음(이름이 비면 `AC 1` 식 임시 이름). 세탁기는 점검 항목을 「이상」으로 누르면 사진·메모 창이 바로 뜸.
+· 결론 문장은 저장하지 않고 `iw7:core` 묶음(`IW7`)이 계산 — 두 파일에 글자까지 같은 코드라 **한쪽을 고치면 다른 쪽에 그대로 붙여 넣을 것**. 누설·12° 미만·기준을 벗어난 값·가동 불량·이상 항목이 있으면 「마쳤습니다」만 말하지 않고, 재지 않은 온도는 「기록이 없다」고 말함.
+
 **출장점검 · 수리 뒤에 할 일 3가지 (12/25)** — `inspect-admin.html` m60 블록(+ 「m60」 주석 줄들, 모듈의 `window.__dkdb`), 고객 화면은 `inspect.html` `past6()`. 모두 type `dispatch` 에만. 고객에게 자동으로 보내는 것은 없음.
 · 백업(12/25): `backup-admin.html` 에 `insp_follow`·`floorplans` 추가. 새 컬렉션을 만들면 이 화면의 `GROUPS` 에도 한 줄 넣을 것.
 · 재방문 예약: 처리 결과 「재방문 필요」 → 「재방문 예약 넣기」(작성 화면 · 저장 뒤 보내기 창). `bookings` 에 status `booked`(확정 전)로 1건, 확정은 예약관리에서. 같은 보고서로 두 번 안 들어가게 `insp_follow/{보고서ID}.rv.bk` 와 한 transaction 으로 씀. **예약 문서에 보고서 ID 를 적지 말 것**(예약은 고객에게 내려감 · `admin_memo` 만 빠짐). 예약관리에서 지우면 다시 넣을 수 있음.
@@ -459,7 +464,7 @@ m43 지난 점검 「설비만 복사」. 고객 화면(`inspect.html`): 맨 위
 냉방 기준 12°C 하나로 통일(고객 화면도 12°C 미만 = 정비 필요) · 미리보기(`?preview=1`)에 「아직 저장 전」 띠 · 세척 전·후 겹쳐 보기는 만들었다가 대표님 지시로 삭제(나란히 유지) ·
 `inspectadmin.html` 이 큰 사본으로 남아 있던 것을 길 안내 스텁으로 되돌림(3장 규칙대로)
 
-**점검보고서 새 디자인 · 작성 화면 개편 (12/23~24)** — 에어컨 점검보고서(KIND `inspect`). 출장점검·수리는 12/25 에 같은 디자인으로(위 기록), 설치·세탁기·커튼·후드는 그대로.
+**점검보고서 새 디자인 · 작성 화면 개편 (12/23~24)** — 에어컨 점검보고서(KIND `inspect`). 출장점검·수리는 12/25 에 같은 디자인으로(위 기록), 설치·세탁기도 12/25(위 기록), 커튼·후드는 그대로.
 · 고객 화면 `inspect.html` `#v5css`·`#v5js`: 결론 문장 → 온도차 그래프 → 할 일(기한·사진) → 에어컨별(펼친 칸에서만 3D) → 의견 → 점검표 → 다음 관리 → 확인서. 예전 날짜 보고서도 새 디자인. `?design=old` = 예전 화면.
 · 작성 화면 `inspect-admin.html` m58: 고객 보고서와 같은 순서, 에어컨은 시트에서 한 번에 수정, PC(1100px~)는 오른쪽에 실제 고객 화면. 입력 칸·`collectData()`·`saveReport` 는 그대로 원본. 되돌리기: 더보기 → 「예전 화면」(이 기기 localStorage `hhc_m58`='0').
 · 새 작성 화면은 배수배관 주의·권장 정비를 자동으로 넣지 않음(보고서 틀에 「주의」로 있어도 꺼진 채 시작) → 에어컨별 아래 「배수배관 주의 · 권장 정비 추가」 한 번으로 넣고 「빼기」로 되돌림(원본은 m38 배수 자료, 12/24 대표님 지시). 「문제」 단추는 종전처럼 한 장짜리 첨부 창(m45 저장 코드 그대로). 예전 화면(`hhc_m58`='0')은 예전 동작 그대로.
