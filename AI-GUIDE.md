@@ -183,10 +183,11 @@ QR이 미리 그려진 SVG(`qrKo`, `qrEn`)로 코드에 박혀 있다. 주소 �
 
 `customers`(고객 원장: name, phone, aliases[], member 등급, ca_ch 연락경로, pt_used/pt_adj/pt_ovr 포인트) ·
 `invoices`(id=INV번호, customer{name,phone}, items[], status: billing/paid/overdue, creditUse, pointUse, **files[] 첨부**) ·
-`inspections`(client, phone, type: inspect/dispatch/install/washer, results[], coolUnits[], workVideos[]) ·
+`inspections`(client, phone, type: inspect/dispatch/install/washer, results[], coolUnits[], workVideos[], pastFix[{d,l,loc,s,w,*_en}](dispatch 에서 켰을 때만)) ·
 `contracts`(name, package_id, amount_paid, usage_history JSON) · `coupons`(name 구매자, receiver, code, type: gift/discount, status) ·
 `bookings`(customer_name, booking_date/time, status: waiting/booked/confirmed) · `quotes` · `memos`(수리요청: name, req_date, visit_date, status: pending/contacted/done) ·
 `schedules` · `settings/{points,kakao,insp_phrases}` ·
+`insp_follow`(출장점검·수리 처리 기록, 문서ID=보고서ID, fu{st: sent/skip, ch: W/K, lang, at, by}, rv{bk 예약ID, at, by}, updated_at. 관리자만 — 고객 창구 `functions/api` 에서 읽지 말 것, 2026-12-25) ·
 `floorplans`(집 배치도 보관함, 문서ID=콘도키(영문·숫자·한글만 대문자), name, plans{pid:{name, sqft, rooms[], off, pins?}}, units{동호수키:{pid, flip, pins}}. 네모가 아닌 방은 rooms 에 모양 글자 `s`(11장 「방 다각형」). 직접 넣은 벽·문·창문과 지운 벽은 글자 칸 `b`(11장 「벽·문·창문」·「벽 지우기·긴 문」). 방과 핀의 `f` = 층(없으면 1층, 0 지하, 2, 3, 9 다락 — `HHCFloor.FK/FE`). 관리자 화면만 읽고 씀) ·
 `promos`(문서ID=`YYYY-MM`, status: live/draft, from·to, emoji, title_ko/en·head·sub(비우면 자동 문구), items[]{it 품목, m 방식, q 최소수량, kind price특가/off할인액/pct할인율, val, best}, min_on·min_charge, notes[], **disp**{t_ko,t_en,c_ko,c_en} = 전자명함용 요약, 관리자 저장 시 자동 생성)
 
@@ -342,6 +343,11 @@ QR이 미리 그려진 SVG(`qrKo`, `qrEn`)로 코드에 박혀 있다. 주소 �
 > 커밋 기록에 설명이 없다(10월 프로모션은 13장).
 
 ### 2026-12 (12/01~12/25)
+
+**출장점검 · 수리 뒤에 할 일 3가지 (12/25)** — `inspect-admin.html` m60 블록(+ 「m60」 주석 줄들, 모듈의 `window.__dkdb`), 고객 화면은 `inspect.html` `past6()`. 모두 type `dispatch` 에만. 고객에게 자동으로 보내는 것은 없음.
+· 재방문 예약: 처리 결과 「재방문 필요」 → 「재방문 예약 넣기」(작성 화면 · 저장 뒤 보내기 창). `bookings` 에 status `booked`(확정 전)로 1건, 확정은 예약관리에서. 같은 보고서로 두 번 안 들어가게 `insp_follow/{보고서ID}.rv.bk` 와 한 transaction 으로 씀. **예약 문서에 보고서 ID 를 적지 말 것**(예약은 고객에게 내려감 · `admin_memo` 만 빠짐). 예약관리에서 지우면 다시 넣을 수 있음.
+· 수리 후 확인 안내: 목록 화면 상자. 방문 3~14일 뒤(m60 의 `FU_FROM`·`FU_TO`), 수리 · 완료 · 확정된 보고서만. 그 뒤 같은 고객의 새 출장/수리 보고서가 있으면 뺌. 직원이 문구를 보고 보냄(카카오 195자). 기록은 `insp_follow/{보고서ID}.fu`.
+· 지난 수리 이력: 작성 화면에서 늘 직원만. 「고객에게도 보이기」를 켠 보고서에만 `inspections.pastFix`(최대 10줄 복사본)가 생기고, 끄면 칸 자체가 없음 — `/api/doc?t=inspection` 이 문서를 거의 그대로 내려보내므로 **꺼진 상태의 표시나 이력을 보고서 문서에 넣지 말 것**. 같은 고객·집·에어컨 규칙은 `functions/api/doc.js` `pickPrev` 와 같음(한쪽을 고치면 양쪽). 고객·주소·날짜·에어컨이 바뀌면 저장 때 빠지고, 복제하면 따라가지 않음.
 
 **출장점검 · 수리 보고서 새 디자인 (12/25)** — type `dispatch`(dispatchKind `check`|`repair`, 구분이 없는 예전 것은 고객 화면이 수리로 봄)도 점검보고서와 같은 v5 · m58. 새로 저장하는 필드 없음(`verdict` 를 출장·수리에도 쓰되 비면 칸을 만들지 않음).
 · 고객 화면 `inspect.html` `#v5js` 「⑧ 출장점검 · 수리」 묶음(`DK`·`L6`·`state6`·`op6`·`visit6`…): 결론 → 이번 방문(요청 → 원인 → 한 일 → 결과) → 수리 전·후 → 할 일 → 에어컨별 → 의견 나머지 → 점검표 → 사진 → 확인서. 의견 ①②③ 은 줄마다 이번 방문·할 일에 나눠 넣고 남은 줄만 의견에. `?design=old` = 예전 화면.
