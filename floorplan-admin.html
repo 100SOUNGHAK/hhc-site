@@ -13,7 +13,7 @@
        {name, plans:{pid:{name,sqft?,rooms,pins?,off?,updated_at,by}}, units:{동호수키:{pid,flip,pins,unit,updated_at}}}
      ⚠️ 에어컨 자리: 집에 따로 정한 것(units.*.pins)이 있으면 그 집 것만, 비어 있으면 배치도의 기본 위치(plans.*.pins). 섞지 않음(HHCFloor.pinsOf). 기본 위치는 이 화면에서만 바꿈.
        plans.{pid} 를 통째로 쓰지 말 것(기본 위치가 지워짐) — 고칠 때는 칸마다, 방이 바뀌면 맞지 않는 핀만 뺌(HHCFloor.keep).
-     ⚠️ pins = {설치 위치 이름:{x,y,f}}. 점검보고서와 「에어컨 위치」 화면이 함께 씀 → 바뀐 이름만 하나씩 쓰고, 뒤집기만 바꿀 때는 건드리지 않는다.
+     ⚠️ pins = {설치 위치 이름:{x,y,f?,k?}}. k = 에어컨 종류(wall 벽걸이형 · duct 매립천정형 · cas 천정형, HHCFloor.KIND) — 고른 에어컨에만 있음. 핀을 새로 만들어 담을 때 k 를 빠뜨리지 말 것. 점검보고서와 「에어컨 위치」 화면이 함께 씀 → 바뀐 이름만 하나씩 쓰고, 뒤집기만 바꿀 때는 건드리지 않는다.
      ⚠️ 다른 집에 복사 · 여러 집 지우기 · 되돌리기는 한 번의 쓰기(updateDoc)로. 화면에서 본 것과 그사이 달라진 집은 건너뛰고 알린다.
      ⚠️ 「완전히 지우기」는 배치도와 그 배치도를 쓰는 집을 runTransaction 한 번에 지움. 되돌리기 없음. 마지막 배치도였으면 콘도 문서도 지움.
      ⚠️ 콘도명을 고치면 콘도키(문서ID)가 달라질 수 있음 → 새 문서로 옮기고 옛 문서는 지움(runTransaction 한 번에). 이미 있는 콘도면 물어보고 합침.
@@ -103,7 +103,7 @@ p,h1,h2,h3{text-wrap:pretty;overflow-wrap:anywhere}
 .fl-n2[aria-pressed=true] i{background:#fff;color:var(--n)}
 .fl-bar{position:sticky;bottom:calc(8px + env(safe-area-inset-bottom,0px));z-index:20;margin-top:16px;padding:12px;border-radius:14px;background:#fff;box-shadow:var(--card),0 0 0 1px var(--line)}
 .fl-bar p{padding:0 4px;font-size:15px;line-height:22px;color:var(--ink2)}.fl-bar p.wn{color:var(--wn-t);font-weight:600}
-.fl-bar .fl-row{margin-top:8px}#app .fl-bar .fp-b2{flex:1 1 auto;padding:0 12px}#app .fl-bar .fp-btn{flex:2 1 80px;width:auto;min-height:48px;padding:0 14px;font-size:16px}
+.fl-bar .fp-kd{margin-top:8px}.fl-bar h3{margin:8px 0 -2px;padding:0 4px;font-size:15px;line-height:22px;font-weight:700}.fl-bar .fl-row{margin-top:8px}#app .fl-bar .fp-b2{flex:1 1 auto;padding:0 12px}#app .fl-bar .fp-btn{flex:2 1 80px;width:auto;min-height:48px;padding:0 14px;font-size:16px}
 #app .fl-n:not(.wn) .fp-b2{background:rgba(14,35,80,.07)}
 body.fl-on #hhcAuthChip{display:none!important}   /* 왼쪽 아래 계정 단추가 저장 줄을 가리지 않게 */
 .fl-pk{margin-top:12px;list-style:none}
@@ -144,7 +144,7 @@ dialog.fl-nm{margin-top:10vh;max-height:86vh;overflow:auto}dialog.fl-nm p+p{marg
   setTimeout(function(){if(ready)return;post({hhcStuck:1,soft:navigator.onLine===false||document.visibilityState!=='visible'?1:undefined});},40000);
 })();
 </script>
-<script src="/hhc-floorplan.js?v=20261224j"></script>
+<script src="/hhc-floorplan.js?v=20261225a"></script>
 <script type="module">
 import { initializeApp } from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-app.js';
 import { getFirestore, collection, doc, getDoc, getDocs, setDoc, updateDoc, runTransaction, deleteField, FieldPath } from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js';
@@ -207,7 +207,7 @@ const unit=(k,u)=>{const U=obj(ALL&&own(ALL,k)&&ALL[k].units);return own(U,u)&&U
 const seats=(p,u)=>F.fromNames(p.rooms,F.pinsOf(p,u)),acs=(p,u)=>F.byName(seats(p,u)),mine=u=>!!Object.keys(obj(u&&u.pins)).length;
 const cnt=(p,u)=>mine(u)?Object.keys(acs(p,u)).length:0,base=p=>Object.keys(acs(p)).length;
 const raw=(k,pid)=>{const P=obj(ALL&&own(ALL,k)&&ALL[k].plans);return own(P,pid)?P[pid]:null;};   /* 저장된 그대로의 배치도 */
-const pinEq=(a,b)=>!!a&&!!b&&a.x===b.x&&a.y===b.y&&(a.f==null?1:a.f)===(b.f==null?1:b.f);
+const pinEq=(a,b)=>!!a&&!!b&&a.x===b.x&&a.y===b.y&&(a.f==null?1:a.f)===(b.f==null?1:b.f)&&(a.k||'')===(b.k||'');
 const pinsEq=(a,b)=>{a=obj(a);b=obj(b);const A=Object.keys(a);return A.length===Object.keys(b).length&&A.every(n=>own(b,n)&&pinEq(a[n],b[n]));};   /* Firestore 는 칸 순서를 바꿔 돌려줄 수 있어 글자로 견주지 않음 */
 const house=k=>!!F.street(cname(k)),nm=k=>house(k)?'길 이름':'콘도명';   /* 주택은 길 이름 + 집 번호로 저장 */
 const cname=k=>String(ALL&&own(ALL,k)&&ALL[k].name||k);
@@ -431,42 +431,47 @@ function delUnit(){
 }
 /* ══ 에어컨 위치 정하기 ══ 이름 붙이기 · 자동 자리는 점검보고서와 같은 규칙(hhc-floorplan.js nameFor · fromNames)
    u 가 '' 면 배치도의 기본 위치(plans.*.pins), 아니면 그 집만 따로(units.*.pins). 따로 정한 것이 없는 집은 기본 위치에서 시작하고(def) 저장해야 그 집 것이 됨
-   AC={k,pid,u,t, st {rooms,flip,pins:{번호:핀},seen:{번호:위치 이름}}, raw 열 때 저장돼 있던 pins, base 바뀌었는지 볼 기준, sel 고른 번호, undo:[]} */
-const MAX=40,pos=st=>JSON.stringify([F.byName(st),Object.keys(st.seen).filter(l=>!st.pins[l]).map(l=>st.seen[l])]);
+   AC={k,pid,u,t, st {rooms,flip,pins:{번호:핀},seen:{번호:위치 이름},kinds:{번호:고른 종류}}, kind 새로 놓을 때 쓸 종류('' 면 정하지 않음), raw 열 때 저장돼 있던 pins, base 바뀌었는지 볼 기준, sel 고른 번호, undo:[]} */
+const MAX=40,pos=st=>JSON.stringify([F.byName(st),Object.keys(st.seen).filter(l=>!st.pins[l]).map(l=>[st.seen[l],st.kinds[l]||''])]);
 function dirty(){return !!AC&&pos(AC.st)!==AC.base;}
 function openAc(k,pid,u){
   u=u||'';const p=plan(k,pid),o=u?unit(k,u):null;if(!p||(u&&(!o||o.pid!==pid)))return;
-  const st=seats(p,o),def=!!u&&!mine(o);st.flip=!!o&&o.flip===true;const a={k,pid,u,t:u?String(o.unit||u):p.name,st,def,raw:F.pinsOf(p,o),sel:'',undo:[],msg:'',wn:false,open:false};a.base=pos(st);
+  const st=seats(p,o),def=!!u&&!mine(o);st.flip=!!o&&o.flip===true;const a={k,pid,u,t:u?String(o.unit||u):p.name,st,def,raw:F.pinsOf(p,o),sel:'',kind:'',undo:[],msg:'',wn:false,open:false};a.base=pos(st);
   a.cb={solo:true,next:()=>a.sel||'+',name:(l,r)=>F.nameFor(a.st,l,r,true),pick:l=>{a.sel=a.sel===l?'':l;a.msg='';acDraw();return true;},place:acPlace};
   SAY='';LOOK=ADD=REN=PK=null;V={v:'ac',k};AC=a;render();scrollTo({top:0});
 }
 function vAc(){
-  return btn('acx',BK+esc(cname(AC.k)),'fp-b2 fl-back')+'<div class="fl-h"><h2>'+esc(AC.t)+' 에어컨 위치</h2><p class="fl-dim">방을 누르면 에어컨이 놓입니다. 끌어서 옮기고, 누르면 이름을 고치거나 지울 수 있습니다.'+(AC.u?' 이 집에만 쓰입니다.'+(AC.def&&Object.keys(AC.raw).length?' 배치도의 기본 위치에서 시작합니다.':''):plan(AC.k,AC.pid)?.units.length?' 따로 정하지 않은 집에 모두 쓰입니다.':'')+(F.multi(AC.st.rooms)?' 다른 층으로 옮기려면 에어컨을 누른 다음 그 층의 자리를 눌러 주세요.':'')+'</p></div>'+
-    '<div class="fl-card fl-ac"><div><div id="acs"></div></div><div id="acl"></div></div><div class="fl-bar"><p id="acm" role="status"></p><div id="acb"></div></div>';}
+  return btn('acx',BK+esc(cname(AC.k)),'fp-b2 fl-back')+'<div class="fl-h"><h2>'+esc(AC.t)+' 에어컨 위치</h2><p class="fl-dim">방을 누르면 에어컨이 놓입니다. 끌어서 옮기고, 누르면 종류와 이름을 고치거나 지울 수 있습니다.'+(AC.u?' 이 집에만 쓰입니다.'+(AC.def&&Object.keys(AC.raw).length?' 배치도의 기본 위치에서 시작합니다.':''):plan(AC.k,AC.pid)?.units.length?' 따로 정하지 않은 집에 모두 쓰입니다.':'')+(F.multi(AC.st.rooms)?' 다른 층으로 옮기려면 에어컨을 누른 다음 그 층의 자리를 눌러 주세요.':'')+'</p></div>'+
+    '<div class="fl-card fl-ac"><div><div id="acs"></div></div><div id="acl"></div></div><div class="fl-bar"><p id="acm" role="status"></p><div id="ack"></div><div id="acb"></div></div>';}
 const putH=(e,h)=>{if(e._h===h)return;const a=document.activeElement,k=a&&e.contains(a)&&a.dataset.a;e._h=h;e.innerHTML=h;const n=k&&[...e.querySelectorAll('[data-a]')].find(b=>b.dataset.a===k);if(n)n.focus({preventScroll:true});};
 /* 같은 이름의 방이 둘이면 어느 쪽인지: 「욕실 왼쪽 아래」 */
 function where(r){
   const R=AC.st.rooms.filter(q=>(q.f==null?1:q.f)===(r.f==null?1:r.f)),at=(a,s)=>{const lo=Math.min(...R.map(q=>q[a])),hi=Math.max(...R.map(q=>q[a]+q[s])),t=(r[a]+r[s]/2-lo)/(hi-lo);return t<.4?0:t>.6?2:1;},x=at('x','w');
   return [['왼쪽','가운데','오른쪽'][AC.st.flip?2-x:x],['위','','아래'][at('y','h')]].filter(Boolean).join(' ');}
 function acDraw(){
-  const a=AC,st=a.st,L=Object.keys(st.seen),n=L.length,off=L.filter(l=>!st.pins[l]),mf=F.multi(st.rooms);a.s.draw(st,pinned(st));hold();
-  let h=n?'<h3>에어컨 '+n+'대</h3><div class="fl-row">'+L.map(l=>btn('acs|'+l,'<i>'+l+'</i>'+esc(st.seen[l])+(st.pins[l]?'':' <small>자리 없음</small>'),'fp-b2 fl-n2',' aria-pressed="'+(a.sel===l)+'"')).join('')+'</div>':'';
+  const a=AC,st=a.st,L=Object.keys(st.seen),n=L.length,off=L.filter(l=>!st.pins[l]),mf=F.multi(st.rooms),nk=L.filter(l=>!st.kinds[l]).length;a.s.draw(st,pinned(st));hold();
+  let h=n?'<h3>에어컨 '+n+'대</h3><div class="fl-row">'+L.map(l=>btn('acs|'+l,'<i>'+l+'</i>'+esc(st.seen[l])+(st.kinds[l]?' <small>'+F.kind(st.kinds[l]).ko+'</small>':'')+(st.pins[l]?'':' <small>자리 없음</small>'),'fp-b2 fl-n2',' aria-pressed="'+(a.sel===l)+'"')).join('')+'</div>':'';
   h+='<h3>'+(a.sel?'옮길 방 고르기':'방 이름으로 놓기')+'</h3>'+(a.open?F.levels(st.rooms).map(f=>{const R=st.rooms.filter(r=>(r.f==null?1:r.f)===f);
     return (mf?'<p class="fl-dim" style="margin-top:10px">'+F.FK[f]+'</p>':'')+'<div class="fl-row">'+R.map(r=>{const w=R.some(q=>q!==r&&q.n===r.n)?where(r):'';return btn('acr|'+r.id,esc(r.n)+(w?' <small>'+w+'</small>':''),'fp-b2',mf?' aria-label="'+esc([F.FK[f],r.n,w].join(' ').trim())+'"':'');}).join('')+'</div>';}).join(''):'<div class="fl-row">'+btn('aco','방 목록 보기')+'</div>');
   putH($('acl'),h);const m=$('acm');
-  m.textContent=a.msg||(a.sel?a.sel+' '+st.seen[a.sel]+(st.pins[a.sel]?'. 옮길 자리를 눌러 주세요.':'. 놓을 자리를 눌러 주세요.'):off.length?'자리를 정하지 않은 에어컨이 '+off.length+'대 있습니다.':n?'에어컨 '+n+'대':'아직 놓은 에어컨이 없습니다.');m.classList.toggle('wn',!!a.msg&&a.wn);
+  m.textContent=a.msg||(a.sel?a.sel+' '+st.seen[a.sel]+(st.pins[a.sel]?'. 종류를 고르거나 옮길 자리를 눌러 주세요.':'. 놓을 자리를 눌러 주세요.'):off.length?'자리를 정하지 않은 에어컨이 '+off.length+'대 있습니다.':n?'에어컨 '+n+'대'+(nk?' · 종류를 정하지 않은 에어컨 '+nk+'대':''):'아직 놓은 에어컨이 없습니다.');m.classList.toggle('wn',!!a.msg&&a.wn);
+  putH($('ack'),(a.sel?'':'<h3>놓을 에어컨 종류</h3>')+F.kinds(a.sel?st.kinds[a.sel]:a.kind,k=>' data-a="ack|'+k+'"',a.sel?a.sel+' '+st.seen[a.sel]+' 종류':'놓을 에어컨 종류'));
   putH($('acb'),'<div class="fl-row">'+(a.sel?btn('acn','이름 고치기')+btn('acd','지우기','fp-b2 fp-del')+btn('acc','선택 풀기'):btn('acu','되돌리기','fp-b2',a.undo.length?'':' disabled')+btn('acx','그만두기')+btn('acok','저장','fp-btn'))+'</div>');
 }
 const acSay=(t,wn)=>{AC.msg=t;AC.wn=!!wn;acDraw();};
-const acKeep=()=>{const s=AC.st;AC.undo.push(JSON.stringify([s.pins,s.seen]));if(AC.undo.length>100)AC.undo.shift();};
+const acKeep=()=>{const s=AC.st;AC.undo.push(JSON.stringify([s.pins,s.seen,s.kinds]));if(AC.undo.length>100)AC.undo.shift();};
 function acPlace(l,p){
   const a=AC,st=a.st,r=p&&F.at(st.rooms,p);if(!r)return acDraw();
   if(l==='+'){
     if(Object.keys(st.seen).length>=MAX)return acSay('한 집에 에어컨은 '+MAX+'대까지 놓을 수 있습니다.',true);
-    acKeep();l=String(Object.keys(st.seen).length+1);const v=F.nameFor(st,l,r,true);st.seen[l]=v;st.pins[l]=p;return acSay(l+' '+v+' 위치에 놓았습니다.');}
+    acKeep();l=String(Object.keys(st.seen).length+1);const v=F.nameFor(st,l,r,true);st.seen[l]=v;st.pins[l]=p;if(a.kind)st.kinds[l]=a.kind;return acSay(l+' '+v+' 위치에 '+(a.kind?F.kind(a.kind).ko+' 에어컨을 ':'')+'놓았습니다.');}
   const v=F.nameFor(st,l,r,true),was=st.seen[l];acKeep();st.seen[l]=v;st.pins[l]=p;a.sel='';acSay(v===was?l+' '+v+' 자리를 옮겼습니다.':l+' '+was+' → '+v);
 }
-function acDel(){const a=AC,st=a.st,n=st.seen[a.sel];acKeep();const P={},S={};Object.keys(st.seen).filter(l=>l!==a.sel).forEach((l,i)=>{S[i+1]=st.seen[l];if(st.pins[l])P[i+1]=st.pins[l];});st.pins=P;st.seen=S;a.sel='';acSay(n+' 에어컨을 지웠습니다. 저장해야 반영됩니다.');}
+/* 종류 고르기: 고른 에어컨이 있으면 그 에어컨, 없으면 이제부터 놓을 에어컨. 같은 것을 다시 누르면 정하지 않음 */
+function acKind(k){
+  const a=AC,l=a.sel,K=a.st.kinds;if(!F.kind(k))return;if(!l){a.kind=a.kind===k?'':k;return acSay(a.kind?'이제 방을 누르면 '+F.kind(k).ko+' 에어컨이 놓입니다.':'');}
+  acKeep();if(K[l]===k)delete K[l];else K[l]=k;acSay(l+' '+a.st.seen[l]+(K[l]?' 종류를 '+F.kind(k).ko+'으로 정했습니다.':' 종류를 정하지 않음으로 바꿨습니다.'));}
+function acDel(){const a=AC,st=a.st,n=st.seen[a.sel];acKeep();const P={},S={},K={};Object.keys(st.seen).filter(l=>l!==a.sel).forEach((l,i)=>{S[i+1]=st.seen[l];if(st.pins[l])P[i+1]=st.pins[l];if(st.kinds[l])K[i+1]=st.kinds[l];});st.pins=P;st.seen=S;st.kinds=K;a.sel='';acSay(n+' 에어컨을 지웠습니다. 저장해야 반영됩니다.');}
 /* 설치 위치 이름을 직접 고침. 다른 방의 이름을 적으면 그 방으로 옮김(점검보고서에서 위치를 바꿀 때와 같음). 안 되면 까닭을 돌려줌 */
 function acName(l,t){
   const st=AC.st,v=t.replace(/[:：]/g,' ').trim().replace(/\s+/g,' '),was=st.seen[l],sm=s=>s.normalize('NFC').toLowerCase().replace(/\s+/g,'');
@@ -501,7 +506,7 @@ function acSave(){
     if(!p)return stay('그사이 '+(h?'이 집의 ':'')+'배치도가 없어져 저장하지 않았습니다. 콘도 화면에서 다시 확인해 주세요.');
     const now0=h?o.pins:raw(k,pid).pins,C=obj(now0),none=!Object.keys(C).length;a.st.flip=h&&o.flip===true;   /* 방향은 그사이 바뀐 것을 따름. 이 화면은 pins 만 씀 */
     if(pid!==a.pid||!same(p.rooms,a.st.rooms)){   /* 방 배치가 달라짐: 맞는 자리만 옮겨 와 다시 보여 줌 */
-      const my=F.byName(a.st),fit=F.keep(a.st.rooms,p.rooms,my),st=F.fromNames(p.rooms,Object.fromEntries(Object.keys(my).map(n=>[n,fit[n]||{}])));st.flip=a.st.flip;
+      const my=F.byName(a.st),fit=F.keep(a.st.rooms,p.rooms,my),st=F.fromNames(p.rooms,Object.fromEntries(Object.keys(my).map(n=>[n,fit[n]||{k:my[n].k}])));st.flip=a.st.flip;
       a.st=st;a.pid=pid;a.def=h&&none;a.raw=F.pinsOf(p,o);a.undo=[];a.sel='';return stay('그사이 '+(h?'이 집의 ':'')+'방 배치가 바뀌었습니다. 에어컨 자리를 확인하고 다시 저장해 주세요.');}
     const N=F.byName(a.st),L=[],T=Object.assign({},C),dl=[];
     if((a.def&&none)||now0!==C){if(Object.keys(N).length||(now0!==C&&now0!==undefined))L.push([[...at,'pins'],Object.keys(N).length||h?N:DEL]);}   /* 처음 정함 */
@@ -676,10 +681,11 @@ function act(a,x,y,k){
   else if(a==='acs'){AC.sel=AC.sel===x?'':x;AC.msg='';acDraw();const q=AC.sel&&$('acs').querySelector('.fp-pin[data-l="'+x+'"]');if(q)q.scrollIntoView({block:'nearest'});}
   else if(a==='aco'){AC.open=true;acDraw();}
   else if(a==='acr'){const st=AC.st,r=st.rooms.find(q=>q.id===x),B=Object.keys(st.pins).filter(l=>l!==AC.sel&&F.at(st.rooms,st.pins[l])===r).map(l=>st.pins[l]),q=F.spot(r,B.length+1,B);acPlace(AC.sel||'+',F.pin(q.x,q.y,r.f));}
+  else if(a==='ack')acKind(x);
   else if(a==='acn')askName();
   else if(a==='acd')acDel();
   else if(a==='acc'){AC.sel='';AC.msg='';acDraw();}
-  else if(a==='acu'){const q=AC.undo.pop();if(q){[AC.st.pins,AC.st.seen]=JSON.parse(q);AC.sel='';acSay('되돌렸습니다.');}}
+  else if(a==='acu'){const q=AC.undo.pop();if(q){[AC.st.pins,AC.st.seen,AC.st.kinds]=JSON.parse(q);AC.sel='';acSay('되돌렸습니다.');}}
   else if(a==='acok')acSave();
   else if(a==='pkx')pkLeave();
   else if(a==='pka'){const n=picked().length===PK.L.length;PK.on={};if(!n)PK.L.forEach((q,i)=>{PK.on[i]=true;});pkDraw();}

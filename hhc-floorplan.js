@@ -14,6 +14,8 @@
      직접 넣은 벽 · 문 · 창문: 방의 글자 칸 b. 하나에 한 낱말, 사이는 빈칸(예: 'h0,3,2 dv4,1,2 wh0,0,3'). 없는 방에는 b 를 넣지 않음(예전과 똑같은 자료)
        낱말 = [없음 벽 · d 문 · w 창문][h 가로선 · v 세로선]x,y,n — x · y 는 그 방의 x · y 에서 잰 칸, n 은 벽 · 창문은 길이, 문은 방향 0~3(DOOR)
        벽은 방 안쪽이나 저절로 벽이 생기지 않는 두 방 사이(OPEN)에만, 문 · 창문은 벽(저절로 생긴 벽 · 넣은 벽) 위에만. 두 방 사이의 것은 왼쪽 · 위쪽 방에, 그쪽에 방이 없으면 남은 방에 담음(assign)
+     에어컨 종류(KIND: wall 벽걸이형 · duct 매립천정형 · cas 천정형): 보관함(floorplans)의 핀에만 고른 경우에 한해 k 로 담음 — pins:{이름:{x,y,f?,k?}}. 고르지 않았으면 k 칸이 없음(예전과 똑같은 자료)
+       보고서의 floorplan.pins 에는 넣지 않음(read · out 이 뺌). 보고서의 종류는 inspections.equipments[].acs[].type 한 곳만 기준
    되돌리기: 두 화면에서 이 파일을 부르는 script 줄만 지우면 배치도가 없던 화면과 같음(저장된 floorplan 은 그대로 남음) */
 (function(){
 'use strict';
@@ -35,6 +37,15 @@ var EN={'안방':'Master Bedroom','거실':'Living Room','방':'Room','주방':'
 function listed(n){return NAMES.indexOf(n)>=0;}   /* 목록에서 고른 이름인지. 아니면 직원이 직접 적은 이름 */
 function fold(s){return String(s||'').normalize('NFC').toLowerCase().replace(/\s+/g,'');}   /* 띄어쓰기 · 대소문자만 다르면 같은 이름 */
 function enName(s){var m=/^(.*?)\s*(\d*)$/.exec(String(s));return EN[m[1]]?EN[m[1]]+(m[2]?' '+m[2]:''):String(s);}
+
+/* ══ 에어컨 종류 ══ 이름 · 그림은 여기 한 곳. 그림은 고객 화면 3D(inspect.html PM3)를 찍은 것 */
+var KIND=[{k:'wall',ko:'벽걸이형',en:'Wall-mounted'},{k:'duct',ko:'매립천정형',en:'Ceiling Concealed (Ducted)'},{k:'cas',ko:'천정형',en:'Ceiling Cassette'}];
+KIND.forEach(function(q){q.img='/ac-kind-'+q.k+'.webp';});
+function kind(k){return KIND.filter(function(q){return q.k===k;})[0]||null;}
+/* 형식 글자 → 종류. inspect.html acKind 와 같은 차례(매립 먼저). 벽걸이라고 적힌 것만 wall, 스탠드형처럼 셋 다 아니면 '' */
+function kindOf(t){t=String(t||'');return /덕트|duct|fcu|매립|conceal/i.test(t)?'duct':/카세트|cassette|4\s*-?\s*way|천장형|천정형|ceiling/i.test(t)?'cas':/벽걸이|wall/i.test(t)?'wall':'';}
+/* 종류 고르기 단추 셋. on = 고른 종류, attr(k) = 단추에 붙일 속성 글자 */
+function kinds(on,attr,label){return '<div class="fp-kd" role="group" aria-label="'+esc(label||'에어컨 종류')+'">'+KIND.map(function(q){return '<button type="button" class="fp-kb" aria-pressed="'+(on===q.k)+'"'+attr(q.k)+'><img src="'+q.img+'" width="66" height="42" alt="" decoding="sync"><span>'+q.ko+'</span></button>';}).join('')+'</div>';}
 
 /* ══ 층 ══ 번호마다 이름이 정해져 있어 방 자료만 있으면 어느 층인지 알 수 있음(층 목록을 따로 저장하지 않음). 영어는 말레이시아 방식: 1층 Ground Floor, 2층 First Floor */
 var FK={0:'지하',1:'1층',2:'2층',3:'3층',9:'다락'},FE={0:'Basement',1:'Ground Floor',2:'First Floor',3:'Second Floor',9:'Attic'},FL=[0,1,2,3,9];
@@ -506,7 +517,7 @@ function carry(old,R,p){
 }
 
 /* ══ 설치 위치 이름 ↔ 핀 ══ 점검보고서(m59)와 배치도 보관함이 함께 씀
-   st = {rooms, pins:{번호:{x,y,f, a 자동으로 놓은 핀}}, seen:{번호:설치 위치 이름}} */
+   st = {rooms, pins:{번호:{x,y,f, a 자동으로 놓은 핀}}, seen:{번호:설치 위치 이름}, kinds:{번호:에어컨 종류 — 고른 것만}} */
 /* 이 위치 이름에 이 핀을 써도 되는지: 이름이 가리키는 방이 따로 있으면 그 방에 있어야 함 */
 function fits(R,loc,p){if(!p||!at(R,p))return false;var r=roomFor(R,loc);return !r||r===at(R,p);}
 function seat(st,L){   /* 자동 배치: 같은 방의 자동 핀끼리는 다시 고르게 놓음. 직원이 놓은 핀은 그대로 */
@@ -532,11 +543,11 @@ function nameFor(st,l,r,each){
 }
 /* 보관함에 저장된 이름별 핀 → st. 이름과 방이 어긋난 핀은 이름대로 다시 놓고, 놓을 곳을 모르면 핀 없이 이름만 */
 function fromNames(R,pins){
-  var st={rooms:R,pins:{},seen:{}},P=pins&&typeof pins==='object'&&!Array.isArray(pins)?pins:{};
-  Object.keys(P).filter(function(n){return n.trim()&&P[n]&&typeof P[n]==='object';}).sort(byLoc).forEach(function(n,i){var p=P[n],l=String(i+1);st.seen[l]=n;if(num(p.x)&&num(p.y)&&fits(R,n,p))st.pins[l]=pin(p.x,p.y,p.f);});
+  var st={rooms:R,pins:{},seen:{},kinds:{}},P=pins&&typeof pins==='object'&&!Array.isArray(pins)?pins:{};
+  Object.keys(P).filter(function(n){return n.trim()&&P[n]&&typeof P[n]==='object';}).sort(byLoc).forEach(function(n,i){var p=P[n],l=String(i+1);st.seen[l]=n;if(kind(p.k))st.kinds[l]=p.k;if(num(p.x)&&num(p.y)&&fits(R,n,p))st.pins[l]=pin(p.x,p.y,p.f);});
   seat(st,Object.keys(st.seen).filter(function(l){return !st.pins[l];}));return st;
 }
-function byName(st){var o={};Object.keys(st.pins).forEach(function(l){var n=st.seen[l],p=st.pins[l];if(n&&!/^__.*__$/.test(n))o[n]=pin(r2(p.x),r2(p.y),p.f);});return o;}   /* fromNames 의 반대: 저장할 모양 */
+function byName(st){var o={};Object.keys(st.pins).forEach(function(l){var n=st.seen[l],p=st.pins[l];if(!n||/^__.*__$/.test(n))return;o[n]=pin(r2(p.x),r2(p.y),p.f);if(st.kinds&&kind(st.kinds[l]))o[n].k=st.kinds[l];});return o;}   /* fromNames 의 반대: 저장할 모양 */
 /* 방 이름 순서(안방 · 방1 · … · 거실), 층은 아래부터 */
 function byLoc(a,b){
   function k(s){var q=floorIn(s),c=canon(q&&q.rest||s),i=c?NAMES.indexOf(c.b==='방'?'방'+Math.min(4,Math.max(1,c.d)):c.b):-1;return [q&&typeof q.f==='number'?q.f:1,i<0?99:i];}
@@ -1157,6 +1168,9 @@ var CSS='.fp-root{--n:#0E2350;--n2:#16346E;--bl:#2563EB;--ink:#14192A;--ink2:#5A
 '.fp-root .fp-btn:active{transform:scale(.98);background:var(--n2)}.fp-root .fp-btn:disabled{background:rgba(14,35,80,.07);color:var(--ink2);cursor:default;transform:none}'+
 '.fp-root .fp-b2{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:44px;padding:0 16px;border:0;border-radius:12px;background:rgba(14,35,80,.07);color:var(--n);font-family:inherit;font-size:15px;line-height:1.3;font-weight:600;white-space:nowrap;cursor:pointer;transition:transform .14s,background .14s}'+
 '.fp-root .fp-b2:active{transform:scale(.97)}.fp-root .fp-b2[aria-pressed=true]{background:var(--n);color:#fff}.fp-root .fp-b2:disabled{color:var(--ink2);opacity:.55;cursor:default;transform:none}.fp-root .fp-b2.fp-del{color:var(--red)}'+
+/* 에어컨 종류 고르기 */
+'.fp-kd{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}.fp-root .fp-kb{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;min-width:0;min-height:72px;margin:0;padding:6px 2px;border:0;border-radius:12px;background:rgba(14,35,80,.07);color:var(--n);font-family:inherit;font-size:14px;line-height:18px;font-weight:600;letter-spacing:-.03em;cursor:pointer;-webkit-tap-highlight-color:transparent;transition:transform .14s,background .14s}'+
+'.fp-kb img{display:block;width:66px;height:42px;object-fit:contain}.fp-root .fp-kb:active{transform:scale(.97)}.fp-root .fp-kb[aria-pressed=true]{background:var(--n);color:#fff}'+
 /* 도면 */
 '.fp-stage{position:relative;margin:0 auto;font-size:16px;letter-spacing:-.01em;user-select:none;-webkit-user-select:none}'+
 '.fp-stage>.fp-svg{position:absolute;inset:0;width:100%;height:100%;display:block}.fp-stage.fp-aim{cursor:crosshair}'+
@@ -1221,7 +1235,7 @@ var CSS='.fp-root{--n:#0E2350;--n2:#16346E;--bl:#2563EB;--ink:#14192A;--ink2:#5A
 '@media (prefers-reduced-motion:reduce){.fp-root *{transition:none!important}}';
 var st=document.createElement('style');st.id='fp-css';st.textContent=CSS;(document.head||document.documentElement).appendChild(st);
 
-window.HHCFloor={read:read,rooms:rooms,out:out,bare:bare,roomAt:roomAt,roomFor:roomFor,canon:canon,listed:listed,at:at,pin:pin,levels:levels,multi:multi,storey:storey,floorIn:floorIn,floorEn:floorEn,toks:toks,mirror:mirror,twin:twin,enName:enName,FK:FK,FE:FE,spot:spot,into:into,carry:carry,fits:fits,seat:seat,nameFor:nameFor,fromNames:fromNames,byName:byName,byLoc:byLoc,sameLoc:sameLoc,pinsOf:pinsOf,keep:keep,
+window.HHCFloor={read:read,rooms:rooms,out:out,bare:bare,roomAt:roomAt,roomFor:roomFor,canon:canon,listed:listed,at:at,pin:pin,levels:levels,multi:multi,storey:storey,floorIn:floorIn,floorEn:floorEn,toks:toks,mirror:mirror,twin:twin,enName:enName,FK:FK,FE:FE,spot:spot,into:into,carry:carry,fits:fits,seat:seat,nameFor:nameFor,fromNames:fromNames,byName:byName,byLoc:byLoc,sameLoc:sameLoc,pinsOf:pinsOf,keep:keep,KIND:KIND,kind:kind,kindOf:kindOf,kinds:kinds,
   condoKey:condoKey,unitKey:unitKey,sameLine:sameLine,home:home,street:street,area:area,josa:josa,WARN:WARN,
   mini:mini,stage:stage,edit:edit,ask:ask,fit:fit,report:report,select:select,_t:{busy:function(){return !!TR||!!(ED&&ED.g);},slim:slim,cand:cand,build:build,PRE:PRE,preRooms:preRooms,enName:enName,split1:split1,house:house,ring:ring,core:core,cells:cells,toRoom:toRoom,plus:plus,minus:minus,fault:fault,corners:corners,trim:trim,meet:meet,abs:abs,cmap:cmap,sides:sides,wallK:wallK,assign:assign,settle:settle,longK:longK,ways:ways,cover:cover,nxt:nxt,calm:calm,inn:inn,dec:dec,enc:enc,swing:swing,moved2:moved2,edge:edge,plan:plan}};
 try{window.dispatchEvent(new Event('hhcfloor'));}catch(e){}
