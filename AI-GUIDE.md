@@ -2,7 +2,7 @@
 
 > 이 문서를 ChatGPT 등 다른 AI에게 그대로 붙여넣으면, 이 프로젝트의 구조와 규칙을
 > 이해한 상태에서 작업을 시작할 수 있습니다. **여기 적힌 규칙을 어기는 수정은
-> 실서비스 화면을 깨뜨립니다.** 마지막 갱신: 2026-12-24
+> 실서비스 화면을 깨뜨립니다.** 마지막 갱신: 2026-12-25
 
 ---
 
@@ -187,7 +187,8 @@ QR이 미리 그려진 SVG(`qrKo`, `qrEn`)로 코드에 박혀 있다. 주소 �
 `contracts`(name, package_id, amount_paid, usage_history JSON) · `coupons`(name 구매자, receiver, code, type: gift/discount, status) ·
 `bookings`(customer_name, booking_date/time, status: waiting/booked/confirmed) · `quotes` · `memos`(수리요청: name, req_date, visit_date, status: pending/contacted/done) ·
 `schedules` · `settings/{points,kakao,insp_phrases}` ·
-`floorplans`(집 배치도 보관함, 문서ID=콘도키(영문·숫자·한글만 대문자), name, plans{pid:{name, sqft, rooms[], off, pins?}}, units{동호수키:{pid, flip, pins}}. 네모가 아닌 방은 rooms 에 모양 글자 `s`(11장 「방 다각형」). 직접 넣은 벽·문·창문과 지운 벽은 글자 칸 `b`(11장 「벽·문·창문」·「벽 지우기·긴 문」). 방과 핀의 `f` = 층(없으면 1층, 0 지하, 2, 3, 9 다락 — `HHCFloor.FK/FE`). 관리자 화면만 읽고 씀) ·
+`floorplans`(집 배치도 보관함, 문서ID=콘도키(영문·숫자·한글만 대문자), name, plans{pid:{name, sqft, rooms[], off, pins?}}, units{동호수키:{pid, flip, pins}}. 네모가 아닌 방은 rooms 에 모양 글자 `s`(11장 「방 다각형」). 직접 넣은 벽·문·창문과 지운 벽은 글자 칸 `b`(11장 「벽·문·창문」·「벽 지우기·긴 문」). 방과 핀의 `f` = 층(없으면 1층, 0 지하, 2, 3, 9 다락 — `HHCFloor.FK/FE`). 핀의 `k` = 에어컨 종류(`wall` 벽걸이형·`duct` 매립천정형·`cas` 천정형, `HHCFloor.KIND`), 고른 핀에만 있음. 관리자 화면만 읽고 씀.
+  점검보고서의 에어컨별 종류는 `inspections.equipments[].acs[].type`(글자, 고른 경우에만) 한 곳 — 없으면 묶음 `equipments[].type`. `inspections.floorplan.pins` 에는 종류를 넣지 않음) ·
 `promos`(문서ID=`YYYY-MM`, status: live/draft, from·to, emoji, title_ko/en·head·sub(비우면 자동 문구), items[]{it 품목, m 방식, q 최소수량, kind price특가/off할인액/pct할인율, val, best}, min_on·min_charge, notes[], **disp**{t_ko,t_en,c_ko,c_en} = 전자명함용 요약, 관리자 저장 시 자동 생성)
 
 - 고객 매칭 규칙: 이름 정규화(`공백 제거·소문자`) + 별칭(aliases) + 전화번호 뒷자리. 수동 연결은 `ca_link`/`ca_links` 필드.
@@ -336,12 +337,17 @@ QR이 미리 그려진 SVG(`qrKo`, `qrEn`)로 코드에 박혀 있다. 주소 �
 - 사장님 안내: 압축을 푼 뒤 **폴더가 아니라 파일들을 선택해서** GitHub에 올린다.
   zip 파일 자체를 올리지 않는다.
 
-## 11. 최근 완료된 주요 작업 (마지막 정리 2026-12-24)
+## 11. 최근 완료된 주요 작업 (마지막 정리 2026-12-25)
 
 > 위에서부터 최신순. 자세한 내용은 `git log` 를 볼 것. 8~10월 작업은 대부분 파일 업로드로 올라가
 > 커밋 기록에 설명이 없다(10월 프로모션은 13장).
 
-### 2026-12 (12/01~12/24)
+### 2026-12 (12/01~12/25)
+
+**에어컨 종류 고르기 (12/25)** — 배치도에 에어컨을 놓을 때 벽걸이형·매립천정형·천정형을 한 대씩 고름. 보관함(`floorplan-admin.html` 「에어컨 위치」 아래 바)은 핀의 `k` 에, 점검보고서(m59 「고치기」 아래 「에어컨 종류」)는 `equipments[].acs[].type` 에 저장. 고객 화면 3D·형식 글자가 그 종류로 나옴(`inspect.html` buildAC 의 tyOf).
+이름·글자 읽기·고르기 단추는 `hhc-floorplan.js` 의 `KIND`·`kindOf`·`kinds` 한 곳, 단추 그림은 `ac-kind-wall/duct/cas.webp`(고객 화면 3D 를 찍은 것). 설비 묶음을 종류별로 쪼개지 말 것(A1·A2 번호가 다시 매겨져 사진·온도가 다른 에어컨에 붙음).
+새 보고서는 보관함의 `k` 로 저절로 채움(직원이 고른 에어컨은 그대로, 저장된 보고서는 안 바뀜). 묶음의 「형식」을 바꾸면 에어컨별 선택은 지워짐. 「보고서에 넣기」는 직원이 고른 종류만 보관함의 `k` 를 바꾸고, 고르지 않은 에어컨은 저장돼 있던 `k` 를 남김.
+설비 줄(`acs`)이나 핀을 새로 만들어 담는 코드를 고칠 때 `type`·`k` 를 빠뜨리지 말 것. ⚠️ `?v=20261225a` 이전에 열어 둔 화면에서 저장하면 `k`·`type` 이 지워질 수 있으니 새로고침. PDF 의 부품 그림(`diagram`)은 종류와 상관없이 한 가지이고 부품 이름만 종류를 따름(예전부터).
 
 **배치도 보관함 (12/24)** — 새 화면 `floorplan-admin.html` (직원앱 「청구 → 배치도」, 앱 사용자 메뉴 id `floorplan`). 콘도 목록·찾기, 새로 만들기·고치기·복사·숨기기, 동호수 여러 개 더하기(집마다 좌우 뒤집기)·빼기.
 여러 집이 쓰는 배치도를 고치면 그 집들의 새 보고서에 모두 적용(저장 전에 묻고 「새 배치도로 저장」도 가능). 저장한 보고서는 복사본이라 안 바뀜. `units.pins` 가 비어 있으면 보고서에서 설치 위치대로 자동으로 놓임.
