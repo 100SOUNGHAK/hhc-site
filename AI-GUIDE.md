@@ -183,10 +183,11 @@ QR이 미리 그려진 SVG(`qrKo`, `qrEn`)로 코드에 박혀 있다. 주소 �
 
 `customers`(고객 원장: name, phone, aliases[], member 등급, ca_ch 연락경로, pt_used/pt_adj/pt_ovr 포인트) ·
 `invoices`(id=INV번호, customer{name,phone}, items[], status: billing/paid/overdue, creditUse, pointUse, **files[] 첨부**) ·
-`inspections`(client, phone, type: inspect/dispatch/install/washer, results[], coolUnits[], workVideos[]) ·
+`inspections`(client, phone, type: inspect/dispatch/install/washer, results[], coolUnits[], workVideos[], pastFix[{d,l,loc,s,w,*_en}](dispatch 에서 켰을 때만)) ·
 `contracts`(name, package_id, amount_paid, usage_history JSON) · `coupons`(name 구매자, receiver, code, type: gift/discount, status) ·
 `bookings`(customer_name, booking_date/time, status: waiting/booked/confirmed) · `quotes` · `memos`(수리요청: name, req_date, visit_date, status: pending/contacted/done) ·
 `schedules` · `settings/{points,kakao,insp_phrases}` ·
+`insp_follow`(출장점검·수리 처리 기록, 문서ID=보고서ID, fu{st: sent/skip, ch: W/K, lang, at, by}, rv{bk 예약ID, at, by}, updated_at. 관리자만 — 고객 창구 `functions/api` 에서 읽지 말 것, 2026-12-25) ·
 `floorplans`(집 배치도 보관함, 문서ID=콘도키(영문·숫자·한글만 대문자), name, plans{pid:{name, sqft, rooms[], off, pins?}}, units{동호수키:{pid, flip, pins}}. 네모가 아닌 방은 rooms 에 모양 글자 `s`(11장 「방 다각형」). 직접 넣은 벽·문·창문과 지운 벽은 글자 칸 `b`(11장 「벽·문·창문」·「벽 지우기·긴 문」). 방과 핀의 `f` = 층(없으면 1층, 0 지하, 2, 3, 9 다락 — `HHCFloor.FK/FE`). 핀의 `k` = 에어컨 종류(`wall` 벽걸이형·`duct` 매립천정형·`cas` 천정형, `HHCFloor.KIND`), 고른 핀에만 있음. 관리자 화면만 읽고 씀.
   점검보고서의 에어컨별 종류는 `inspections.equipments[].acs[].type`(글자, 고른 경우에만) 한 곳 — 없으면 묶음 `equipments[].type`. `inspections.floorplan.pins` 에는 종류를 넣지 않음) ·
 `promos`(문서ID=`YYYY-MM`, status: live/draft, from·to, emoji, title_ko/en·head·sub(비우면 자동 문구), items[]{it 품목, m 방식, q 최소수량, kind price특가/off할인액/pct할인율, val, best}, min_on·min_charge, notes[], **disp**{t_ko,t_en,c_ko,c_en} = 전자명함용 요약, 관리자 저장 시 자동 생성)
@@ -344,6 +345,18 @@ QR이 미리 그려진 SVG(`qrKo`, `qrEn`)로 코드에 박혀 있다. 주소 �
 
 ### 2026-12 (12/01~12/25)
 
+**출장점검 · 수리 뒤에 할 일 3가지 (12/25)** — `inspect-admin.html` m60 블록(+ 「m60」 주석 줄들, 모듈의 `window.__dkdb`), 고객 화면은 `inspect.html` `past6()`. 모두 type `dispatch` 에만. 고객에게 자동으로 보내는 것은 없음.
+· 백업(12/25): `backup-admin.html` 에 `insp_follow`·`floorplans` 추가. 새 컬렉션을 만들면 이 화면의 `GROUPS` 에도 한 줄 넣을 것.
+· 재방문 예약: 처리 결과 「재방문 필요」 → 「재방문 예약 넣기」(작성 화면 · 저장 뒤 보내기 창). `bookings` 에 status `booked`(확정 전)로 1건, 확정은 예약관리에서. 같은 보고서로 두 번 안 들어가게 `insp_follow/{보고서ID}.rv.bk` 와 한 transaction 으로 씀. **예약 문서에 보고서 ID 를 적지 말 것**(예약은 고객에게 내려감 · `admin_memo` 만 빠짐). 예약관리에서 지우면 다시 넣을 수 있음.
+· 수리 후 확인 안내: 목록 화면 상자. 방문 3~14일 뒤(m60 의 `FU_FROM`·`FU_TO`), 수리 · 완료 · 확정된 보고서만. 그 뒤 같은 고객의 새 출장/수리 보고서가 있으면 뺌. 직원이 문구를 보고 보냄(카카오 195자). 기록은 `insp_follow/{보고서ID}.fu`.
+· 지난 수리 이력: 작성 화면에서 늘 직원만. 「고객에게도 보이기」를 켠 보고서에만 `inspections.pastFix`(최대 10줄 복사본)가 생기고, 끄면 칸 자체가 없음 — `/api/doc?t=inspection` 이 문서를 거의 그대로 내려보내므로 **꺼진 상태의 표시나 이력을 보고서 문서에 넣지 말 것**. 같은 고객·집·에어컨 규칙은 `functions/api/doc.js` `pickPrev` 와 같음(한쪽을 고치면 양쪽). 고객·주소·날짜·에어컨이 바뀌면 저장 때 빠지고, 복제하면 따라가지 않음.
+
+**출장점검 · 수리 보고서 새 디자인 (12/25)** — type `dispatch`(dispatchKind `check`|`repair`, 구분이 없는 예전 것은 고객 화면이 수리로 봄)도 점검보고서와 같은 v5 · m58. 새로 저장하는 필드 없음(`verdict` 를 출장·수리에도 쓰되 비면 칸을 만들지 않음).
+· 고객 화면 `inspect.html` `#v5js` 「⑧ 출장점검 · 수리」 묶음(`DK`·`L6`·`state6`·`op6`·`visit6`…): 결론 → 이번 방문(요청 → 원인 → 한 일 → 결과) → 수리 전·후 → 할 일 → 에어컨별 → 의견 나머지 → 점검표 → 사진 → 확인서. 의견 ①②③ 은 줄마다 이번 방문·할 일에 나눠 넣고 남은 줄만 의견에. `?design=old` = 예전 화면.
+· 작성 화면 `inspect-admin.html` m58: 맨 위 「출장점검 | 수리」, 「이번 방문」(d-* 원본 칸을 읽고 씀), 「수리 전 · 후」. 집 배치도(m59)·배수배관 단추는 점검보고서에만. 새 작성 화면에서는 손대지 않은 점검보고서 기본 항목이 출장·수리로 따라오지 않음.
+· 결론 문장은 저장하지 않고 두 파일의 `state6()` 이 같은 규칙·문장으로 계산 — **한쪽을 고치면 양쪽**. 재방문·남은 문제·12° 미만·측정 불가가 있으면 「정상」·「완료」만 말하지 않음.
+· 구분(dispatchKind)이 없는 예전 보고서는 열어서 저장해도 구분을 직접 고르기 전에는 빈칸 그대로(`__dkNone`).
+
 **에어컨 종류 고르기 (12/25)** — 배치도에 에어컨을 놓을 때 벽걸이형·매립천정형·천정형을 한 대씩 고름. 보관함(`floorplan-admin.html` 「에어컨 위치」 아래 바)은 핀의 `k` 에, 점검보고서(m59 「고치기」 아래 「에어컨 종류」)는 `equipments[].acs[].type` 에 저장. 고객 화면 3D·형식 글자가 그 종류로 나옴(`inspect.html` buildAC 의 tyOf).
 이름·글자 읽기·고르기 단추는 `hhc-floorplan.js` 의 `KIND`·`kindOf`·`kinds` 한 곳, 단추 그림은 `ac-kind-wall/duct/cas.webp`(고객 화면 3D 를 찍은 것). 설비 묶음을 종류별로 쪼개지 말 것(A1·A2 번호가 다시 매겨져 사진·온도가 다른 에어컨에 붙음).
 새 보고서는 보관함의 `k` 로 저절로 채움(직원이 고른 에어컨은 그대로, 저장된 보고서는 안 바뀜). 묶음의 「형식」을 바꾸면 에어컨별 선택은 지워짐. 「보고서에 넣기」는 직원이 고른 종류만 보관함의 `k` 를 바꾸고, 고르지 않은 에어컨은 저장돼 있던 `k` 를 남김.
@@ -386,7 +399,7 @@ QR이 미리 그려진 SVG(`qrKo`, `qrEn`)로 코드에 박혀 있다. 주소 �
 기본 배치(방 2·3·4개)에서 방을 옮기고 크기를 바꿔 만들고, 에어컨 핀은 설치 위치대로 자동 배치. 핀을 다른 방에 놓으면 설치 위치도 m49 와 같은 길로 바뀜.
 주소(없으면 고객명)에서 콘도명·동호수를 나눠 `floorplans` 보관함에서 찾음: 같은 동호수 + **새 보고서**일 때만 자동으로 넣고, 같은 콘도는 목록(같은 라인 먼저)에서 고름. 저장된 보고서는 열기만 해서는 안 바뀜.
 보고서에는 `inspections.floorplan`(v, w, h, rooms, flip, pins, pid) 복사본만 저장 — 고객에게 그대로 내려가므로 콘도명·동호수·배치도 이름을 넣지 말 것. 배치도가 없으면 칸 자체가 없고 고객 화면도 예전 그대로.
-점검보고서(type inspect)만. 출장점검(dispatch)은 고객 화면이 v5 가 아니라 제외.
+점검보고서(type inspect)만. 출장점검·수리(dispatch)는 제외(방문 한 번의 기록이라 집 구조가 필요 없음).
 
 **메모장 접수 안내 = 진행 안내장 (12/18)** — `memo-admin.html` 🛠 수리요청 「📥 방문 접수」 · 🧺 커튼세탁 「① 접수 완료」 문구를
 의뢰관리 접수완료 안내와 같은 모양으로 바꾸고 📍 진행 안내장 링크(`/go?j=m:메모ID&c=고객ID&vi=ir|ct`)를 넣음. 새 건 「저장 후 발송」은 접수 안내가 먼저 선택됨.
@@ -444,7 +457,7 @@ m43 지난 점검 「설비만 복사」. 고객 화면(`inspect.html`): 맨 위
 냉방 기준 12°C 하나로 통일(고객 화면도 12°C 미만 = 정비 필요) · 미리보기(`?preview=1`)에 「아직 저장 전」 띠 · 세척 전·후 겹쳐 보기는 만들었다가 대표님 지시로 삭제(나란히 유지) ·
 `inspectadmin.html` 이 큰 사본으로 남아 있던 것을 길 안내 스텁으로 되돌림(3장 규칙대로)
 
-**점검보고서 새 디자인 · 작성 화면 개편 (12/23~24)** — 에어컨 점검보고서(KIND `inspect`)만. 출장·설치·세탁기·커튼·후드는 그대로.
+**점검보고서 새 디자인 · 작성 화면 개편 (12/23~24)** — 에어컨 점검보고서(KIND `inspect`). 출장점검·수리는 12/25 에 같은 디자인으로(위 기록), 설치·세탁기·커튼·후드는 그대로.
 · 고객 화면 `inspect.html` `#v5css`·`#v5js`: 결론 문장 → 온도차 그래프 → 할 일(기한·사진) → 에어컨별(펼친 칸에서만 3D) → 의견 → 점검표 → 다음 관리 → 확인서. 예전 날짜 보고서도 새 디자인. `?design=old` = 예전 화면.
 · 작성 화면 `inspect-admin.html` m58: 고객 보고서와 같은 순서, 에어컨은 시트에서 한 번에 수정, PC(1100px~)는 오른쪽에 실제 고객 화면. 입력 칸·`collectData()`·`saveReport` 는 그대로 원본. 되돌리기: 더보기 → 「예전 화면」(이 기기 localStorage `hhc_m58`='0').
 · 새 작성 화면은 배수배관 주의·권장 정비를 자동으로 넣지 않음(보고서 틀에 「주의」로 있어도 꺼진 채 시작) → 에어컨별 아래 「배수배관 주의 · 권장 정비 추가」 한 번으로 넣고 「빼기」로 되돌림(원본은 m38 배수 자료, 12/24 대표님 지시). 「문제」 단추는 종전처럼 한 장짜리 첨부 창(m45 저장 코드 그대로). 예전 화면(`hhc_m58`='0')은 예전 동작 그대로.
