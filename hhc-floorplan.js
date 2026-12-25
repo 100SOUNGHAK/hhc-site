@@ -14,7 +14,8 @@
      직접 넣은 벽 · 문 · 창문: 방의 글자 칸 b. 하나에 한 낱말, 사이는 빈칸(예: 'h0,3,2 dv4,1,2 wh0,0,3'). 없는 방에는 b 를 넣지 않음(예전과 똑같은 자료)
        낱말 = [없음 벽 · d 문 · w 창문][h 가로선 · v 세로선]x,y,n — x · y 는 그 방의 x · y 에서 잰 칸, n 은 벽 · 창문은 길이, 문은 방향 0~3(DOOR)
        벽은 방 안쪽이나 저절로 벽이 생기지 않는 두 방 사이(OPEN)에만, 문 · 창문은 벽(저절로 생긴 벽 · 넣은 벽) 위에만. 두 방 사이의 것은 왼쪽 · 위쪽 방에, 그쪽에 방이 없으면 남은 방에 담음(assign)
-     에어컨 종류(KIND: wall 벽걸이형 · duct 매립천정형 · cas 천정형): 보관함(floorplans)의 핀에만 고른 경우에 한해 k 로 담음 — pins:{이름:{x,y,f?,k?}}. 고르지 않았으면 k 칸이 없음(예전과 똑같은 자료)
+     에어컨 종류(KIND: wall 벽걸이형 · duct 매립천정형 · cas 천정형): 보관함(floorplans)의 핀에만 고른 경우에 한해 k 로 담음 — pins:{이름:{x,y,f?,k?}}. 직원이 누르지 않았으면 k 칸이 없음(예전과 똑같은 자료)
+       k 없음 = 벽걸이형(기본, KIND0). 화면에는 벽걸이형으로 보이되 k 를 저절로 써 넣지 않음 (2026-12-25 대표님 지시 「선택하지 않는 경우 기본적으로 벽걸이형으로」)
        보고서의 floorplan.pins 에는 넣지 않음(read · out 이 뺌). 보고서의 종류는 inspections.equipments[].acs[].type 한 곳만 기준
    되돌리기: 두 화면에서 이 파일을 부르는 script 줄만 지우면 배치도가 없던 화면과 같음(저장된 floorplan 은 그대로 남음) */
 (function(){
@@ -40,6 +41,7 @@ function enName(s){var m=/^(.*?)\s*(\d*)$/.exec(String(s));return EN[m[1]]?EN[m[
 
 /* ══ 에어컨 종류 ══ 이름 · 그림은 여기 한 곳. 그림은 고객 화면 3D(inspect.html PM3)를 찍은 것 */
 var KIND=[{k:'wall',ko:'벽걸이형',en:'Wall-mounted'},{k:'duct',ko:'매립천정형',en:'Ceiling Concealed (Ducted)'},{k:'cas',ko:'천정형',en:'Ceiling Cassette'}];
+var KIND0='wall';   /* 고르지 않았을 때 보이는 종류 */
 KIND.forEach(function(q){q.img='/ac-kind-'+q.k+'.webp';});
 function kind(k){return KIND.filter(function(q){return q.k===k;})[0]||null;}
 /* 형식 글자 → 종류. inspect.html acKind 와 같은 차례(매립 먼저). 벽걸이라고 적힌 것만 wall, 스탠드형처럼 셋 다 아니면 '' */
@@ -1235,7 +1237,7 @@ var CSS='.fp-root{--n:#0E2350;--n2:#16346E;--bl:#2563EB;--ink:#14192A;--ink2:#5A
 '@media (prefers-reduced-motion:reduce){.fp-root *{transition:none!important}}';
 var st=document.createElement('style');st.id='fp-css';st.textContent=CSS;(document.head||document.documentElement).appendChild(st);
 
-window.HHCFloor={read:read,rooms:rooms,out:out,bare:bare,roomAt:roomAt,roomFor:roomFor,canon:canon,listed:listed,at:at,pin:pin,levels:levels,multi:multi,storey:storey,floorIn:floorIn,floorEn:floorEn,toks:toks,mirror:mirror,twin:twin,enName:enName,FK:FK,FE:FE,spot:spot,into:into,carry:carry,fits:fits,seat:seat,nameFor:nameFor,fromNames:fromNames,byName:byName,byLoc:byLoc,sameLoc:sameLoc,pinsOf:pinsOf,keep:keep,KIND:KIND,kind:kind,kindOf:kindOf,kinds:kinds,
+window.HHCFloor={read:read,rooms:rooms,out:out,bare:bare,roomAt:roomAt,roomFor:roomFor,canon:canon,listed:listed,at:at,pin:pin,levels:levels,multi:multi,storey:storey,floorIn:floorIn,floorEn:floorEn,toks:toks,mirror:mirror,twin:twin,enName:enName,FK:FK,FE:FE,spot:spot,into:into,carry:carry,fits:fits,seat:seat,nameFor:nameFor,fromNames:fromNames,byName:byName,byLoc:byLoc,sameLoc:sameLoc,pinsOf:pinsOf,keep:keep,KIND:KIND,KIND0:KIND0,kind:kind,kindOf:kindOf,kinds:kinds,
   condoKey:condoKey,unitKey:unitKey,sameLine:sameLine,home:home,street:street,area:area,josa:josa,WARN:WARN,
   mini:mini,stage:stage,edit:edit,ask:ask,fit:fit,report:report,select:select,_t:{busy:function(){return !!TR||!!(ED&&ED.g);},slim:slim,cand:cand,build:build,PRE:PRE,preRooms:preRooms,enName:enName,split1:split1,house:house,ring:ring,core:core,cells:cells,toRoom:toRoom,plus:plus,minus:minus,fault:fault,corners:corners,trim:trim,meet:meet,abs:abs,cmap:cmap,sides:sides,wallK:wallK,assign:assign,settle:settle,longK:longK,ways:ways,cover:cover,nxt:nxt,calm:calm,inn:inn,dec:dec,enc:enc,swing:swing,moved2:moved2,edge:edge,plan:plan}};
 try{window.dispatchEvent(new Event('hhcfloor'));}catch(e){}
