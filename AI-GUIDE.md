@@ -183,7 +183,7 @@ QR이 미리 그려진 SVG(`qrKo`, `qrEn`)로 코드에 박혀 있다. 주소 �
 
 `customers`(고객 원장: name, phone, aliases[], member 등급, ca_ch 연락경로, pt_used/pt_adj/pt_ovr 포인트) ·
 `invoices`(id=INV번호, customer{name,phone}, items[], status: billing/paid/overdue, creditUse, pointUse, **files[] 첨부**) ·
-`inspections`(client, phone, type: inspect/dispatch/install/washer, results[], coolUnits[], workVideos[], pastFix[{d,l,loc,s,w,*_en}](dispatch 에서 켰을 때만). install: products[]·coolTests[]·refrigTests[]·installLeaks[] 의 줄은 `loc`(위치 이름)이 같으면 한 에어컨 · testPower/testNoise ok/bad/na · refrigTests[].photoSet{nameplate,pressure,current,vacuum,leakIn,leakOut}(에어컨별 이름 붙은 사진 1장씩) · testNote_en·addr_en·products[].loc_en/cap_en·materials[].name_en/qty_en·installLeaks[].label_en/loc_en·coolTests/refrigTests[].loc_en(저장할 때 번역). washer: checklist[{key,result ok/bad/na}](na=확인 안 함, 주방후드는 ok/bad 만)·eval(빈칸=점검표대로)·wProblems[]) ·
+`inspections`(client, phone, type: inspect/dispatch/install/washer, results[], coolUnits[], workVideos[], pastFix[{d,l,loc,s,w,*_en}](dispatch 에서 켰을 때만). measurements[]: hp·lp·current·insulation·fix + 선택 comp·press2·plate·photoSet(11장 12/26). install: products[]·coolTests[]·refrigTests[]·installLeaks[] 의 줄은 `loc`(위치 이름)이 같으면 한 에어컨 · testPower/testNoise ok/bad/na · refrigTests[].photoSet{nameplate,pressure,current,vacuum,leakIn,leakOut}(에어컨별 이름 붙은 사진 1장씩) · testNote_en·addr_en·products[].loc_en/cap_en·materials[].name_en/qty_en·installLeaks[].label_en/loc_en·coolTests/refrigTests[].loc_en(저장할 때 번역). washer: checklist[{key,result ok/bad/na}](na=확인 안 함, 주방후드는 ok/bad 만)·eval(빈칸=점검표대로)·wProblems[]) ·
 `contracts`(name, package_id, amount_paid, usage_history JSON) · `coupons`(name 구매자, receiver, code, type: gift/discount, status) ·
 `bookings`(customer_name, booking_date/time, status: waiting/booked/confirmed) · `quotes` · `memos`(수리요청: name, req_date, visit_date, status: pending/contacted/done) ·
 `schedules` · `settings/{points,kakao,insp_phrases}` ·
@@ -344,6 +344,13 @@ QR이 미리 그려진 SVG(`qrKo`, `qrEn`)로 코드에 박혀 있다. 주소 �
 > 커밋 기록에 설명이 없다(10월 프로모션은 13장).
 
 ### 2026-12 (12/01~12/26)
+
+**점검 · 출장/수리 보고서: 컴프레서 점검, 냉매 압력(운전 중 · 껐을 때) · 소비전류 · 명판 값과 사진 (12/26)** — `inspect-admin.html`(에어컨 창 → 실외기 측정), `inspect.html`. 모두 `measurements[]` 한 줄에 붙는 선택 항목이고, 넣지 않으면 저장 자료·고객 화면 어디에도 흔적이 없음. 새 컬렉션·규칙·서버 변경 없음.
+· 컴프레서: `measurements[].comp` = {`type` `uvw`(인버터 3상)|`csr`(정속형 단상), 단자 사이 저항 `uv`·`vw`·`uw` 또는 `cr`·`cs`·`rs`(글자, Ω — `OL` 끊어짐, `NA` 못 잼), `ref` 제조사 기준, `judge` `ok`|`bad`|`check`|빈 글, `done` 이번에 교체·수리함, `memo`·`memo_en`, `photos`·`photoCaps`}. **절연저항은 새로 만들지 않고 그 줄의 `insulation` 한 칸을 같이 씀.**
+· 판정은 사람이 누른 `judge` 만. 값이 이상하면 직원에게만 참고 알림이 뜨고 저장을 막지 않음. 기준은 `CP9.REF` 한 곳(제조사 기준이 아닌 참고값). 단상은 세 값이 원래 달라서 서로 비교하지 않고 R-S 가 C-R + C-S 와 맞는지만 봄. 불량 → 정비 필요, 추가 확인 → 관리 권장, 불량 + `done` → 조치 완료(`CP9.put()`). 이미 컴프레서 문제를 결함으로 적었으면 같은 말을 또 만들지 않음. 「정상」은 전기 부품만이라는 뜻(냉방 전체가 정상이라고 쓰지 말 것).
+· 이름 붙은 값·사진: `measurements[].photoSet`{`pressure` 운전 중 냉매 압력, `press2` 껐을 때(OFF) 냉매 압력, `current` 소비전류, `nameplate` 명판} 칸마다 주소 1개, `press2`(글자, PSI), `plate`{`model`,`gas`,`charge` kg,`amps` A}. 운전 중 압력·전류 값은 예전 `hp`·`lp`·`current` 그대로. `press2` 는 바깥 온도에 따라 달라지므로 **운전 중 기준으로 판정하지 말고 상태·결론·할 일에도 쓰지 말 것.** 사진 틀은 설치보고서와 같은 `shotGrid`, 예전 `outdoorSets` 와 측정 사진 `photos` 는 그대로 둠.
+· `CP9` 묶음(`cp9:core:start`~`end`)과 `MS9` 묶음(`ms9:core:start`~`end`, 이름·도움말은 여기만)은 두 파일에 글자까지 똑같이 — 한쪽을 고치면 다른 쪽에도 그대로.
+· 고친 것: 실외기 측정에 이름·고압·저압이 없고 전류·절연저항이나 사진만 있으면 저장할 때 그 줄이 통째로 빠지던 것(`msrKeep`).
 
 **설치 · 세탁기 보고서에 확인 안 함 · 에어컨별 사진 · 저장할 때 번역 (12/26)** — `inspect-admin.html`(m61 + 원본 입력 칸), `inspect.html`, `install.html`·`washer.html`(`?design=old`). 새 컬렉션·규칙·서버 변경 없음.
 · 확인 안 함: 세탁기/건조기 `checklist[].result`, 설치 `testPower`·`testNoise` 에 값 `na`. 누르지 않은 항목과 값이 비어 있는 예전 항목도 `na`(예전 `ok` 는 그대로 정상). **읽을 때 「ok 가 아니면 이상」「bad 가 아니면 정상」으로 쓰지 말 것** — 세 가지를 모두 구분. `na` 가 있으면 고객 화면 결론은 「확인한 n개 항목은 정상」이고 확인하지 않은 것을 따로 적음(「모두 정상」·안심 문구 없음). 주방후드는 같은 입력 칸을 쓰지만 예전처럼 ok/bad 두 가지.
