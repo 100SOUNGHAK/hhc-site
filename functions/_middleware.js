@@ -9,7 +9,15 @@
 //  · 페이지 내용·동작은 바꾸지 않습니다. 머리글 태그(og:*, twitter:*, <title>)만 바꿉니다.
 // ─────────────────────────────────────────────────────────────────────────────
 const SITE = 'https://happyhomecare.com.my';
-const EN = {
+// 영어 미리보기 표 — 짧은 링크(functions/r.js)도 이 표를 가져다 씁니다. 문구는 여기서만 고치세요 (2026-12-26)
+export const EN = {
+  // 📋 고객 보고서 다섯 화면 (inspect 는 점검·출장점검·수리 보고서가 함께 쓰는 화면)
+  'inspect':   ['og-report-en.jpg', 'Inspection & Service Report | Happy Home Care', 'View your results, recommendations and site photos'],
+  'install':   ['og-report-en.jpg', 'Installation Report | Happy Home Care', 'View your installation details, readings and site photos'],
+  'washer':    ['og-report-en.jpg', 'Washer & Dryer Report | Happy Home Care', 'View your results, recommendations and site photos'],
+  'hood':      ['og-report-en.jpg', 'Kitchen Hood Report | Happy Home Care', 'View your results, recommendations and site photos'],
+  'fabric':    ['og-report-en.jpg', 'Curtain, Sofa & Mattress Report | Happy Home Care', 'View your work details and process photos'],
+  'membership': ['og-mem-en.jpg', 'Happy Membership — a spending limit larger than you pay', 'No expiry date · Up to RM 15,000 bonus credit · 5 membership tiers · Double bonus for new sign-ups.'],   // membership-en.html 과 같은 문구
   'guides':    ['og-guides-en.jpg?v=20261123', 'Our service process in photos & video | Happy Home Care', 'Air-con job videos & 3D · washer · dryer · sofa · mattress · curtains'],
   'ac-guides': ['og-ac-guides-en.jpg', 'Air-con: good to know | Happy Home Care', 'Causes & fixes by symptom · before you book'],
   'smart':     ['og-save-en.jpg',      'Smart ways to save | Happy Home Care', 'Membership bonus credit · E-voucher 10% off'],
@@ -175,7 +183,7 @@ export async function onRequest(context){
   if (!res.ok || type.indexOf('text/html') < 0) return res;
   const [img, title, desc] = EN[key];
   const set = (v) => ({ element(el){ el.setAttribute('content', v); } });
-  return new HTMLRewriter()
+  const out = new HTMLRewriter()
     .on('title', { element(el){ el.setInnerContent(title); } })
     .on('meta[property="og:title"], meta[name="twitter:title"]', set(title))
     .on('meta[property="og:description"], meta[name="twitter:description"]', set(desc))
@@ -183,5 +191,7 @@ export async function onRequest(context){
     .on('meta[property="og:image:width"]', set('1200'))
     .on('meta[property="og:image:height"]', set('630'))
     .on('meta[property="og:locale"]', set('en_US'))
+    .on('meta[property="og:site_name"]', set('Happy Home Care'))
     .transform(res);
+  return withEtag(request, out, false);
 }
