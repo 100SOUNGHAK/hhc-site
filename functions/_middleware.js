@@ -37,6 +37,20 @@ export const EN = {
   'ac-avoid':  ['og-avoid-en.jpg', 'Air-con companies to avoid | Happy Home Care', 'Real cases of poor cleaning · parts each cleaning must remove'],   // 🚫 (2026-12-02)
   'curtain-ways': ['og-cur3-en.jpg', '3 ways to clean your curtains | Happy Home Care', 'Pick-up laundry · on-site steam · quick steam compared'],   // 🧺 (2026-11-30)
   'visit-pm':  ['og-pmvisit-en.jpg', 'Visit time — our apologies | Happy Home Care', 'No morning slot available · visit around 3:30 PM'],
+  // 포인트 · 요금표 · 수리 진행 · 회원권 안내 (2026-12-26)
+  'hp-guide':  ['og-points-en.jpg', '3 ways to earn Happy Points — 1% on payments · refer a friend · review', '1% back automatically when you pay, RM 10 for referring a friend, RM 10 for a review. Use them like cash on your next payment.'],
+  'refer':     ['og-refer-en.jpg', 'Refer a friend, get RM 10 in Happy Points | Happy Home Care', 'When your friend has their first service and pays, you get RM 10 and your friend gets RM 5 too. Send your link from “Refer a friend” on My Page.'],
+  'review':    ['og-review-en.jpg', 'Leave a review, get RM 10 in Happy Points | Happy Home Care', 'Something off, could be better, or happy with it — any feedback is welcome. Leave a star rating and one line, and we add RM 10 once checked.'],
+  'pricelist': ['og-prices-en.jpg', 'Service price list | Happy Home Care', 'Tap an item to see each service and its price.'],
+  'pricecard': ['og-prices-en.jpg', 'Service price list | Happy Home Care', 'Tap an item to see each service and its price.'],
+  'rplan':     ['og-repair-en.jpg', 'Repair Proposal | Happy Home Care', 'Check the parts to be repaired, the repair plan and the estimated cost, then let us know whether to proceed.'],
+  'transfer':  ['og-contract-en.jpg', 'Leaving Malaysia? Your balance stays yours — transfer or convert to an e-voucher', 'If you must leave Malaysia, we can transfer your remaining membership balance to someone else or convert it into an e-voucher. Partial transfers are possible too.'],
+  'transfer-in':   ['og-contract-en.jpg', 'Membership Balance Transfer | Happy Home Care', 'Please check the membership balance and contract details you are taking over.'],
+  'transfer-news': ['og-contract-en.jpg', '✅ Membership transfer agreed | Happy Home Care', 'Swipe through the cards to see what happens next.'],
+  'transfer-done': ['og-contract-en.jpg', '🎉 Membership transfer completed | Happy Home Care', 'The transfer contract has been settled. Please check your contract and balance.'],
+  'welcome':   ['og-contract-en.jpg', 'Thank you for joining Happy Membership | Happy Home Care', 'Check your contract details and member benefits, and view your contract below.'],
+  'request':   ['og-reqform-en.jpg', 'Service Request Form', 'About a minute, no sign-up needed · Instant price in the calculator · We will suggest available visit dates.'],   // request-en.html 과 같은 문구
+  'joint':     ['og-joint-en.jpg', 'Joint Membership — join together, reach a higher tier', 'Join a Gold-or-above package with family, neighbours or friends. Same benefits for everyone; the credit is split for each to use.'],   // joint-en.html 과 같은 문구
 };
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -190,6 +204,7 @@ export async function onRequest(context){
     .on('meta[property="og:image"], meta[name="twitter:image"]', set(`${SITE}/${img}`))
     .on('meta[property="og:image:width"]', set('1200'))
     .on('meta[property="og:image:height"]', set('630'))
+    .on('meta[property="og:image:type"]', set('image/jpeg'))   // 표의 그림은 모두 jpg
     .on('meta[property="og:locale"]', set('en_US'))
     .on('meta[property="og:site_name"]', set('Happy Home Care'))
     .transform(res);

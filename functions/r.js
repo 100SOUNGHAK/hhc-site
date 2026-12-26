@@ -65,6 +65,9 @@ const TYPES = [
   [/^\/repair(\.html)?$/i, 'repair',   // 🛠 방문 결과 보고서 (2026-12-26)
     '방문 결과 보고서 | Happy Home Care', 'Service visit report | Happy Home Care',
     '요청 내용 · 방문 결과 · 현장 사진을 확인하세요', 'See your request, the visit result and site photos'],
+  [/^\/go(\.html)?$/i, 'received',   // 📍 진행 안내장 — vi= 가 있으면 앞의 visitImg 가 먼저 (2026-12-26)
+    '진행 안내 — 해피홈케어', 'Progress | Happy Home Care',
+    '의뢰 접수부터 방문 확정까지, 지금 진행 상황을 한눈에 확인하세요.', 'From your request to a confirmed visit — see your progress at a glance'],
   [/^\/points(\.html)?$/i, 'points',
     '해피포인트 · Happy Point | Happy Home Care', 'Happy Point | Happy Home Care',
     '이용할수록 쌓이는 해피포인트', 'Earn points every time you use our service'],
@@ -222,8 +225,8 @@ export async function onRequestGet(context){
   //    단축 주소 → 그림 정보는 바뀌지 않으므로, 한 번 찾은 결과를 Cloudflare 캐시(7일)와 메모리에 보관해
   //    다음부터는 데이터베이스를 거치지 않고 바로 응답합니다. (관리자 화면이 주소를 만들 때 미리 한 번 열어 둡니다)
   let m = MEMO.get(k) || null;
-  //    그림·문구 규칙을 바꾸면 v 숫자를 올리세요 — 이미 보낸 링크도 예전 보관분 대신 새로 찾습니다 (2026-12-26 v=3)
-  const ckey = new Request(url.origin + '/__r_meta?k=' + encodeURIComponent(k) + '&v=3');
+  //    그림·문구 규칙을 바꾸면 v 숫자를 올리세요 — 이미 보낸 링크도 예전 보관분 대신 새로 찾습니다 (2026-12-26 v=4)
+  const ckey = new Request(url.origin + '/__r_meta?k=' + encodeURIComponent(k) + '&v=4');
   if (!m) { try { const c = await caches.default.match(ckey); if (c) m = await c.json(); } catch (_) {} }
   if (!m) {
     try {
