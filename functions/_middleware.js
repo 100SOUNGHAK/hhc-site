@@ -53,6 +53,16 @@ export const EN = {
   'joint':     ['og-joint-en.jpg', 'Joint Membership — join together, reach a higher tier', 'Join a Gold-or-above package with family, neighbours or friends. Same benefits for everyone; the credit is split for each to use.'],   // joint-en.html 과 같은 문구
   'track':     ['og-track-en.jpg', 'Track Your Technician | Happy Home Care', 'See the live location and estimated arrival time.'],   // 🚐 기사님 위치 — 영어 발송 문구가 lang=en 을 붙임 (2026-12-26)
   'home':      ['og-home-en.jpg', 'Happy Home Care | Air-con & Appliance Cleaning Specialists – HAPPY WORKS SERVICES', 'Professional air-con and home appliance cleaning, installation and repair by HAPPY WORKS SERVICES SDN. BHD., a registered Malaysian company.'],
+  // 나머지 안내 화면 (2026-12-26) — 할인율·금액은 관리자 화면에서 바뀔 수 있어 되도록 적지 않음
+  'draw':      ['og-draw-en.jpg', '🎯 Happy Home Care Lucky Wheel — every slot wins!', 'Spin the wheel for service discounts and free services. Use your prize coupon when you book.'],   // e= 가 있으면 위의 drawMeta 가 먼저
+  'xmas-event': ['og-draw-xmas-en.jpg', '🎄 Happy Home Care Year-End Lucky Spin — every spin wins', 'Our year-end & Christmas thank-you event. Once your service payment is completed, we send your Lucky Spin link by WhatsApp. See the prizes and how to join.'],
+  'curtain':   ['og-curtain-en.jpg', 'More than just a steam spray — 3-step on-site curtain wash | Happy Home Care', 'Hot-steam pre-treatment, special detergent, then a wet main wash with hot water and steam. Your curtains stay up and we finish the same day.'],
+  'group':     ['og-group-en.jpg', 'Book with your neighbours, save more | Happy Home Care', 'One person books for everyone and each household pays separately. Can be combined with this month’s discount.'],
+  'rental':    ['og-rental-en.jpg', 'Washer & Dryer Rental — for Gold-tier package members and above | Happy Home Care', 'Start with a deep-cleaned machine, with a free deep clean every 6 months. Monthly rent is deducted from your package balance.'],
+  'pricing':   ['og-prices-en.jpg', 'Service Pricing | Happy Home Care', 'Only what you need, at a transparent price. Prices by service, extra charges and warranty.'],
+  'ac-3d-scope': ['og-3d-scope.jpg', 'What each cleaning takes apart, in 3D | Happy Home Care', 'Basic · chemical · steam · semi and full overhaul — see in 3D how far we take the unit apart and how we clean it.'],   // 그림에 글자 없음 — 한/영 공용
+  'coupon-info': ['og-voucher-en.jpg', 'Gift Voucher / Discount Coupon Guide | Happy Home Care', 'How to use your gift voucher or discount coupon.'],
+  'estimate':  ['og-calc-en.jpg', 'Quick price calculator | Happy Home Care', 'Pick your items and see the estimate instantly'],
   'event':     ['og-event-now-en.jpg', 'This Month’s Offers | Happy Home Care', 'See the special prices running now and the offer terms. Discounts are applied automatically when you book.'],   // 달·할인율 없는 그림이라 매달 그대로 씁니다
 };
 
@@ -176,7 +186,7 @@ export async function onRequest(context){
     o.headers.set('X-Robots-Tag', 'noindex, nofollow, noarchive');
     return o;
   }
-  const m = /^\/([a-z-]+?)(\.html)?$/.exec(url.pathname);
+  const m = /^\/([a-z0-9-]+?)(\.html)?$/.exec(url.pathname);
   const key = m && m[1];
   // 문서 화면: 주소에 ?…가 없을 때(관리자 앱이 여는 인보이스·계약 화면)만 지문을 붙입니다 — 고객 링크는 그대로
   // 🎯 룰렛 이벤트 링크(/draw?e=…) — 이벤트 이름 · 최고 경품 · 연말 테마 그림으로 (2026-12-14)
