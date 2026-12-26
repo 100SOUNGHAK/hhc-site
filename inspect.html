@@ -1896,6 +1896,7 @@ function inEnTx(s){
   // 「1호기 · 로비」처럼 구분자로 나뉜 문구는 조각마다 통째 사전을 먼저 봅니다
   v=v.split(/(\s*[·,/]\s*)/).map(function(seg){var k=seg.trim();return (k&&IN_EN_PHRASE[k])?seg.replace(k,IN_EN_PHRASE[k]):seg;}).join('');
   IN_EN_WORD.forEach(function(d){v=v.split(d[0]).join(d[1]);});
+  v=v.replace(/([Rr]oom|Kitchen|Study|Office|Hallway|Balcony|Entrance|Dining|Shop|Storage|Lobby)(?=\d)/g,'$1 ');   /* 안방2 → Master Bedroom 2 · 방1-2 → Room 1-2 */
   v=v.replace(/\s{2,}/g,' ').trim();
   return inHasKo(v)?'':v;   // 반쪽 번역은 쓰지 않습니다
 }
@@ -3121,8 +3122,25 @@ function collectU(u){
 }
 var SELU={},PU={};
 /* 메모 한 줄이 이 에어컨 이야기인지: 에어컨 번호(A1) · 위치 이름(거실1, 1호기 · 로비 …)이 들어 있으면 (2026-12-24 영문 화면에서도 메모 원문과 견주도록 적은 위치 이름 그대로) */
-function unitHit(line,u){var s=String(line).replace(/\s+/g,'');var tk=[u.label].concat((flMulti()&&HHCFloor.toks(u.c&&u.c.loc,DATA.floorplan,U.map(function(x){return x.c&&x.c.loc;})))||String((u.c&&u.c.loc)||unitName(u)||'').split(/[·,\/()\s\-]+/)).map(function(t){return String(t||'').replace(/\s+/g,'');}).filter(function(t){return t.length>=2;});
-  return tk.some(function(t){return s.indexOf(t)>-1;});}
+function unitHit(line,u){return locHit(line,{label:u.label,loc:(u.c&&u.c.loc)||unitName(u)},U.map(function(x){return {label:x.label,loc:(x.c&&x.c.loc)||unitName(x)};}),flMulti()?DATA.floorplan:null);}
+/* loc2:start ── 한 방에 에어컨이 둘 이상일 때(안방 · 안방2, 방1 · 방1-2) 글 속의 이름이 어느 에어컨인지 (2026-12-26). inspect.html 과 inspect-admin.html 에 글자까지 똑같이 들어 있음 — 한쪽을 고치면 양쪽
+   L = 이 보고서의 에어컨 [{label,loc}] · u = 그 가운데 하나 · plan = 층이 여럿인 배치도일 때만 뜻이 있음
+   이름 뒤에 숫자만 더 붙은 에어컨이 함께 있을 때만 구별함: 「안방2: 누설」은 안방이 아니고, 「안방 25도」 · 「안방 2개월」은 안방2 가 아님. 「안방 2대」는 둘 다. 그런 짝이 없는 보고서는 예전과 똑같이 글자가 들어 있는지만 봄 */
+function locToks(x,L,plan){
+  var q=function(t){return String(t||'').replace(/\s+/g,'');},l=String(x.loc||''),w=plan&&window.HHCFloor?HHCFloor.toks(l,plan,L.map(function(z){return z.loc;})):null,m;
+  if(!w){m=/^(.*\d)-\d{1,2}$/.exec(q(l));w=m&&L.some(function(z){return q(z.loc)===m[1];})?[l]:l.split(/[·,\/()\s\-]+/);}   /* 방1-2: 방1 이 함께 있으면 「방1」로 쪼개지 않음 */
+  return [x.label].concat(w).map(q).filter(function(t){return t.length>=2;});}
+function locHit(line,u,L,plan){
+  var s=String(line==null?'':line),z=s.replace(/\s+/g,''),O=[];L.forEach(function(x){if(x.label!==u.label)O=O.concat(locToks(x,L,plan));});
+  function rx(t){return t.split('').map(function(c){return c.replace(/[.*+?^${}()|[\]\\]/g,'\\$&');}).join('\\s*').replace(/\\s\*-\\s\*/g,'-');}
+  function num(b,d){return d.charAt(0)==='-'?rx(b+d)+'(?!\\d)':rx(b)+'(?:'+d+'(?!\\d|\\.\\d|층|대(?![가-힣]))|\\s+'+d+'(?=에어컨|[^\\d가-힣A-Za-z℃°%.]|\\.(?!\\d)|$))';}   /* 붙여 적은 안방2, 띄어 적은 「안방 2: 」 · 「안방 2 에어컨」 */
+  return locToks(u,L,plan).some(function(t){
+    if(t===u.label)return z.indexOf(t)>-1;
+    var big=O.filter(function(o){return o!==t&&o.indexOf(t)===0&&/^(?:-?\d+|층)$/.test(o.slice(t.length));}),sm=O.filter(function(o){return t!==o&&t.indexOf(o)===0&&/^-?\d+$/.test(t.slice(o.length));})[0],x=s,d=sm&&t.slice(sm.length);
+    if(!big.length&&!sm)return z.indexOf(t)>-1;
+    big.sort(function(a,b){return b.length-a.length;}).forEach(function(o){var e=o.slice(t.length);x=x.replace(new RegExp(e==='층'?rx(o):num(t,e),'g'),'\u0001');});
+    return new RegExp(sm?num(sm,d)+(d.charAt(0)==='-'?'':'|'+rx(sm)+'\\s*[2-9]\\s*대(?![가-힣])'):rx(t)+(/\d$/.test(t)?'(?!\\d)':'')).test(x);});}
+/* loc2:end */
 /* 메모 문구로 심각도: 불량 · 고장 · 누설 · 파손 … = 정비 필요, 그 밖 = 주의 */
 /* 2026-12-04 메모 심각도: 문제 낱말 = 정비 필요 · 「사용상 지장 없음 · 사용 가능 · 경미 · 관찰 · 추후」가 붙으면 주의(관찰 요망) · 문제 낱말 없이 「이상 없음 · 정상 · 양호」 = 양호 */
 function sevOf(s){s=String(s||'');
