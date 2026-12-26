@@ -189,8 +189,8 @@ QR이 미리 그려진 SVG(`qrKo`, `qrEn`)로 코드에 박혀 있다. 주소 �
 `bookings`(customer_name, booking_date/time, status: waiting/booked/confirmed) · `quotes` · `memos`(수리요청: name, req_date, visit_date, status: pending/contacted/done) ·
 `schedules` · `settings/{points,kakao,insp_phrases}` ·
 `insp_follow`(출장점검·수리 처리 기록, 문서ID=보고서ID, fu{st: sent/skip, ch: W/K, lang, at, by}, rv{bk 예약ID, at, by}, updated_at. 관리자만 — 고객 창구 `functions/api` 에서 읽지 말 것, 2026-12-25) ·
-`floorplans`(집 배치도 보관함, 문서ID=콘도키(영문·숫자·한글만 대문자), name, plans{pid:{name, sqft, rooms[], off, pins?}}, units{동호수키:{pid, flip, pins}}. 네모가 아닌 방은 rooms 에 모양 글자 `s`(11장 「방 다각형」). 직접 넣은 벽·문·창문과 지운 벽은 글자 칸 `b`(11장 「벽·문·창문」·「벽 지우기·긴 문」). 방과 핀의 `f` = 층(없으면 1층, 0 지하, 2, 3, 9 다락 — `HHCFloor.FK/FE`). 핀의 `k` = 에어컨 종류(`wall` 벽걸이형·`duct` 매립천정형·`cas` 천정형, `HHCFloor.KIND`), 직원이 정한 핀에만 있고 없으면 벽걸이형. 관리자 화면만 읽고 씀.
-  점검보고서의 에어컨별 종류는 `inspections.equipments[].acs[].type`(글자, 고른 경우에만) 한 곳 — 없으면 묶음 `equipments[].type`. `inspections.floorplan.pins` 에는 종류를 넣지 않음) ·
+`floorplans`(집 배치도 보관함, 문서ID=콘도키(영문·숫자·한글만 대문자), name, plans{pid:{name, sqft, rooms[], off, pins?, outs?}}, units{동호수키:{pid, flip, pins, outs?}}. 네모가 아닌 방은 rooms 에 모양 글자 `s`(11장 「방 다각형」). 직접 넣은 벽·문·창문과 지운 벽은 글자 칸 `b`(11장 「벽·문·창문」·「벽 지우기·긴 문」). 방과 핀의 `f` = 층(없으면 1층, 0 지하, 2, 3, 9 다락 — `HHCFloor.FK/FE`). 핀의 `k` = 에어컨 종류(`wall` 벽걸이형·`duct` 매립천정형·`cas` 천정형, `HHCFloor.KIND`), 직원이 정한 핀에만 있고 없으면 벽걸이형. `outs` = 실외기 `[{x, y, f?, m? 멀티면 true, ac? 연결된 에어컨의 설치 위치 이름[]}]`(있을 때만, 11장 「실외기 놓기」). 관리자 화면만 읽고 씀.
+  점검보고서의 에어컨별 종류는 `inspections.equipments[].acs[].type`(글자, 고른 경우에만) 한 곳 — 없으면 묶음 `equipments[].type`. `inspections.floorplan.pins` 에는 종류를 넣지 않음. 보고서의 실외기는 `inspections.floorplan.outs` — 모양은 같고 `ac` 만 번호 `A1`…) ·
 `promos`(문서ID=`YYYY-MM`, status: live/draft, from·to, emoji, title_ko/en·head·sub(비우면 자동 문구), items[]{it 품목, m 방식, q 최소수량, kind price특가/off할인액/pct할인율, val, best}, min_on·min_charge, notes[], **disp**{t_ko,t_en,c_ko,c_en} = 전자명함용 요약, 관리자 저장 시 자동 생성)
 
 - 고객 매칭 규칙: 이름 정규화(`공백 제거·소문자`) + 별칭(aliases) + 전화번호 뒷자리. 수동 연결은 `ca_link`/`ca_links` 필드.
@@ -389,6 +389,11 @@ QR이 미리 그려진 SVG(`qrKo`, `qrEn`)로 코드에 박혀 있다. 주소 �
 「형식」만 바꿔도 보관함에 저장(대표님 지시): 고르는 순간이 아니라 **보고서 저장이 성공한 뒤** 그 집의 `k` 만 씀(m59 `kindsReady`·`kindsPlan`·`kindsSave`, `__fpdb.kinds` 트랜잭션). 같은 배치도(pid)를 쓰는 같은 집일 때만, 핀 자리·이름은 안 건드림. 기본 위치를 쓰던 집은 기본 위치를 그 집 것으로 옮겨 적고 `plans.*.pins` 는 그대로 둠. 실패해도 보고서 저장은 성공.
 고르지 않으면 벽걸이형(대표님 지시): `k` 없음 = 벽걸이형(`HHCFloor.KIND0`)으로 보이기만 하고 `k` 를 저절로 써 넣지 않음. 점검보고서에서 직원이 대수를 넣을 때 「형식」이 비어 있으면 「벽걸이형」을 채움(불러올 때는 안 채움, `addEquip` 의 `typeDef`).
 설비 줄(`acs`)이나 핀을 새로 만들어 담는 코드를 고칠 때 `type`·`k` 를 빠뜨리지 말 것. ⚠️ `?v=20261225a` 이전에 열어 둔 화면에서 저장하면 `k`·`type` 이 지워질 수 있으니 새로고침. PDF 분해 그림(`diagram`)도 종류별(카세트·덕트는 `indoorK`, 벽걸이·그 밖은 예전 그림 글자 그대로). 번호 1~10 은 `ORDER` 차례이고 PDF 에서 1.8배로 커지므로 번호 자리는 서로 36 이상 떨어뜨릴 것.
+
+**실외기 놓기 · 멀티 실외기 (12/26)** — 배치도에 실외기를 놓음(m59 「실외기 놓기」, 보관함 「에어컨 위치」의 같은 단추). 방 안과 바깥벽 바로 밖(벽에서 .9칸, x·y 가 0보다 작거나 판보다 클 수 있음 → `at`·`roomAt` 에 넘기지 말고 `outRoom`) 둘 다. 종류는 일반(1대 연결)·멀티(`m`, 여러 대). 에어컨 한 대는 실외기 한 대에만.
+자료는 에어컨 핀과 따로 `outs` 칸, 한 대도 없으면 칸을 만들지 않음. 읽기·이름·연결·고르기 상자는 모두 `hhc-floorplan.js` 의 `outsIn`·`outsOf`·`outsTo`·`outsLib`/`outsJoin`/`outsName`·`outTap`·`outKind`·`outBox` 한 곳. 연결은 보고서에서는 번호(A1), 보관함에서는 위치 이름이라 옮길 때 꼭 `outsName`/`outsJoin` 을 거칠 것.
+작성 화면은 설비 줄을 따라가므로(`relink`) 에어컨을 지우거나 위치를 바꿔도 연결이 다른 에어컨으로 가지 않음. 보관함의 `outs` 는 직원이 실외기를 바꾼 때만 씀(집에 없으면 배치도 기본 위치 것을 씀 → 기본 위치에 실외기가 있는 집은 모두 지워도 다음 보고서에 다시 나옴).
+실외기 측정값·설비 카드·상태 계산과는 잇지 않음. 고객 화면은 회색 네모 표시(누르는 단추 아님)와 아래 설명 줄. 실외기가 없는 배치도의 그림은 예전과 글자까지 같아야 함. ⚠️ `?v=20261226a` 이전에 열어 둔 화면에서 저장하면 `outs` 가 지워질 수 있으니 새로고침.
 
 **한 방에 에어컨 2대 이상 (12/26)** — 점검보고서 배치도(m59)도 보관함처럼 이미 에어컨이 있는 방에 놓으면 다음 번호(안방2·방1-2)로 놓음(`nameFor(…, true)`). 놓여 있던 핀을 옮긴 때만 「A3과 위치 바꾸기」 단추로 예전처럼 서로 바꿈.
 글 속의 이름이 어느 에어컨인지는 `locHit`(`loc2:start~end`)로만 볼 것 — 「안방2: 누설」이 안방에 붙지 않게. `inspect.html`·`inspect-admin.html` 에 똑같이 들어 있으니 **한쪽을 고치면 양쪽**.
