@@ -51,6 +51,7 @@ export const EN = {
   'welcome':   ['og-contract-en.jpg', 'Thank you for joining Happy Membership | Happy Home Care', 'Check your contract details and member benefits, and view your contract below.'],
   'request':   ['og-reqform-en.jpg', 'Service Request Form', 'About a minute, no sign-up needed · Instant price in the calculator · We will suggest available visit dates.'],   // request-en.html 과 같은 문구
   'joint':     ['og-joint-en.jpg', 'Joint Membership — join together, reach a higher tier', 'Join a Gold-or-above package with family, neighbours or friends. Same benefits for everyone; the credit is split for each to use.'],   // joint-en.html 과 같은 문구
+  'event':     ['og-event-now-en.jpg', 'This Month’s Offers | Happy Home Care', 'See the special prices running now and the offer terms. Discounts are applied automatically when you book.'],   // 달·할인율 없는 그림이라 매달 그대로 씁니다
 };
 
 // ─────────────────────────────────────────────────────────────────────────────
