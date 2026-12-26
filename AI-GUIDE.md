@@ -2,7 +2,7 @@
 
 > 이 문서를 ChatGPT 등 다른 AI에게 그대로 붙여넣으면, 이 프로젝트의 구조와 규칙을
 > 이해한 상태에서 작업을 시작할 수 있습니다. **여기 적힌 규칙을 어기는 수정은
-> 실서비스 화면을 깨뜨립니다.** 마지막 갱신: 2026-12-25
+> 실서비스 화면을 깨뜨립니다.** 마지막 갱신: 2026-12-26
 
 ---
 
@@ -183,7 +183,7 @@ QR이 미리 그려진 SVG(`qrKo`, `qrEn`)로 코드에 박혀 있다. 주소 �
 
 `customers`(고객 원장: name, phone, aliases[], member 등급, ca_ch 연락경로, pt_used/pt_adj/pt_ovr 포인트) ·
 `invoices`(id=INV번호, customer{name,phone}, items[], status: billing/paid/overdue, creditUse, pointUse, **files[] 첨부**) ·
-`inspections`(client, phone, type: inspect/dispatch/install/washer, results[], coolUnits[], workVideos[], pastFix[{d,l,loc,s,w,*_en}](dispatch 에서 켰을 때만). install: products[]·coolTests[]·refrigTests[]·installLeaks[] 의 줄은 `loc`(위치 이름)이 같으면 한 에어컨. washer: checklist[{key,result ok/bad}]·eval(빈칸=점검표대로)·wProblems[]) ·
+`inspections`(client, phone, type: inspect/dispatch/install/washer, results[], coolUnits[], workVideos[], pastFix[{d,l,loc,s,w,*_en}](dispatch 에서 켰을 때만). install: products[]·coolTests[]·refrigTests[]·installLeaks[] 의 줄은 `loc`(위치 이름)이 같으면 한 에어컨 · testPower/testNoise ok/bad/na · refrigTests[].photoSet{nameplate,pressure,current,vacuum,leakIn,leakOut}(에어컨별 이름 붙은 사진 1장씩) · testNote_en·addr_en·products[].loc_en/cap_en·materials[].name_en/qty_en·installLeaks[].label_en/loc_en·coolTests/refrigTests[].loc_en(저장할 때 번역). washer: checklist[{key,result ok/bad/na}](na=확인 안 함, 주방후드는 ok/bad 만)·eval(빈칸=점검표대로)·wProblems[]) ·
 `contracts`(name, package_id, amount_paid, usage_history JSON) · `coupons`(name 구매자, receiver, code, type: gift/discount, status) ·
 `bookings`(customer_name, booking_date/time, status: waiting/booked/confirmed) · `quotes` · `memos`(수리요청: name, req_date, visit_date, status: pending/contacted/done) ·
 `schedules` · `settings/{points,kakao,insp_phrases}` ·
@@ -338,17 +338,23 @@ QR이 미리 그려진 SVG(`qrKo`, `qrEn`)로 코드에 박혀 있다. 주소 �
 - 사장님 안내: 압축을 푼 뒤 **폴더가 아니라 파일들을 선택해서** GitHub에 올린다.
   zip 파일 자체를 올리지 않는다.
 
-## 11. 최근 완료된 주요 작업 (마지막 정리 2026-12-25)
+## 11. 최근 완료된 주요 작업 (마지막 정리 2026-12-26)
 
 > 위에서부터 최신순. 자세한 내용은 `git log` 를 볼 것. 8~10월 작업은 대부분 파일 업로드로 올라가
 > 커밋 기록에 설명이 없다(10월 프로모션은 13장).
 
-### 2026-12 (12/01~12/25)
+### 2026-12 (12/01~12/26)
+
+**설치 · 세탁기 보고서에 확인 안 함 · 에어컨별 사진 · 저장할 때 번역 (12/26)** — `inspect-admin.html`(m61 + 원본 입력 칸), `inspect.html`, `install.html`·`washer.html`(`?design=old`). 새 컬렉션·규칙·서버 변경 없음.
+· 확인 안 함: 세탁기/건조기 `checklist[].result`, 설치 `testPower`·`testNoise` 에 값 `na`. 누르지 않은 항목과 값이 비어 있는 예전 항목도 `na`(예전 `ok` 는 그대로 정상). **읽을 때 「ok 가 아니면 이상」「bad 가 아니면 정상」으로 쓰지 말 것** — 세 가지를 모두 구분. `na` 가 있으면 고객 화면 결론은 「확인한 n개 항목은 정상」이고 확인하지 않은 것을 따로 적음(「모두 정상」·안심 문구 없음). 주방후드는 같은 입력 칸을 쓰지만 예전처럼 ok/bad 두 가지.
+· 에어컨별 사진 6칸: `refrigTests[].photoSet`(명판·냉매 보유량·소비전류·배관 진공작업·기밀검사 실내기 측/실외기 측, 칸마다 주소 1개). 칸 이름은 작성 화면 `UNIT_SHOTS`, 고객 화면 `SHOT`(세 파일) — **칸을 더하거나 이름을 바꾸면 네 곳을 같이.** `refrigTests[].photos`(그 밖의 측정 사진)와 전체용 `installLeakPhotos`·`vacuumPhotos` 는 예전 그대로이고, 새 작성 화면에서 전체용 칸은 사진이 있을 때나 「공통 사진」을 눌렀을 때만 보임. 사진을 넣어도 누설 결과는 바뀌지 않음(「안 함」이면 알려 주기만).
+· 저장할 때 번역: `translateInstallData()` — 고객 영어 화면에 나가는 한국어 칸마다 `_en`. 저장할 때마다 지우고 새로 만들고, 못 받으면(8초 한도) 비워 두고 저장은 그대로 → 고객 화면이 볼 때 번역. 고객 이름·모델명은 보내지 않음.
+· 고친 것: 냉방·냉매 줄이 10개를 넘으면 1번 줄 사진이 10번 줄에도 붙던 것.
 
 **설치 · 세탁기/건조기 보고서 새 디자인 (12/25)** — type `install`·`washer`(productType `top`|`front`|`dryer`)도 점검보고서와 같은 v5 · m58. 새로 저장하는 필드 없음. 주방후드·커튼은 그대로.
 · 고객 화면은 `inspect.html` 한 곳이 그림(`#v5js` 「⑨」 묶음, `IW`·`L7`). `install.html`·`washer.html` 은 head 의 한 줄이 쿼리·해시를 그대로 붙여 `inspect?pg=install|washer` 로 넘기고, 넘어온 화면이 주소를 다시 `/install`·`/washer` 로 돌려 놓음 → **이미 보낸 링크·QR·링크 미리보기(og)는 그대로. 두 파일을 지우거나 og 를 옮기지 말 것.** `?design=old` 는 넘기지 않고 그 파일의 예전 화면. 그 한 줄을 지우면 예전으로 돌아감.
 · 작성 화면은 `inspect-admin.html` m61 블록(틀·시트·보내기 창은 m58·m48 것을 씀, `window.__m58kit`). 설치는 에어컨 한 대 창에서 위치·온도·누설·냉매·제품을 함께 넣으면 네 표에 **같은 위치 이름**의 줄로 저장되고, 고객 화면은 그 이름으로 다시 묶음(이름이 비면 `AC 1` 식 임시 이름). 세탁기는 점검 항목을 「이상」으로 누르면 사진·메모 창이 바로 뜸.
-· 결론 문장은 저장하지 않고 `iw7:core` 묶음(`IW7`)이 계산 — 두 파일에 글자까지 같은 코드라 **한쪽을 고치면 다른 쪽에 그대로 붙여 넣을 것**. 누설·12° 미만·기준을 벗어난 값·가동 불량·이상 항목이 있으면 「마쳤습니다」만 말하지 않고, 재지 않은 온도는 「기록이 없다」고 말함.
+· 결론 문장은 저장하지 않고 `iw7:core` 묶음(`IW7`)이 계산 — 두 파일에 글자까지 같은 코드라 **한쪽을 고치면 다른 쪽에 그대로 붙여 넣을 것**. 누설·12° 미만·기준을 벗어난 값·가동 불량·이상 항목이 있으면 「마쳤습니다」만 말하지 않고, 확인하지 않은 항목·재지 않은 온도는 「기록이 없다」고 말함.
 
 **출장점검 · 수리 뒤에 할 일 3가지 (12/25)** — `inspect-admin.html` m60 블록(+ 「m60」 주석 줄들, 모듈의 `window.__dkdb`), 고객 화면은 `inspect.html` `past6()`. 모두 type `dispatch` 에만. 고객에게 자동으로 보내는 것은 없음.
 · 백업(12/25): `backup-admin.html` 에 `insp_follow`·`floorplans` 추가. 새 컬렉션을 만들면 이 화면의 `GROUPS` 에도 한 줄 넣을 것.
