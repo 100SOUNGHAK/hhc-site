@@ -7,12 +7,14 @@
 //
 //  · 견적서·인보이스·계약서·예약서·마이페이지·상품권·결제 계좌·작업방문등록·
 //    출장점검·적립포인트 → 문서별 그림(og-*.jpg, 1200×630, 한/영 공용)
-//  · 그 밖의 우리 화면(보고서·멤버십·공동계약 안내장 등) → 그 화면의 미리보기 태그를 그대로 이어받음
+//  · 점검·설치·세탁기·후드·커튼/쇼파 보고서의 영어 링크 → 영어 그림·제목 (표는 _middleware.js 의 REPORT_EN, 2026-12-26)
+//  · 그 밖의 우리 화면(한국어 보고서·멤버십·공동계약 안내장 등) → 그 화면의 미리보기 태그를 그대로 이어받음
 //  · 조회 실패·키 없음 → 예전 r.html 그대로 (이동 기능은 r.html 이 /api/r 로 따로 처리)
 //
 //  이 파일은 미리보기 태그만 바꿉니다. 이동·보안 동작은 r.html · /api/r.js 그대로입니다.
 // ─────────────────────────────────────────────────────────────────────────────
 import { queryEq } from './api/_lib/fs.js';
+import { REPORT_EN } from './_middleware.js';   // 📋 보고서 영어 미리보기 문구 (2026-12-26)
 import { visitImg } from './api/_lib/vimg.js';
 import { drawMeta } from './api/_lib/drawog.js';   // 🎯 룰렛 이벤트 링크 미리보기 (2026-12-14)   // 날짜·분이 찍힌 그림 (2026-11-21)
 
@@ -193,6 +195,12 @@ async function metaFor(env, origin, target){
     if (re.test(t.pathname)) return { title: en ? te : tk, desc: en ? de : dk,
       image: `${SITE}/og-${img}${en ? '-en' : ''}.jpg`, w: '1200', h: '630' };   // 영어 발송은 영어 그림(og-*-en.jpg)
   }
+  // 📋 보고서 다섯 화면 — 화면 머리글이 한국어뿐이라, 영어 링크는 영어 그림·제목으로 (2026-12-26)
+  const rp = en && /^\/(inspect|install|washer|hood|fabric)(\.html)?$/i.exec(t.pathname);
+  if (rp) {
+    const [img, title, desc] = REPORT_EN[rp[1].toLowerCase()];
+    return { title, desc, image: `${SITE}/${img}`, w: '1200', h: '630' };
+  }
   const m = await pageMeta(env, origin, t.pathname);
   if (!m || /icon-512\.png$/.test(m.image || '')) return m && m.title ? { ...m, image: '' } : null;
   return m;
@@ -211,7 +219,8 @@ export async function onRequestGet(context){
   //    단축 주소 → 그림 정보는 바뀌지 않으므로, 한 번 찾은 결과를 Cloudflare 캐시(7일)와 메모리에 보관해
   //    다음부터는 데이터베이스를 거치지 않고 바로 응답합니다. (관리자 화면이 주소를 만들 때 미리 한 번 열어 둡니다)
   let m = MEMO.get(k) || null;
-  const ckey = new Request(url.origin + '/__r_meta?k=' + encodeURIComponent(k));
+  //    그림·문구 규칙을 바꾸면 v 숫자를 올리세요 — 이미 보낸 링크도 예전 보관분 대신 새로 찾습니다 (2026-12-26 v=2)
+  const ckey = new Request(url.origin + '/__r_meta?k=' + encodeURIComponent(k) + '&v=2');
   if (!m) { try { const c = await caches.default.match(ckey); if (c) m = await c.json(); } catch (_) {} }
   if (!m) {
     try {
