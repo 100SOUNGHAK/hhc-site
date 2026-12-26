@@ -51,6 +51,8 @@ export const EN = {
   'welcome':   ['og-contract-en.jpg', 'Thank you for joining Happy Membership | Happy Home Care', 'Check your contract details and member benefits, and view your contract below.'],
   'request':   ['og-reqform-en.jpg', 'Service Request Form', 'About a minute, no sign-up needed · Instant price in the calculator · We will suggest available visit dates.'],   // request-en.html 과 같은 문구
   'joint':     ['og-joint-en.jpg', 'Joint Membership — join together, reach a higher tier', 'Join a Gold-or-above package with family, neighbours or friends. Same benefits for everyone; the credit is split for each to use.'],   // joint-en.html 과 같은 문구
+  'track':     ['og-track-en.jpg', 'Track Your Technician | Happy Home Care', 'See the live location and estimated arrival time.'],   // 🚐 기사님 위치 — 영어 발송 문구가 lang=en 을 붙임 (2026-12-26)
+  'home':      ['og-home-en.jpg', 'Happy Home Care | Air-con & Appliance Cleaning Specialists – HAPPY WORKS SERVICES', 'Professional air-con and home appliance cleaning, installation and repair by HAPPY WORKS SERVICES SDN. BHD., a registered Malaysian company.'],
   'event':     ['og-event-now-en.jpg', 'This Month’s Offers | Happy Home Care', 'See the special prices running now and the offer terms. Discounts are applied automatically when you book.'],   // 달·할인율 없는 그림이라 매달 그대로 씁니다
 };
 
@@ -205,6 +207,8 @@ export async function onRequest(context){
     .on('meta[property="og:image"], meta[name="twitter:image"]', set(`${SITE}/${img}`))
     .on('meta[property="og:image:width"]', set('1200'))
     .on('meta[property="og:image:height"]', set('630'))
+    .on('meta[property="og:image:alt"]', set(title))
+    .on('meta[property="og:url"]', set(`${SITE}/${key}?lang=en`))   // 페이스북 등은 이 주소를 다시 읽으므로 영어 주소로
     .on('meta[property="og:image:type"]', set('image/jpeg'))   // 표의 그림은 모두 jpg
     .on('meta[property="og:locale"]', set('en_US'))
     .on('meta[property="og:site_name"]', set('Happy Home Care'))

@@ -225,8 +225,8 @@ export async function onRequestGet(context){
   //    단축 주소 → 그림 정보는 바뀌지 않으므로, 한 번 찾은 결과를 Cloudflare 캐시(7일)와 메모리에 보관해
   //    다음부터는 데이터베이스를 거치지 않고 바로 응답합니다. (관리자 화면이 주소를 만들 때 미리 한 번 열어 둡니다)
   let m = MEMO.get(k) || null;
-  //    그림·문구 규칙을 바꾸면 v 숫자를 올리세요 — 이미 보낸 링크도 예전 보관분 대신 새로 찾습니다 (2026-12-26 v=5)
-  const ckey = new Request(url.origin + '/__r_meta?k=' + encodeURIComponent(k) + '&v=5');
+  //    그림·문구 규칙을 바꾸면 v 숫자를 올리세요 — 이미 보낸 링크도 예전 보관분 대신 새로 찾습니다 (2026-12-26 v=6)
+  const ckey = new Request(url.origin + '/__r_meta?k=' + encodeURIComponent(k) + '&v=6');
   if (!m) { try { const c = await caches.default.match(ckey); if (c) m = await c.json(); } catch (_) {} }
   if (!m) {
     try {
