@@ -175,6 +175,11 @@ async function metaFor(env, origin, target){
     return { title: en ? 'Could We Move Your Visit? | Happy Home Care' : '방문 일정 변경 동의 요청 | Happy Home Care',
       desc: en ? 'Pick a new date and tap Agree, or keep your current booking' : '새 일정에 동의하시면 바로 변경됩니다 · 어려우시면 기존 일정 유지',
       image: `${SITE}/og-change${en ? '-en' : ''}.jpg`, w: '1200', h: '630' };
+  // ⚖️ 최저청구금액 안내 · 진행/취소 고르기 (2026-12-27)
+  if (/^\/mincharge(\.html)?$/i.test(t.pathname))
+    return { title: en ? 'Minimum Charge Notice | Happy Home Care' : '최저청구금액 안내 | Happy Home Care',
+      desc: en ? 'Check the amount, then choose to proceed or cancel your request' : '금액을 확인하고 의뢰를 진행하실지 취소하실지 골라 주세요',
+      image: `${SITE}/og-fees${en ? '-en' : ''}.jpg`, w: '1200', h: '630' };
   // 🙏 고객 요청 취소 안내장 (w=c · 2026-12-21)
   if (/^\/closed(\.html)?$/i.test(t.pathname) && t.searchParams.get('w') === 'c') {
     const bk = t.searchParams.get('t') === 'b';
@@ -225,8 +230,8 @@ export async function onRequestGet(context){
   //    단축 주소 → 그림 정보는 바뀌지 않으므로, 한 번 찾은 결과를 Cloudflare 캐시(7일)와 메모리에 보관해
   //    다음부터는 데이터베이스를 거치지 않고 바로 응답합니다. (관리자 화면이 주소를 만들 때 미리 한 번 열어 둡니다)
   let m = MEMO.get(k) || null;
-  //    그림·문구 규칙을 바꾸면 v 숫자를 올리세요 — 이미 보낸 링크도 예전 보관분 대신 새로 찾습니다 (2026-12-26 v=7)
-  const ckey = new Request(url.origin + '/__r_meta?k=' + encodeURIComponent(k) + '&v=7');
+  //    그림·문구 규칙을 바꾸면 v 숫자를 올리세요 — 이미 보낸 링크도 예전 보관분 대신 새로 찾습니다 (2026-12-27 v=8)
+  const ckey = new Request(url.origin + '/__r_meta?k=' + encodeURIComponent(k) + '&v=8');
   if (!m) { try { const c = await caches.default.match(ckey); if (c) m = await c.json(); } catch (_) {} }
   if (!m) {
     try {

@@ -42,6 +42,7 @@
 | `admin.html` | 계약서 작성 + 고객 보기(`?view=ID&mode=all`) + 서비스 이용내역 |
 | `coupon.html` | 고객용 상품권 보기 |
 | `booking.html` / `request.html` | 예약 신청서 / 서비스 의뢰 요청서 |
+| `mincharge.html` | 최저청구금액 안내 (`/mincharge?r=의뢰ID`) — 고객이 「진행」·「취소」를 고름. 자료는 `/api/mincharge`, 보내기는 의뢰관리 ⋮ (2026-12-27) |
 | `home.html` | **현재 홈페이지.** 가격정보 섹션 앵커는 `#pricing` |
 | `event.html` | **이달의 이벤트 안내장 (자동).** 관리자 화면 promo-admin에서 공개한 이번 달 프로모션을 그대로 그린다. 고객에게는 항상 `/event` 하나만 보내면 된다. 없으면 상시 혜택 안내 |
 | `draw.html` | **🎯 이벤트 룰렛 (2026-12-13).** `/draw` 진행 중 이벤트(링크 참여 = 이름+전화) · `/draw?e=ID&c=고객ID` 마이페이지 고객 참여 · `/draw?w=당첨ID` 당첨 1건 상세(발송 메시지 링크). 당첨은 서버 `functions/api/draw.js` 가 Firestore 트랜잭션으로 정함(수량·1인 횟수 보장). 마이페이지에는 `/api/my` 의 `draws`·`drawEv` 로 참여 카드·당첨 내역이 나온다. 공유 그림 `og-draw.jpg` |
@@ -193,6 +194,7 @@ QR이 미리 그려진 SVG(`qrKo`, `qrEn`)로 코드에 박혀 있다. 주소 �
   점검보고서의 에어컨별 종류는 `inspections.equipments[].acs[].type`(글자, 고른 경우에만) 한 곳 — 없으면 묶음 `equipments[].type`. `inspections.floorplan.pins` 에는 종류를 넣지 않음. 보고서의 실외기는 `inspections.floorplan.outs` — 모양은 같고 `ac` 만 번호 `A1`…. 설치보고서의 번호는 저장된 이름표가 아니라 `IW7.inst` 의 차례, 11장 「설치보고서에도 집 배치도」) ·
 `promos`(문서ID=`YYYY-MM`, status: live/draft, from·to, emoji, title_ko/en·head·sub(비우면 자동 문구), items[]{it 품목, m 방식, q 최소수량, kind price특가/off할인액/pct할인율, val, best}, min_on·min_charge, notes[], **disp**{t_ko,t_en,c_ko,c_en} = 전자명함용 요약, 관리자 저장 시 자동 생성)
 
+- `requests/{id}.min_offer`(최저청구금액 안내, 2026-12-27) = {id, state: open/agreed/declined/off, amt 실 서비스 이용금액, min 320, items(보낼 때의 `items` 사본), at, sent_at, sent_n, answered_at}. 고객이 답해도 의뢰의 `status` 는 그대로. 관리자 화면은 고객 답을 덮지 않게 `min_offer.칸` 으로 그 칸만 고침
 - 고객 매칭 규칙: 이름 정규화(`공백 제거·소문자`) + 별칭(aliases) + 전화번호 뒷자리. 수동 연결은 `ca_link`/`ca_links` 필드.
 - 고객정보 통합(HHCC 엔진): 이름/전화 수정 시 9개 컬렉션에 전파. customer-admin이 원장.
 
@@ -351,6 +353,11 @@ QR이 미리 그려진 SVG(`qrKo`, `qrEn`)로 코드에 박혀 있다. 주소 �
 · `hhc-floorplan.js`: `report(d, A, o)` 의 `o.off=[{label,name}]`(핀 모양 `off`). 없으면 그림이 예전과 똑같음. `?v=20261227a`.
 · 작성 화면(m59 `bare`): 노란 경고가 아니라 보통 안내. 「집 배치도」 줄은 놓인 핀을 모두 셈.
 · 설치보고서의 노란 「기록 없음」은 다른 것(온도를 안 잰 에어컨, 목록에도 있음) — 그대로.
+
+**최저청구금액 안내 · 진행/취소 (12/27)** — 의뢰관리 카드 ⋮ 「⚖️ 최저청구 안내 보내기」 → 금액 확인 창 → 저장 → 발송 창(`HHCMsg.mcAsk`). 고객은 `/mincharge` 에서 진행·취소를 고르고, 답은 카드 표시 + 관리자 앱 알림(`min_agree`·`min_decline`).
+· 의뢰 품목이 안내 뒤에 바뀌면 고객은 답할 수 없음(409 `items-changed`). 같은 품목인지 보는 규칙은 `functions/api/mincharge.js` `sameItems` 와 `request-admin.html` `mcSame` 두 곳이 같아야 함.
+· `request-admin.html` `MC_PRICES` 는 `request.html` `CALC_PRICES` 의 사본(가격표 5번째) — **요금을 바꾸면 함께 고칠 것.** 값을 정할 수 없는 품목(커튼·카페트·직접 입력·매장용 에어컨)은 일부러 없음 → 금액 직접 입력.
+· 패키지 회원은 최저청구 면제라 카드에 권유를 띄우지 않고, 창을 열면 경고.
 
 **설치보고서에도 집 배치도 (12/27)** — type `install` 에서도 같은 배치도(m59)를 씀. 저장 칸도 같은 `inspections.floorplan`(없으면 칸 자체가 없음). 세탁기/건조기·주방후드·커튼은 그대로 없음. `hhc-floorplan.js`·`iw7:core`·서버 변경 없음.
 · **핀 번호**: 설치 에어컨에는 번호가 없으므로 `IW7.inst(저장 자료).U` 의 **차례대로** A1, A2… 로 봄(제품 줄 → 냉방 표에만 있는 것 → 냉매 표에만 있는 것). 번호를 따로 저장하지 않으므로 `IW7.inst` 가 묶는 차례나 규칙을 바꾸면 이미 저장된 보고서의 핀이 다른 에어컨에 붙음 — 바꾸지 말 것. 수량 2대인 줄도 핀은 하나.

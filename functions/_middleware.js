@@ -86,6 +86,7 @@ const DOC = {
   'closed': ['closed', '접수 정리 안내', 'Request closed'],   // 🗂 접수 정리 안내장 (2026-12-07)
   'deposit': ['fees', '예약보증금 안내', 'Booking deposit'],   // 💰 예약보증금 안내장 (2026-12-15)
   'move': ['change', '방문 일정 변경 동의 요청', 'Could we move your visit?'],   // 📆 확정 예약 일정 변경 동의 (2026-12-15)
+  'mincharge': ['fees', '최저청구금액 안내', 'Minimum charge notice'],   // ⚖️ 최저청구금액 안내 · 진행/취소 (2026-12-27)
   'items': ['items', '의뢰 품목 · 수량 변경 안내', 'Service items updated'],   // 🧾 품목 · 수량 변경 안내장 (2026-11-30)
   'pickup': ['pickup', '커튼 전문수거세탁 안내', 'Curtain pick-up laundry'],
   'ac-setup': ['acset', '에어컨 구매 · 설치 안내', 'Air-con purchase & installation'],   // ❄️ 에어컨 설치 전 · 후 안내장 (2026-11-30)   // 🧺 커튼 전문수거세탁 안내장 (2026-11-30)
