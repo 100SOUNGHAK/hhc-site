@@ -682,9 +682,9 @@ function mcOk(o){
   var en=!!o.en,nm=mvNm(o),a=mcRM(o.amt),m=mcRM(o.min||320),il=(o.items||[]).filter(Boolean).join('\n'),link=o.link||'';
   var msg=en
     ?sHi(true,nm)+'\n\n✅ *Your service amount is confirmed*\nWe have checked the service amount for your updated items.\n'+(il?il+'\n':'')+
-      '\n👉 *Service amount: '+a+'*\nThis is above our minimum charge of '+m+', so you will be billed the actual service amount.\nPaid parking, if any, is charged separately.\n\nWe will arrange your visit date and let you know. There is no need to reply.\nTo change your items further, please message us on WhatsApp or KakaoTalk.\n\n'+lk('📄 View details',link)+'\n'+SIG
+      '\n👉 *Service amount: '+a+'*\nThis is above our minimum charge of '+m+', so you will be billed the actual service amount.\nPaid parking, if any, is charged separately.\n\nWe will arrange your visit date and let you know. There is no need to reply.\nIf you would like to change your items, you can do so from the link.\n\n'+lk('📄 View details',link)+'\n'+SIG
     :sHi(false,nm)+'\n\n✅ *이용금액이 확인되었습니다*\n변경된 품목의 이용금액을 확인해 안내드립니다.\n'+(il?il+'\n':'')+
-      '\n👉 *이용금액: '+a+'*\n최저청구금액 '+m+'을 넘어 실제 이용금액으로 청구됩니다.\n유료 주차장을 이용하는 경우 주차비는 별도입니다.\n\n방문 일정을 잡아 안내드리겠습니다. 따로 답하지 않으셔도 됩니다.\n더 바꾸실 품목이 있으면 왓츠앱 · 카카오톡으로 알려 주세요.\n\n'+lk('📄 확정 내용 보기',link)+'\n'+SIG;
+      '\n👉 *이용금액: '+a+'*\n최저청구금액 '+m+'을 넘어 실제 이용금액으로 청구됩니다.\n유료 주차장을 이용하는 경우 주차비는 별도입니다.\n\n방문 일정을 잡아 안내드리겠습니다. 따로 답하지 않으셔도 됩니다.\n더 바꾸실 품목이 있으시면 링크에서 변경 가능합니다.\n\n'+lk('📄 확정 내용 보기',link)+'\n'+SIG;
   return applyEdits('mcok',en,msg,nm);
 }
 function mcOkKk(en,amt){var a=mcRM(amt);

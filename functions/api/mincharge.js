@@ -4,12 +4,12 @@
 //  requests.min_offer = { id, state:'open', amt, min:320, items(보낼 때 품목 사본), at, sent_at, sent_n }
 //  고객 화면 /mincharge?r=의뢰ID 에서 「진행」 → state 'agreed' · 「취소」 → 'declined' (+ answered_at). 관리자가 거두면 'off'.
 //  「품목 · 수량 추가하기」 → 의뢰접수 화면 고치기 모드(/request?edit=의뢰ID)에서 이 창구로 저장 → 'edited' (새 의뢰를 만들지 않음)
-//  바뀐 품목의 금액이 320 을 넘으면 관리자가 「금액 확인 안내」를 보냄 → 새 id · state 'confirmed' (amt = 확정 금액). 고객은 보기만 함 — 답 · 품목 고치기는 모두 409 not-open
+//  바뀐 품목의 금액이 320 을 넘으면 관리자가 「금액 확인 안내」를 보냄 → 새 id · state 'confirmed' (amt = 확정 금액). 고객은 진행/취소를 답하지 않지만(409 not-open) 품목은 open 과 똑같이 고칠 수 있음 → 'edited'
 //  의뢰의 status 는 바꾸지 않음 — 취소를 골라도 관리자가 확인한 뒤 정리합니다.
 //
 //  GET  /api/mincharge?id=의뢰ID → { ok, doc:{condo_name,condo_unit,lang,items}, offer:{id,state,amt,min,answered_at} | null }
 //       품목이 안내를 보낸 뒤 바뀌었으면 state 'changed' (고를 수 없음). 전화번호 · 메모 · 추천인은 내보내지 않음.
-//       품목을 고칠 수 있을 때(open · 예약전환 전)만 edit:true 와 doc.items_struct(배열)를 더함
+//       품목을 고칠 수 있을 때(open · confirmed, 예약전환 전)만 edit:true 와 doc.items_struct(배열)를 더함
 //  POST /api/mincharge {id, oid, act:'agree'|'decline'} → { ok, state } (409 no-offer | not-open | items-changed)
 //  POST /api/mincharge {id, oid, act:'items', items, items_struct} → { ok, state:'edited' } — 원래 의뢰의 품목을 고침 (items · items_struct = /api/request 와 같은 JSON 글자)
 //       requests.items · items_struct · prev_items{items,at}(바뀌기 전 품목) + min_offer.state 만 저장. (409 위와 같음 + converted | 400 no-change | bad-items | too-big)
@@ -46,7 +46,8 @@ function structOf(a){
 }
 const lineKey = (x) => JSON.stringify([x.cat.trim(), x.svc.trim(), x.qty.trim()]);
 const listKey = (a) => a.map(lineKey).sort().join('\n');   // 순서만 다른 것은 바뀐 것이 아님
-const editable = (r, o) => !!(o && o.state === 'open' && !r.converted_to_booking && rawItems(r.items) && sameItems(o.items, r.items));
+const canEdit = (o) => o.state === 'open' || o.state === 'confirmed';   // 고객이 품목을 고칠 수 있는 안내
+const editable = (r, o) => !!(o && canEdit(o) && !r.converted_to_booking && rawItems(r.items) && sameItems(o.items, r.items));
 // 고객이 보낸 품목 → {items, items_struct} 또는 {err}
 function readEdit(q, r){
   if (typeof q.items !== 'string' || typeof q.items_struct !== 'string') return { err: 'bad-items' };
@@ -82,7 +83,7 @@ export async function onRequestGet(context){
     const o = offerOf(r);
     const doc = { condo_name: r.condo_name || r.condo || '', condo_unit: r.condo_unit || '', lang: r.lang === 'en' ? 'en' : 'ko', items: itemsOf(r.items) || [] };
     if (!o) return json({ ok: true, doc, offer: null });
-    const state = (o.state === 'open' || o.state === 'confirmed') && !sameItems(o.items, r.items) ? 'changed' : (o.state || 'open');
+    const state = canEdit(o) && !sameItems(o.items, r.items) ? 'changed' : (o.state || 'open');
     const edit = editable(r, o);
     if (edit) { doc.items = rawItems(r.items); doc.items_struct = structOf(arrOf(r.items_struct)); }
     return json({ ok: true, edit, doc, offer: { id: o.id, state, amt: +o.amt, min: +o.min || 320, answered_at: o.answered_at || '' } });
@@ -102,7 +103,7 @@ export async function onRequestPost(context){
     if (!r) return fail('not-found', 404);
     const o = offerOf(r);
     if (!o || String(o.id) !== oid) return fail('no-offer', 409);
-    if (o.state !== 'open') return fail('not-open', 409);
+    if (act === 'items' ? !canEdit(o) : o.state !== 'open') return fail('not-open', 409);
     if (!sameItems(o.items, r.items)) return fail('items-changed', 409);
     if (act === 'items') {
       // 예약으로 넘긴 의뢰는 예약 품목이 따로 있으므로 여기서 고치지 않음 → 왓츠앱 안내

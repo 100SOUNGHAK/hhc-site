@@ -1935,6 +1935,7 @@ async function connectFirebase(){
       window.__hhcReady&&window.__hhcReady();
       // 콘도명에 동호수가 겹쳐 들어간 예전 접수도 화면·발송·고객 연결에는 한 번만 쓰이도록 정리 (저장된 원본은 그대로)
       allRequests=snap.docs.map(d=>{const x={...d.data(),__id:d.id};if(x.condo_name&&x.condo_unit){const c=hhcCleanCondo(x.condo_name,x.condo_unit);x.condo_name=c.name;x.condo_unit=c.unit;}return x;});
+      mcStale();
       renderList();
       updateStats();
       if(window._rqOpenId)setTimeout(rqTryOpen,150);   // 「열기·수정」으로 들어온 의뢰로 이동
@@ -2681,7 +2682,7 @@ function rqItmAsk(r,bkId){
 //  고객은 /mincharge?r=의뢰ID 에서 「진행」 · 「취소」를 고름 → /api/mincharge 가 기록하고 관리자 앱에 알림. 의뢰 상태(status)는 자동으로 바뀌지 않음.
 //  저장 칸: requests.min_offer {id, state:'open'|'agreed'|'declined'|'off', amt, min, items(보낼 때의 r.items 사본), at, sent_at, sent_n, answered_at}
 //   · state 'edited' = 고객이 의뢰접수 화면(/request?edit=)에서 품목을 직접 바꿈 → 금액을 다시 확인해 새 안내를 보내거나(새 id) 그대로 진행
-//   · state 'confirmed' = 「금액 확인 안내」(HHCMsg.mcOk) — 품목이 바뀐 뒤 확정 금액이 320 초과. amt = 확정 금액, 고객은 보기만 함 (답 없음)
+//   · state 'confirmed' = 「금액 확인 안내」(HHCMsg.mcOk) — 품목이 바뀐 뒤 확정 금액이 320 초과. amt = 확정 금액. 고객은 답하지 않고, 품목은 바꿀 수 있음 (바꾸면 'edited')
 //     'edited' · 'confirmed' 에서 연 금액 창은 넣은 금액으로 안내가 정해짐 (320 초과 → confirmed · 이하 → open). 다른 상태에서는 320 초과를 막음
 //   · 고객이 언제 답할지 모르므로 sent_at · state 는 'min_offer.칸' 으로 그 칸만 고칩니다 (통째로 덮으면 고객 답이 지워짐)
 const MC_MIN=320;
@@ -2814,6 +2815,19 @@ async function mcSave(amt){
   }catch(e){console.error(e);showLoading(false);er('저장하지 못해 보내기 창을 열지 않았습니다 — '+(e&&e.message||e));return;}
   showLoading(false);mcClose();mcSend(m.id,offer);
 }
+// 📤 보내기 창을 연 사이 고객이 품목을 바꾸거나 다른 직원이 안내를 새로 만들면 → 옛 금액이 나가지 않게 창을 닫고 알림 (2026-12-27)
+let MCS=null;   // 열려 있는 보내기 창 {id, o:안내, ov:창, seen:그 안내가 목록에 들어왔는지}
+function mcStale(){
+  if(!MCS)return;
+  if(document.getElementById('cls-ov')!==MCS.ov){MCS=null;return;}   // 이미 닫혔거나 다른 창
+  const r=mcFind(MCS.id),c=mcOf(r);
+  if(c&&c.id===MCS.o.id)MCS.seen=true;
+  if(r&&mcSame(r.items,MCS.o.items)&&!(MCS.seen&&(!c||c.id!==MCS.o.id)))return;
+  if(!r&&!MCS.seen)return;
+  const ov=MCS.ov;MCS=null;ov.click();   // 바탕을 누른 것과 같게 닫음 (보내는 중이면 그대로)
+  showConfirmModal('보내기 창을 연 사이에 이 의뢰의 품목이나 안내가 바뀌었습니다.\n옛 금액이 나가지 않도록 창을 닫았습니다.\n\n카드에서 바뀐 내용을 확인한 뒤 다시 보내 주세요.',()=>{},{title:'✏️ 내용이 바뀌었습니다',ok:'확인',color:'var(--teal)'});
+  document.getElementById('m-cancel').style.display='none';
+}
 function mcSend(id,offer){
   const r=mcFind(id);if(!r)return;
   const o=offer||mcOf(r);
@@ -2831,11 +2845,13 @@ function mcSend(id,offer){
       let link=long;try{link=await hhcShortUrl(long);}catch(e){}
       return {long,link,msg:(cf?HHCMsg.mcOk:HHCMsg.mcAsk)({name:(m&&m.name)||nm0,en:!!en,amt:o.amt,min:o.min,items:String(HHCMsg.rqItemLines2({items:o.items},en)||'').split('\n'),link})};},
     kk:en=>{const K=cf?HHCMsg.mcOkKk(en,o.amt):HHCMsg.mcKk(en,o.amt,o.min);return {title:K.t,desc:K.d,img:(cf?'og-items':'og-fees')+(en?'-en':'')+'.jpg',btn:K.btn};},
+    onClose:()=>{MCS=null;},
     push:clsPush(async()=>{const m=await getCust();return m&&m._docId||'';},nm0,cf?'mcok':'mc'),ch:clsCh(getCust),toast:showToast,
     // 보낸 날 · 횟수 — 그 칸만 고침 (그사이 고객이 답했어도 답은 그대로)
     onSent:()=>{const c=mcOf(mcFind(id));if(!c||c.id!==o.id)return;
       return updateDoc(doc(db,'requests',id),{'min_offer.sent_at':new Date().toISOString(),'min_offer.sent_n':(+c.sent_n||0)+1}).catch(e=>console.warn('mc sent',e));}
   });
+  MCS={id,o,ov:document.getElementById('cls-ov'),seen:false};mcStale();
 }
 function mcOff(id){
   const o=mcOf(mcFind(id));if(!o||o.state!=='open')return;
