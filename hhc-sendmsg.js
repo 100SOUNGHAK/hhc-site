@@ -668,14 +668,14 @@ function mcAsk(o){
   var en=!!o.en,nm=mvNm(o),a=mcRM(o.amt),m=mcRM(o.min||320),il=(o.items||[]).filter(Boolean).join('\n'),link=o.link||'';
   var msg=en
     ?sHi(true,nm)+'\n\n⚖️ *Minimum charge notice*\nThe service amount for your request does not exceed our minimum charge, so we would like to check with you first.\n'+(il?il+'\n':'')+
-      '\nActual service amount: '+a+'\n👉 *The minimum charge of '+m+' will be billed*\n\nWould you still like to go ahead? Please open the link and choose 「Proceed」 or 「Cancel」.\nOnce we have your answer, we will arrange your visit date.\n\n'+lk('⚖️ Proceed or cancel',link)+'\n'+SIG
+      '\nActual service amount: '+a+'\n👉 *The minimum charge of '+m+' will be billed*\n\nWould you still like to go ahead? Please open the link and choose 「Proceed」 or 「Cancel」.\nOnce we have your answer, we will arrange your visit date.\n\n➕ *You are welcome to add more items or units*\nIf the total goes above '+m+', you will be billed the actual service amount. To add, just let us know on WhatsApp or KakaoTalk.\n\n'+lk('⚖️ Proceed or cancel',link)+'\n'+SIG
     :sHi(false,nm)+'\n\n⚖️ *최저청구금액 안내*\n의뢰하신 품목의 이용금액이 최저청구금액 이하여서 미리 여쭤봅니다.\n'+(il?il+'\n':'')+
-      '\n실 서비스 이용금액: '+a+'\n👉 *최저청구금액 '+m+'이 청구됩니다*\n\n그래도 의뢰를 진행하실까요? 링크에서 「진행」 또는 「취소」를 골라 주세요.\n답을 주시면 방문 일정을 잡아 드립니다.\n\n'+lk('⚖️ 진행 · 취소 고르기',link)+'\n'+SIG;
+      '\n실 서비스 이용금액: '+a+'\n👉 *최저청구금액 '+m+'이 청구됩니다*\n\n그래도 의뢰를 진행하실까요? 링크에서 「진행」 또는 「취소」를 골라 주세요.\n답을 주시면 방문 일정을 잡아 드립니다.\n\n➕ *의뢰 품목 · 수량을 더 추가하셔도 됩니다*\n합계가 '+m+'을 넘으면 실제 이용금액으로 청구됩니다. 추가를 원하시면 왓츠앱 · 카카오톡으로 알려 주세요.\n\n'+lk('⚖️ 진행 · 취소 고르기',link)+'\n'+SIG;
   return applyEdits('mc',en,msg,nm);
 }
 // 카카오 카드 제목 · 설명
 function mcKk(en,amt,min){var a=mcRM(amt),m=mcRM(min||320);
-  return {t:en?'Minimum charge notice':'최저청구금액 안내',d:en?'Service amount '+a+' · minimum charge '+m+' applies.\nPlease choose to proceed or cancel.':'이용금액 '+a+' · 최저청구금액 '+m+' 청구\n진행하실지 취소하실지 골라 주세요.',btn:en?'Proceed or cancel':'진행 · 취소 고르기'};}
+  return {t:en?'Minimum charge notice':'최저청구금액 안내',d:en?'Service amount '+a+' · minimum charge '+m+' applies.\nPlease choose to proceed or cancel. You may also add more items or units.':'이용금액 '+a+' · 최저청구금액 '+m+' 청구\n진행하실지 취소하실지 골라 주세요. 품목 · 수량을 더 추가하셔도 됩니다.',btn:en?'Proceed or cancel':'진행 · 취소 고르기'};}
 // 고치기 전 원래 문구 읽기 · 저장 전 미리보기
 function raw(fn){RAWN++;try{return fn();}finally{RAWN--;}}
 function setDraft(t,en,rs){DRAFT=rs?{k:editKey(t,en),rs:rs}:null;}
