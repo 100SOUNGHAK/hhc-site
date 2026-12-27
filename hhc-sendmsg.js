@@ -6,6 +6,7 @@
      · request-admin.html   의뢰관리 「✓ 접수완료」 발송 메시지          → HHCMsg.rq()
      · booking-admin.html   예약관리 「예약 확정」 발송 메시지           → HHCMsg.bkc()
      · request-admin.html   의뢰관리 「⚖️ 최저청구 안내 보내기」          → HHCMsg.mcAsk() (2026-12-27)
+     · request-admin.html   의뢰관리 「금액 확인 안내 보내기」             → HHCMsg.mcOk() (2026-12-27)
    ⚠️ 의뢰 접수 · 예약 확정 문구를 바꿀 때는 이 파일만 고치면 세 화면에 함께 반영됩니다.
       품목명 영문 사전(ITEM_EN) · 문장 영문 사전(RP_EN) · 품목 아이콘(RQ_ICON_KW)도 여기 한 곳입니다.
    ═══════════════════════════════════════════════════════════════════════ */
@@ -676,6 +677,18 @@ function mcAsk(o){
 // 카카오 카드 제목 · 설명
 function mcKk(en,amt,min){var a=mcRM(amt),m=mcRM(min||320);
   return {t:en?'Minimum charge notice':'최저청구금액 안내',d:en?'Service amount '+a+' · minimum charge '+m+' applies.\nPlease choose to proceed or cancel. You may also add more items or units.':'이용금액 '+a+' · 최저청구금액 '+m+' 청구\n진행하실지 취소하실지 골라 주세요. 품목 · 수량을 더 추가하셔도 됩니다.',btn:en?'Proceed or cancel':'진행 · 취소 고르기'};}
+// ✅ 금액 확인 안내 (2026-12-27) — 고객이 품목을 바꿔 최저청구금액을 넘었을 때 확정 금액을 알림 (답은 받지 않음). 칸은 mcAsk 와 같음 · 고친 줄 저장 키 'mcok'
+function mcOk(o){
+  var en=!!o.en,nm=mvNm(o),a=mcRM(o.amt),m=mcRM(o.min||320),il=(o.items||[]).filter(Boolean).join('\n'),link=o.link||'';
+  var msg=en
+    ?sHi(true,nm)+'\n\n✅ *Your service amount is confirmed*\nWe have checked the service amount for your updated items.\n'+(il?il+'\n':'')+
+      '\n👉 *Service amount: '+a+'*\nThis is above our minimum charge of '+m+', so you will be billed the actual service amount.\nPaid parking, if any, is charged separately.\n\nWe will arrange your visit date and let you know. There is no need to reply.\nTo change your items further, please message us on WhatsApp or KakaoTalk.\n\n'+lk('📄 View details',link)+'\n'+SIG
+    :sHi(false,nm)+'\n\n✅ *이용금액이 확인되었습니다*\n변경된 품목의 이용금액을 확인해 안내드립니다.\n'+(il?il+'\n':'')+
+      '\n👉 *이용금액: '+a+'*\n최저청구금액 '+m+'을 넘어 실제 이용금액으로 청구됩니다.\n유료 주차장을 이용하는 경우 주차비는 별도입니다.\n\n방문 일정을 잡아 안내드리겠습니다. 따로 답하지 않으셔도 됩니다.\n더 바꾸실 품목이 있으면 왓츠앱 · 카카오톡으로 알려 주세요.\n\n'+lk('📄 확정 내용 보기',link)+'\n'+SIG;
+  return applyEdits('mcok',en,msg,nm);
+}
+function mcOkKk(en,amt){var a=mcRM(amt);
+  return {t:en?'Your service amount is confirmed':'이용금액 확인 안내',d:en?'Service amount '+a+' · billed as the actual amount.\nWe will arrange your visit date and let you know.':'이용금액 '+a+' · 실제 이용금액으로 청구\n방문 일정을 잡아 안내드리겠습니다.',btn:en?'View details':'확정 내용 보기'};}
 // 고치기 전 원래 문구 읽기 · 저장 전 미리보기
 function raw(fn){RAWN++;try{return fn();}finally{RAWN--;}}
 function setDraft(t,en,rs){DRAFT=rs?{k:editKey(t,en),rs:rs}:null;}
@@ -687,7 +700,7 @@ window.HHCMsg={
   rq:rq,rqKk:rqKk,bkqKk:bkqKk,bkc:bkc,bkcKk:bkcKk,itm:itm,itmKk:itmKk,cls:cls,clsKk:clsKk,clsUrl:clsUrl,clsSheet:clsSheet,sendSheet:sendSheet,bkr:bkr,bkrKk:bkrKk,
   vDT:vDT,visitMsg:visitMsg,visitMsg0:visitMsg0,
   mvMd:mvMd,mvTm:mvTm,mvDt:mvDt,mvAsk:mvAsk,mvDone:mvDone,mvKept:mvKept,mvOff:mvOff,mvKk:mvKk,
-  mcRM:mcRM,mcAsk:mcAsk,mcKk:mcKk,
+  mcRM:mcRM,mcAsk:mcAsk,mcKk:mcKk,mcOk:mcOk,mcOkKk:mcOkKk,
   applyEdits:applyEdits,setEdits:setEdits,getEdits:getEdits,editKey:editKey,nameTok:nameTok,raw:raw,setDraft:setDraft,visitTail:visitTail,visitGoUrl:visitGoUrl,visitKk:visitKk,VISIT_VI:VISIT_VI
 };
 })();

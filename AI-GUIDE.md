@@ -194,7 +194,7 @@ QR이 미리 그려진 SVG(`qrKo`, `qrEn`)로 코드에 박혀 있다. 주소 �
   점검보고서의 에어컨별 종류는 `inspections.equipments[].acs[].type`(글자, 고른 경우에만) 한 곳 — 없으면 묶음 `equipments[].type`. `inspections.floorplan.pins` 에는 종류를 넣지 않음. 보고서의 실외기는 `inspections.floorplan.outs` — 모양은 같고 `ac` 만 번호 `A1`…. 설치보고서의 번호는 저장된 이름표가 아니라 `IW7.inst` 의 차례, 11장 「설치보고서에도 집 배치도」) ·
 `promos`(문서ID=`YYYY-MM`, status: live/draft, from·to, emoji, title_ko/en·head·sub(비우면 자동 문구), items[]{it 품목, m 방식, q 최소수량, kind price특가/off할인액/pct할인율, val, best}, min_on·min_charge, notes[], **disp**{t_ko,t_en,c_ko,c_en} = 전자명함용 요약, 관리자 저장 시 자동 생성)
 
-- `requests/{id}.min_offer`(최저청구금액 안내, 2026-12-27) = {id, state: open/agreed/declined/edited/off, amt 실 서비스 이용금액, min 320, items(보낼 때의 `items` 사본), at, sent_at, sent_n, answered_at}. 고객이 답해도 의뢰의 `status` 는 그대로. `edited` = 고객이 고치기 모드(`/request?edit=`)에서 품목을 바꿈 — 이때만 서버가 `items`·`items_struct`·`prev_items`{items, at} 도 함께 저장. 관리자 화면은 고객 답을 덮지 않게 `min_offer.칸` 으로 그 칸만 고침
+- `requests/{id}.min_offer`(최저청구금액 안내, 2026-12-27) = {id, state: open/agreed/declined/edited/confirmed/off, amt 실 서비스 이용금액, min 320, items(보낼 때의 `items` 사본), at, sent_at, sent_n, answered_at}. 고객이 답해도 의뢰의 `status` 는 그대로. `edited` = 고객이 고치기 모드(`/request?edit=`)에서 품목을 바꿈 — 이때만 서버가 `items`·`items_struct`·`prev_items`{items, at} 도 함께 저장. `confirmed` = 품목이 바뀐 뒤 확정 금액이 320 초과라 「금액 확인 안내」를 저장함(amt = 확정 금액, 고객은 보기만 함). **`amt` 는 320 을 넘을 수 있으니 최저청구 문구에 쓰기 전에 state 를 볼 것.** 관리자 화면은 고객 답을 덮지 않게 `min_offer.칸` 으로 그 칸만 고침
 - 고객 매칭 규칙: 이름 정규화(`공백 제거·소문자`) + 별칭(aliases) + 전화번호 뒷자리. 수동 연결은 `ca_link`/`ca_links` 필드.
 - 고객정보 통합(HHCC 엔진): 이름/전화 수정 시 9개 컬렉션에 전파. customer-admin이 원장.
 
@@ -357,7 +357,9 @@ QR이 미리 그려진 SVG(`qrKo`, `qrEn`)로 코드에 박혀 있다. 주소 �
 **최저청구금액 안내 · 진행/취소 (12/27)** — 의뢰관리 카드 ⋮ 「⚖️ 최저청구 안내 보내기」 → 금액 확인 창 → 저장 → 발송 창(`HHCMsg.mcAsk`). 고객은 `/mincharge` 에서 진행·취소를 고르고, 답은 카드 표시 + 관리자 앱 알림(`min_agree`·`min_decline`).
 · 「품목 · 수량을 더 추가하셔도 됩니다」 안내는 발송 문구와 고객 화면(open 일 때만) 두 곳. 고객 화면의 「품목 · 수량 추가하기」는 `/request?edit=의뢰ID` 로 감(이미 예약전환된 의뢰만 왓츠앱).
 · **고치기 모드**(`request.html` 「품목 고치기 모드」, `html.rq-edit`): 새 의뢰를 만들지 않고 원래 의뢰를 고침. 읽기·저장은 `/api/mincharge` 뿐이고(`act:'items'`) `/api/request`·EmailJS 는 쓰지 않음. 고칠 수 없으면 양식 대신 안내 + 왓츠앱. 고치지 않은 줄은 저장된 글·구조를 그대로 다시 보내고, 카탈로그에서 못 찾는 줄은 원래 글로 보임(수량·삭제만). 새로 담은 줄의 글은 화면 언어. 합계는 품목 고르기 창의 가격(P2)을 읽음.
-· 고객이 품목을 바꾸면 state `edited` + 관리자 알림(`min_edit`). 카드에 바뀌기 전 품목과 새 합계가 나오고, 320 이하면 새 안내(새 id)를 보냄. 의뢰관리 ✏️ 수정 창은 저장 직전에 품목을 다시 읽어, 그사이 바뀌었으면 저장하지 않고 알림.
+· 고객이 품목을 바꾸면 state `edited` + 관리자 알림(`min_edit`). 카드에 바뀌기 전 품목과 새 합계가 나오고, 거기서 금액 창을 열어 새 안내(새 id)를 보냄.
+· **금액 확인 안내**: `edited`·`confirmed` 에서 연 금액 창은 넣은 금액으로 안내가 정해짐 — 320 초과 → state `confirmed` + `HHCMsg.mcOk`(문구 키 `mcok`), 320 이하 → 기존 최저청구 안내(`open`). 다른 상태에서는 320 초과를 막음. 링크의 `k=ok` 는 링크 미리보기용이고 화면은 서버의 state 를 따름. `confirmed` 뒤 품목이 바뀌면 고객 화면은 `changed`(옛 금액 숨김).
+· 의뢰관리 ✏️ 수정 창은 저장 직전에 품목을 다시 읽어, 그사이 바뀌었으면 저장하지 않고 알림.
 · 의뢰 품목이 안내 뒤에 바뀌면 고객은 답할 수 없음(409 `items-changed`). 같은 품목인지 보는 규칙은 `functions/api/mincharge.js` `sameItems` 와 `request-admin.html` `mcSame` 두 곳이 같아야 함.
 · `request-admin.html` `MC_PRICES` 는 `request.html` `CALC_PRICES` 의 사본(가격표 5번째) — **요금을 바꾸면 함께 고칠 것.** 값을 정할 수 없는 품목(커튼·카페트·직접 입력·매장용 에어컨)은 일부러 없음 → 금액 직접 입력.
 · 패키지 회원은 최저청구 면제라 카드에 권유를 띄우지 않고, 창을 열면 경고.

@@ -4,6 +4,7 @@
 //  requests.min_offer = { id, state:'open', amt, min:320, items(보낼 때 품목 사본), at, sent_at, sent_n }
 //  고객 화면 /mincharge?r=의뢰ID 에서 「진행」 → state 'agreed' · 「취소」 → 'declined' (+ answered_at). 관리자가 거두면 'off'.
 //  「품목 · 수량 추가하기」 → 의뢰접수 화면 고치기 모드(/request?edit=의뢰ID)에서 이 창구로 저장 → 'edited' (새 의뢰를 만들지 않음)
+//  바뀐 품목의 금액이 320 을 넘으면 관리자가 「금액 확인 안내」를 보냄 → 새 id · state 'confirmed' (amt = 확정 금액). 고객은 보기만 함 — 답 · 품목 고치기는 모두 409 not-open
 //  의뢰의 status 는 바꾸지 않음 — 취소를 골라도 관리자가 확인한 뒤 정리합니다.
 //
 //  GET  /api/mincharge?id=의뢰ID → { ok, doc:{condo_name,condo_unit,lang,items}, offer:{id,state,amt,min,answered_at} | null }
@@ -81,7 +82,7 @@ export async function onRequestGet(context){
     const o = offerOf(r);
     const doc = { condo_name: r.condo_name || r.condo || '', condo_unit: r.condo_unit || '', lang: r.lang === 'en' ? 'en' : 'ko', items: itemsOf(r.items) || [] };
     if (!o) return json({ ok: true, doc, offer: null });
-    const state = o.state === 'open' && !sameItems(o.items, r.items) ? 'changed' : (o.state || 'open');
+    const state = (o.state === 'open' || o.state === 'confirmed') && !sameItems(o.items, r.items) ? 'changed' : (o.state || 'open');
     const edit = editable(r, o);
     if (edit) { doc.items = rawItems(r.items); doc.items_struct = structOf(arrOf(r.items_struct)); }
     return json({ ok: true, edit, doc, offer: { id: o.id, state, amt: +o.amt, min: +o.min || 320, answered_at: o.answered_at || '' } });

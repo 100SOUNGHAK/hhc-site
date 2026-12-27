@@ -175,6 +175,11 @@ async function metaFor(env, origin, target){
     return { title: en ? 'Could We Move Your Visit? | Happy Home Care' : '방문 일정 변경 동의 요청 | Happy Home Care',
       desc: en ? 'Pick a new date and tap Agree, or keep your current booking' : '새 일정에 동의하시면 바로 변경됩니다 · 어려우시면 기존 일정 유지',
       image: `${SITE}/og-change${en ? '-en' : ''}.jpg`, w: '1200', h: '630' };
+  // ✅ 금액 확인 안내 (k=ok · 2026-12-27) — 최저청구가 아니라 확정된 이용금액
+  if (/^\/mincharge(\.html)?$/i.test(t.pathname) && t.searchParams.get('k') === 'ok')
+    return { title: en ? 'Your Service Amount Is Confirmed | Happy Home Care' : '이용금액 확인 안내 | Happy Home Care',
+      desc: en ? 'Check your updated items and the confirmed amount' : '변경된 품목과 확정된 이용금액을 확인해 주세요',
+      image: `${SITE}/og-items${en ? '-en' : ''}.jpg`, w: '1200', h: '630' };
   // ⚖️ 최저청구금액 안내 · 진행/취소 고르기 (2026-12-27)
   if (/^\/mincharge(\.html)?$/i.test(t.pathname))
     return { title: en ? 'Minimum Charge Notice | Happy Home Care' : '최저청구금액 안내 | Happy Home Care',
