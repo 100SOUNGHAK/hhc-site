@@ -17,6 +17,7 @@ export const MSG={
   booking_keep:{title:'📆 기존 일정 유지',body:'고객이 일정 변경 대신 기존 일정 유지를 골랐습니다 — 눌러서 확인하세요',tab:'booking'},
   min_agree:{title:'⚖️ 최저청구 동의 · 진행',body:'고객이 최저청구금액에 동의하고 의뢰 진행을 골랐습니다 — 눌러서 방문 일정을 잡아 주세요',tab:'request'},   // /api/mincharge (2026-12-27)
   min_decline:{title:'⚖️ 최저청구 안내 · 고객 취소 선택',body:'고객이 최저청구금액 안내에서 의뢰 취소를 골랐습니다 — 눌러서 확인하세요',tab:'request'},
+  min_edit:{title:'✏️ 고객이 의뢰 품목을 바꿨습니다',body:'최저청구 안내를 받은 고객이 품목 · 수량을 바꿨습니다 — 눌러서 금액을 확인해 주세요',tab:'request'},
   tomorrow:{title:'📤 내일 일정 단체방 보내기',body:'눌러서 영문 일정을 직원 단체방에 보내세요',tab:'sched'},   // 매일 밤 11시 (캘린더 Worker)
   rplan:{title:'🛠 수리 의향서 회신',body:'고객이 수리 진행 여부를 회신했습니다 — 눌러서 확인하세요',tab:'rplan'},   // /api/rplan (2026-11-26)
   review:{title:'⭐ 새 리뷰 등록',body:'고객이 홈페이지에 리뷰를 남겼습니다 — 눌러서 확인하세요',tab:'reviews'},   // /api/rvnew (2026-12-01)
