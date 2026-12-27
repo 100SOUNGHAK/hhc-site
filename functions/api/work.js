@@ -171,6 +171,25 @@ function placeKey(s){ return String(s || '').toUpperCase().replace(/[^A-Z0-9가-
 function barePlace(s){ return String(s || '').replace(/^\s*(?:🛠\uFE0F?|🧺\s*커튼 재설치)\s*(?:·\s*)?/u, '').trim(); }
 // 고객이 연결된 일정(예약 미러 제외): 예약형 · 메모장 수리·커튼 재설치 → 고객 위치를 씀 (schedule.html sxLoc 과 같은 규칙)
 function custJob(s){ return !!(s && !s.booking_id && (s.type === 'reserve' || s.type === 'repair' || s.memo_id)); }
+// 🧺 같은 고객 · 같은 시간의 「수리·커튼 재설치」와 「예약」은 직원 화면에서 한 건으로 (2026-12-27) → {수리 일정ID: 예약 작업ID}
+//   원본은 그대로. 관리자가 수리 일정을 따로 고쳤거나(edits) 예약을 숨겼으면 묶지 않고 따로 보임 (work-admin.html foldOn 과 같은 규칙)
+//   ⚠ 같은 규칙 4곳: schedule.html(sxFold) · schedule-widget.html · schedule-list-widget.html · functions/api/work.js — 고치면 함께 고칠 것 (구글 캘린더 worker.js 는 묶지 않고 따로 넣음)
+function sameCust(a, b){
+  const ph = p => { const d = pn(p).replace(/^82/, '').replace(/^0+/, ''); return d.length >= 7 ? d : ''; };
+  const nm = x => String(x.customer_name || (x.type === 'reserve' ? String(x.title || '').split(' — ')[0] : '')).toLowerCase().replace(/[^0-9a-z가-힣]/g, '');
+  const pa = ph(a.customer_phone), pb = ph(b.customer_phone); if (pa && pa === pb) return true;
+  const na = nm(a), nb = nm(b); if (!na || na !== nb) return false;
+  return !(pa && pb) || /\d/.test(na);
+}
+function foldMap(bRows, sRows){
+  const live = (sRows || []).filter(s => s && !s.booking_id && !/^✅/.test(String(s.title || '')));
+  const hosts = (bRows || []).filter(b => b && b.status === 'confirmed').map(b => ({ id: 'bk_' + b.__id, tm: bkTime(b.booking_time) || bkTime(b.time_s), o: b }))
+    .concat(live.filter(s => s.type === 'reserve').map(s => ({ id: s.__id, tm: bkTime(s.booking_time) || bkTime(s.time_s), o: s })));
+  const m = {};
+  for (const r of live){ if (r.type !== 'repair') continue; const tm = bkTime(r.time_s); if (!tm) continue;
+    const h = hosts.find(x => x.tm === tm && sameCust(x.o, r)); if (h) m[r.__id] = h.id; }
+  return m;
+}
 function cleanLoc(l, src){
   if (!l || typeof l !== 'object') return null;
   const lat = Number(l.lat), lng = Number(l.lng);
@@ -519,9 +538,11 @@ export async function onRequestGet(context){
       const byId = {}; for (const p of (sp || [])) if (p) byId[p.__id] = nm['s' + p.sid] || nm['k' + p.bk] || String(p.by || '');
       for (const id in site) site[id].forEach(x => { x.by = byId[x.id]; });
     }
+    const fold = foldMap(bRows, sRows), withOf = {}, folded = new Set();
+    for (const j of base){ const h = fold[j.id]; if (!h || edits[j.id] || (edits[h] && edits[h].hidden)) continue; (withOf[h] = withOf[h] || []).push(j); folded.add(j.id); }
     if (isAdmin && q.get('raw')){
       base.forEach(j => { if (reqLoc[j.id]) j.rloc = reqLoc[j.id]; });
-      return json({ ok: true, date: day.date, mode: day.mode, at: Date.now(), base, edits, added, locs, places, photos, site, track: trackByJob(tk) });
+      return json({ ok: true, date: day.date, mode: day.mode, at: Date.now(), base, edits, added, locs, places, photos, site, fold, track: trackByJob(tk) });
     }
     const locOf = j => {
       const own = locs[j.id];
@@ -531,12 +552,15 @@ export async function onRequestGet(context){
     const jobs = [];
     for (const j of base){
       const e = edits[j.id];
-      if (e && e.hidden) continue;
+      if ((e && e.hidden) || folded.has(j.id)) continue;   // folded = 같은 시간 예약에 묶인 수리 일정
       jobs.push(e ? clean(Object.assign({}, j, e, { id: j.id })) : j);
     }
     for (const x of added) jobs.push(clean(x));
-    jobs.forEach(j => { const l = locOf(j); if (l) j.loc = l; const ph = cleanPhotos(photos[j.id]); if (ph.length) j.photos = ph;
-      const all = site[j.id]; if (!all) return;
+    jobs.forEach(j => { const ws = withOf[j.id] || [], ids = [j.id].concat(ws.map(w => w.id));
+      if (ws.length) j.with = ws.map(w => ({ ct: /🧺|커튼 재설치/u.test(w.place), lines: w.lines.filter(x => !/^※/.test(x)) }));
+      const off = locs[j.id] && locs[j.id].off, l = locOf(j) || (off ? null : ws.map(locOf).find(Boolean)); if (l) j.loc = l;
+      const ph = ids.flatMap(id => cleanPhotos(photos[id])); if (ph.length) j.photos = ph;
+      const all = ids.flatMap(id => site[id] || []); if (!all.length) return;
       const see = phOwn ? all.filter(x => x.mine) : all;
       if (see.length) j.site = see.map(x => Object.assign({ id: x.id, cat: x.cat, url: x.url, t: x.t, mine: x.mine }, phBy ? { by: x.by } : {}));
       if (see.length < all.length){ j.siteo = {}; all.forEach(x => { if (!x.mine) j.siteo[x.cat] = (j.siteo[x.cat] || 0) + 1; }); } });   // 가려진 사진은 장수만

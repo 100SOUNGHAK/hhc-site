@@ -194,7 +194,27 @@ function typeLb(t){
   if(t==='google')return '구글';
   return '직접';
 }
-function merged(ds){return [...(bookings[ds]||[]),...(schedules[ds]||[])].sort((a,b)=>(a.time_s||'').localeCompare(b.time_s||''));}
+function merged(ds){return foldSame([...(bookings[ds]||[]),...(schedules[ds]||[])].sort((a,b)=>(a.time_s||'').localeCompare(b.time_s||'')));}
+/* 🧺 같은 고객 · 같은 시간의 「수리·커튼 재설치」와 「예약」은 예약 한 줄로 (2026-12-27)
+   ⚠ 같은 규칙 4곳: schedule.html(sxFold) · schedule-widget.html · schedule-list-widget.html · functions/api/work.js — 고치면 함께 고칠 것 (구글 캘린더 worker.js 는 묶지 않고 따로 넣음) */
+function sameCust(a,b){
+  const ph=p=>{const d=String(p||'').replace(/\D/g,'').replace(/^0+/,'').replace(/^(60|82)/,'').replace(/^0+/,'');return d.length>=7?d:'';};
+  const nm=x=>String(x.customer_name||((x.type==='booking'||x.type==='reserve')?String(x.title||'').split(' — ')[0]:'')).toLowerCase().replace(/[^0-9a-z가-힣]/g,'');
+  const pa=ph(a.customer_phone),pb=ph(b.customer_phone);if(pa&&pa===pb)return true;
+  const na=nm(a),nb=nm(b);if(!na||na!==nb)return false;
+  return !(pa&&pb)||/\d/.test(na);}
+function foldSame(list){
+  const tm=t=>{const m=/^(\d{1,2}):(\d{2})/.exec(String(t||''));return m?(+m[1])*60+(+m[2]):null;};
+  const put=new Map(),gone=new Set();
+  list.forEach(r=>{if(r.type!=='repair'||tm(r.time_s)==null)return;
+    const h=list.find(b=>(b.type==='booking'||b.type==='reserve')&&tm(b.time_s)===tm(r.time_s)&&sameCust(b,r));
+    if(h){put.set(h,(put.get(h)||[]).concat(r));gone.add(r);}});
+  if(!gone.size)return list;
+  return list.filter(x=>!gone.has(x)).map(x=>{const w=put.get(x);if(!w)return x;
+    const ic=r=>/🧺|커튼 재설치/u.test(String(r.title||''))?'🧺':'🛠';
+    const ln=r=>{const l=String(r.memo||'').split('\n').map(s=>s.trim()).filter(s=>s&&!/^(📞|※)/u.test(s));
+      const j=l.length&&/^🔧/u.test(l[0])?l.shift().replace(/^🔧\s*/u,''):(ic(r)==='🧺'?'커튼 재설치':'수리');return [ic(r)+' '+j].concat(l).join('\n');};
+    return Object.assign({},x,{_w:[...new Set(w.map(ic))].join(''),memo:[x.memo].concat(w.map(ln)).filter(Boolean).join('\n')});});}
 
 /* ══ 날짜 도우미 ══ */
 const WD=['일','월','화','수','목','금','토'];
@@ -211,7 +231,7 @@ function evRow(e){
     +'<span class="tm">'+(e.time_s?esc(e.time_s):'—')+(e.time_e?'<small>~'+esc(e.time_e)+'</small>':'')+'</span>'
     +'<span class="bd"><span class="ti">'+esc(e.title||'(제목 없음)')+'</span>'
     +(e.memo?'<span class="mm">'+esc(e.memo)+'</span>':'')+'</span>'
-    +'<span class="tag '+c+'">'+typeLb(e.type)+'</span></div>';
+    +'<span class="tag '+c+'">'+typeLb(e.type)+(e._w?' + '+e._w:'')+'</span></div>';
 }
 
 // 📌 오늘 일정 — 기존 일정 위젯의 「오늘 일정 리스트」와 같은 형식입니다
@@ -252,7 +272,7 @@ function wRender(){
   const row=e=>'<div class="wev '+cls(e.type)+'"><span class="bar"></span>'
     +'<span class="tm2">'+(e.time_s?esc(e.time_s):'—')+'</span>'
     +'<span class="ti2">'+esc(e.title||'(제목 없음)')+'</span>'
-    +'<span class="tg2">'+typeLb(e.type)+'</span></div>';
+    +'<span class="tg2">'+typeLb(e.type)+(e._w?' + '+e._w:'')+'</span></div>';
 
   let h='<div class="wtop"><span class="wmk"><svg class="hhc-mark" viewBox="0 0 100 100" aria-hidden="true" focusable="false"><g fill="currentColor"><rect x="15" y="14" width="19" height="74" rx="3.5"/><rect x="66" y="14" width="19" height="74" rx="3.5"/><path d="M50 28 85 51v16L50 43 15 67V51Z"/></g></svg></span>'
     +'<span class="wd1">'+dLabel(dayFrom(0))+'</span>'
@@ -374,6 +394,7 @@ try{
       (bookings[b.booking_date]=bookings[b.booking_date]||[]).push({
         _id:'bk_'+b._id,date:b.booking_date,type:'booking',
         title:b.customer_name||b.customer_address||'예약',
+        customer_name:b.customer_name||'',customer_phone:b.customer_phone||'',
         time_s:bkTime(b.booking_time),time_e:'',
         memo:[b.booking_items?'🔧 '+b.booking_items:'',b.booking_memo?'📝 '+b.booking_memo:''].filter(Boolean).join('\n')
       });
