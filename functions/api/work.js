@@ -173,7 +173,7 @@ function barePlace(s){ return String(s || '').replace(/^\s*(?:🛠\uFE0F?|🧺\s
 function custJob(s){ return !!(s && !s.booking_id && (s.type === 'reserve' || s.type === 'repair' || s.memo_id)); }
 // 🧺 같은 고객 · 같은 시간의 「수리·커튼 재설치」와 「예약」은 직원 화면에서 한 건으로 (2026-12-27) → {수리 일정ID: 예약 작업ID}
 //   원본은 그대로. 관리자가 수리 일정을 따로 고쳤거나(edits) 예약을 숨겼으면 묶지 않고 따로 보임 (work-admin.html foldOn 과 같은 규칙)
-//   ⚠ 같은 규칙 5곳: schedule.html(sxFold) · schedule-widget.html · schedule-list-widget.html · functions/api/work.js · worker.js — 고치면 함께 고칠 것
+//   ⚠ 같은 규칙 4곳: schedule.html(sxFold) · schedule-widget.html · schedule-list-widget.html · functions/api/work.js — 고치면 함께 고칠 것 (구글 캘린더 worker.js 는 묶지 않고 따로 넣음)
 function sameCust(a, b){
   const ph = p => { const d = pn(p).replace(/^82/, '').replace(/^0+/, ''); return d.length >= 7 ? d : ''; };
   const nm = x => String(x.customer_name || (x.type === 'reserve' ? String(x.title || '').split(' — ')[0] : '')).toLowerCase().replace(/[^0-9a-z가-힣]/g, '');
