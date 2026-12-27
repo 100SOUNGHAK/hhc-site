@@ -753,13 +753,22 @@ async function loadDay(){
   try{
     const r=await fetch('/api/work?k='+encodeURIComponent(LINK.admin_key)+'&d='+DAY+'&raw=1',{cache:'no-store'});
     const j=await r.json(); if(!j.ok)throw new Error(j.error||r.status);
-    RAW={base:j.base||[],edits:j.edits||{},added:j.added||[],locs:j.locs||{},places:j.places||{},photos:j.photos||{}};window.__SITE=j.site||{};window.__SITEDAY=DAY;window.__TRACK=j.track||{};
+    RAW={base:j.base||[],edits:j.edits||{},added:j.added||[],locs:j.locs||{},places:j.places||{},photos:j.photos||{},fold:j.fold||{}};window.__SITE=foldSide(j.site||{});window.__SITEDAY=DAY;window.__TRACK=foldSide(j.track||{});
   }catch(e){RAW=null;$('#j-list').innerHTML='<div class="wa-empty"><b>불러오지 못했습니다</b>'+esc(e.message||'')+' — 새로고침 해 주세요.</div>';return;}
   renderJobs();renderPreview();renderTrack();
 }
+// 🧺 같은 고객 · 같은 시간 수리·커튼 재설치는 예약 카드 한 장으로 (2026-12-27) — functions/api/work.js foldMap 과 같은 규칙
+//   수리 일정을 따로 고쳤거나 예약을 숨겼으면 따로 보임
+function foldOn(id){const h=(RAW.fold||{})[id];return h&&!RAW.edits[id]&&!(RAW.edits[h]&&RAW.edits[h].hidden)?h:'';}
+function foldSide(m){Object.keys(RAW.fold||{}).forEach(r=>{const h=foldOn(r);if(h&&m[r])m[h]=(m[h]||[]).concat(m[r]).sort((a,b)=>String(a.at||'').localeCompare(String(b.at||'')));});return m;}
+function wName(w){return /🧺|커튼 재설치/u.test(String(w.place||''))?'🧺 커튼 재설치':'🛠 수리';}
+function setHide(id){const j=merged().find(x=>x.id===id);[id].concat(((j&&j._w)||[]).map(w=>w.id)).forEach(k=>{RAW.edits[k]={hidden:true};});}
+function setShow(id){delete RAW.edits[id];Object.keys(RAW.fold||{}).forEach(r=>{if(RAW.fold[r]===id&&RAW.edits[r]&&RAW.edits[r].hidden)delete RAW.edits[r];});}
 function merged(){
-  const out=[];
-  RAW.base.forEach(b=>{const e=RAW.edits[b.id];
+  const out=[],W={};
+  RAW.base.forEach(b=>{const h=foldOn(b.id);if(h)(W[h]=W[h]||[]).push(b);});
+  RAW.base.forEach(b0=>{if(foldOn(b0.id))return;const w=W[b0.id];
+    const b=w?{...b0,_w:w,rloc:b0.rloc||w.map(x=>{const o=RAW.locs[x.id];return o&&!o.off?o:x.rloc;}).find(Boolean)}:b0,e=RAW.edits[b.id];
     if(e&&e.hidden)out.push({...b,_st:'hd',_src:b});
     else if(e)out.push({...b,...e,id:b.id,_st:'ed',_src:b});
     else out.push({...b,_st:'',_src:b});});
@@ -791,7 +800,7 @@ function renderJobs(){
   if(!L.length){$('#j-list').innerHTML='<div class="wa-empty"><b>이 날은 일정이 없습니다</b>위 「＋ 일정 추가」로 직원 화면에만 보이는 일정을 넣을 수 있습니다.</div>';return;}
   let n=0;
   $('#j-list').innerHTML='<div class="wj-tl">'+L.map(j=>{
-    const hid=j._st==='hd',lc=!hid&&effLoc(j),nph=hid?0:((RAW.photos||{})[j.id]||[]).length;
+    const hid=j._st==='hd',lc=!hid&&effLoc(j),nph=hid?0:[j].concat(j._w||[]).reduce((a,x)=>a+((RAW.photos||{})[x.id]||[]).length,0);
     const bd=j._st==='ed'?'<span class="wa-bdg ed">수정됨</span>':j._st==='ad'?'<span class="wa-bdg ad">추가</span>':hid?'<span class="wa-bdg hd">숨김</span>':'';
     const sm=Array.isArray(j.lines)&&j.lines.length?j.lines.join(' / '):'';
     const no=hid?'–':(++n);
@@ -799,7 +808,7 @@ function renderJobs(){
       <button type="button" class="wa-row" data-id="${esc(j.id)}"><div class="wa-tm">${esc(j.time_s||'—')}${j.time_e?'<small>~'+esc(j.time_e)+'</small>':''}</div>
       <div class="wa-bd"><div class="wa-pl">${esc(j.place||'—')}${j.unit?'<span class="wa-un">'+esc(j.unit)+'</span>':''}</div>
         ${bd||lc||nph?'<div class="wj-bdg">'+bd+(lc?'<span class="wa-pin">📍 길안내</span>':'')+(nph?'<span class="wa-phb">📎 사진 '+nph+'</span>':'')+'</div>':''}${hid?'':(window.__siteBadge?window.__siteBadge(j.id):'')}
-        ${chipsOf(j.items)}${sm?'<div class="wa-sm">'+esc(sm)+'</div>':''}${hid?'':'<div class="wj-tk" data-tk="'+esc(j.id)+'" data-tm="'+esc(j.time_s||'')+'"></div>'}</div><span class="wa-chev">›</span></button>
+        ${chipsOf(j.items)}${sm?'<div class="wa-sm">'+esc(sm)+'</div>':''}${(j._w||[]).map(w=>'<div class="wa-sm"><b>'+wName(w)+' 함께</b> · '+esc((w.lines||[]).filter(x=>!/^※/.test(x)).join(' / '))+'</div>').join('')}${hid?'':'<div class="wj-tk" data-tk="'+esc(j.id)+'" data-tm="'+esc(j.time_s||'')+'"></div>'}</div><span class="wa-chev">›</span></button>
       <div class="wj-acts">
         <button type="button" data-q="ed" data-id="${esc(j.id)}">✏️ 수정</button>
         ${hid?'':`<button type="button" class="${lc?'':'need'}" data-q="loc" data-id="${esc(j.id)}">📍 ${lc?'위치 변경':'위치 등록'}</button>`}
@@ -821,8 +830,8 @@ $('#j-list').addEventListener('click',async e=>{
     PH_TARGET={quick:id};$('#ph-file').value='';$('#ph-file').click();return;}
   const snap=JSON.stringify([RAW.edits,RAW.added,RAW.locs,RAW.photos]);
   try{
-    if(q==='hide'){RAW.edits[id]={hidden:true};await saveEdits('✓ 직원 화면에서 숨겼습니다 — 「다시 보이기」로 되돌릴 수 있습니다');}
-    else if(q==='show'){delete RAW.edits[id];await saveEdits('✓ 다시 보이게 했습니다');}
+    if(q==='hide'){setHide(id);await saveEdits('✓ 직원 화면에서 숨겼습니다 — 「다시 보이기」로 되돌릴 수 있습니다');}
+    else if(q==='show'){setShow(id);await saveEdits('✓ 다시 보이게 했습니다');}
     else if(q==='loc'){
       if(!window.HHCLoc){toast('지도를 불러오는 중입니다. 잠시 후 다시 눌러 주세요');return;}
       const j=merged().find(x=>x.id===id);if(!j)return;
@@ -863,7 +872,7 @@ function openEd(id,focus){
     own:RAW.locs[j?j.id:'']?JSON.parse(JSON.stringify(RAW.locs[j.id])):null,rloc:(j&&j.rloc)||null,rem:false,
     photos:JSON.parse(JSON.stringify(((RAW.photos||{})[j?j.id:''])||[])),fresh:[]};
   $('#ed-t').textContent=kind==='new'?'일정 추가':'일정 수정';
-  $('#ed-src').innerHTML=srcText(ED.src);
+  $('#ed-src').innerHTML=srcText(ED.src)+((j&&j._w)||[]).map(w=>'<br><b>'+wName(w)+' 함께 표시 중</b> — 이 내용은 메모장에서 고칩니다.').join('');
   $('#f-ts').value=(j&&j.time_s)||'';$('#f-te').value=(j&&j.time_e)||'';
   $('#f-pl').value=(j&&j.place&&j.place!=='—')?j.place:'';$('#f-un').value=(j&&j.unit)||'';$('#f-ad').value=(j&&j.addr)||'';
   $('#f-ln').value=(j&&Array.isArray(j.lines))?j.lines.join('\n'):'';
@@ -949,8 +958,8 @@ $('#ed-x').onclick=()=>closeEd();
 $('#ed-danger').addEventListener('click',async e=>{const b=e.target.closest('[data-z]');if(!b||!ED)return;const z=b.dataset.z;
   const snap=JSON.stringify([RAW.edits,RAW.added,RAW.locs,RAW.photos]);
   if(z==='revert'){if(!await ask('원래대로 되돌릴까요?','이 일정에서 고친 내용을 지우고 원본(예약·캘린더) 내용으로 보여 줍니다.','되돌리기'))return;delete RAW.edits[ED.id];}
-  if(z==='hide'){if(!await ask('직원 화면에서 숨길까요?','직원 일정표에서만 빠집니다. 원본은 그대로 남습니다.','숨기기'))return;RAW.edits[ED.id]={hidden:true};}
-  if(z==='show'){delete RAW.edits[ED.id];}
+  if(z==='hide'){if(!await ask('직원 화면에서 숨길까요?','직원 일정표에서만 빠집니다. 원본은 그대로 남습니다.','숨기기'))return;setHide(ED.id);}
+  if(z==='show'){setShow(ED.id);}
   if(z==='del'){if(!await ask('이 일정을 삭제할까요?','직접 추가한 일정이 직원 화면에서 사라집니다.','삭제'))return;RAW.added=RAW.added.filter(x=>x.id!==ED.id);delete RAW.locs[ED.id];
     if(RAW.photos&&RAW.photos[ED.id]){ED._delPh=RAW.photos[ED.id];delete RAW.photos[ED.id];}}
   const _delPh=ED._delPh||null;
@@ -1150,7 +1159,7 @@ setInterval(async()=>{   // 오늘·내일 일정을 보고 있을 때만 새 �
   const t=ymd(myNow());if(DAY!==t&&DAY!==addDays(t,1))return;
   _tkPoll=true;const day=DAY;
   try{const r=await fetch('/api/work?k='+encodeURIComponent(LINK.admin_key)+'&d='+day+'&raw=1',{cache:'no-store'});const j=await r.json();
-    if(j&&j.ok&&day===DAY){window.__TRACK=j.track||{};tkFill();renderTrack();}}catch(e){}
+    if(j&&j.ok&&day===DAY){window.__TRACK=foldSide(j.track||{});tkFill();renderTrack();}}catch(e){}
   _tkPoll=false;
 },60000);   // 방문 위치에서 이 거리(m) 넘게 떨어진 도착은 「확인 필요」
 function tkHM(iso){const d=new Date(iso);return isNaN(d)?'':String(d.getHours()).padStart(2,'0')+':'+String(d.getMinutes()).padStart(2,'0');}
