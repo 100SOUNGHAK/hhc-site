@@ -5,6 +5,7 @@
      · customer-admin.html  총괄 고객관리 「📱 마이페이지 발송」 → 의뢰 접수 안내(rq) · 예약 확정 안내(bkc)
      · request-admin.html   의뢰관리 「✓ 접수완료」 발송 메시지          → HHCMsg.rq()
      · booking-admin.html   예약관리 「예약 확정」 발송 메시지           → HHCMsg.bkc()
+     · request-admin.html   의뢰관리 「⚖️ 최저청구 안내 보내기」          → HHCMsg.mcAsk() (2026-12-27)
    ⚠️ 의뢰 접수 · 예약 확정 문구를 바꿀 때는 이 파일만 고치면 세 화면에 함께 반영됩니다.
       품목명 영문 사전(ITEM_EN) · 문장 영문 사전(RP_EN) · 품목 아이콘(RQ_ICON_KW)도 여기 한 곳입니다.
    ═══════════════════════════════════════════════════════════════════════ */
@@ -558,7 +559,8 @@ function sendSheet(o){
 function clsSheet(o){
   var x={};for(var k in o)x[k]=o[k];
   //   o.cancel : (2026-12-21) 「삭제 이유」 고르기 칸 — 🗂 답변 없음(접수 정리) / 🙏 고객 요청 취소 · o.build(en,why) · o.del(via,why) 로 고른 값이 갑니다
-  var why='',bk=o.noun==='예약';
+  //   o.why : 'c' 면 처음부터 「🙏 고객 요청 취소」가 골라진 채로 열림 (⚖️ 최저청구 안내에 고객이 「취소」로 답한 의뢰 · 2026-12-27)
+  var why=o.cancel&&o.why==='c'?'c':'',bk=o.noun==='예약';
   function lb(){return why==='c'?'🙏 '+o.noun+' 취소 안내':o.full?'📅 가능 일정 마감 안내':'🗂 접수 정리 안내';}
   function ht(){return '🗑 아래에서 보내기(WhatsApp · 카카오톡 · 앱 알림 · 복사)를 누르면 '+(why==='c'?'취소 안내':o.full?'마감 안내':'정리 안내')+'가 나가고 <b>이 '+o.noun+(o.noun==='의뢰'?'가':'이')+' 자동으로 삭제</b>됩니다. 삭제 후에도 고객 안내장은 열립니다.';}
   x.curLb=lb();x.hint=ht();
@@ -659,6 +661,21 @@ function mvKk(k,en,d,t){var w=mvDt(d,t,en);
   if(k==='mva')return {t:en?'Your new visit date is set':'방문 일정 변경 완료',d:(en?'Thank you for agreeing. ':'동의해 주셔서 감사합니다. ')+w,btn:en?'View notice':'안내 보기'};
   if(k==='mvo')return {t:en?'Your visit stays as booked':'방문 일정은 그대로입니다',d:(en?'Change request withdrawn. ':'변경 요청을 거둬들였습니다. ')+w,btn:en?'Booking details':'예약 확인'};
   return {t:en?'Your visit stays as booked':'기존 일정대로 방문드립니다',d:(en?'Thank you for your reply. ':'답변 감사합니다. ')+w,btn:en?'Booking details':'예약 확인'};}
+// ══ ⚖️ 최저청구금액 안내 (2026-12-27) — 의뢰관리(request-admin mc*)가 보내고, 고객은 /mincharge?r=의뢰ID 에서 「진행」·「취소」를 고름
+//  o.name · o.en · o.amt(실 서비스 이용금액) · o.min(최저청구금액, 없으면 320) · o.items(품목 줄 배열) · o.link(짧은 주소) · 고친 줄 저장 키 'mc'
+function mcRM(v){v=+v||0;return 'RM '+(Number.isInteger(v)?v.toLocaleString('en-US'):v.toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2}));}
+function mcAsk(o){
+  var en=!!o.en,nm=mvNm(o),a=mcRM(o.amt),m=mcRM(o.min||320),il=(o.items||[]).filter(Boolean).join('\n'),link=o.link||'';
+  var msg=en
+    ?sHi(true,nm)+'\n\n⚖️ *Minimum charge notice*\nThe service amount for your request does not exceed our minimum charge, so we would like to check with you first.\n'+(il?il+'\n':'')+
+      '\nActual service amount: '+a+'\n👉 *The minimum charge of '+m+' will be billed*\n\nWould you still like to go ahead? Please open the link and choose 「Proceed」 or 「Cancel」.\nOnce we have your answer, we will arrange your visit date.\n\n'+lk('⚖️ Proceed or cancel',link)+'\n'+SIG
+    :sHi(false,nm)+'\n\n⚖️ *최저청구금액 안내*\n의뢰하신 품목의 이용금액이 최저청구금액 이하여서 미리 여쭤봅니다.\n'+(il?il+'\n':'')+
+      '\n실 서비스 이용금액: '+a+'\n👉 *최저청구금액 '+m+'이 청구됩니다*\n\n그래도 의뢰를 진행하실까요? 링크에서 「진행」 또는 「취소」를 골라 주세요.\n답을 주시면 방문 일정을 잡아 드립니다.\n\n'+lk('⚖️ 진행 · 취소 고르기',link)+'\n'+SIG;
+  return applyEdits('mc',en,msg,nm);
+}
+// 카카오 카드 제목 · 설명
+function mcKk(en,amt,min){var a=mcRM(amt),m=mcRM(min||320);
+  return {t:en?'Minimum charge notice':'최저청구금액 안내',d:en?'Service amount '+a+' · minimum charge '+m+' applies.\nPlease choose to proceed or cancel.':'이용금액 '+a+' · 최저청구금액 '+m+' 청구\n진행하실지 취소하실지 골라 주세요.',btn:en?'Proceed or cancel':'진행 · 취소 고르기'};}
 // 고치기 전 원래 문구 읽기 · 저장 전 미리보기
 function raw(fn){RAWN++;try{return fn();}finally{RAWN--;}}
 function setDraft(t,en,rs){DRAFT=rs?{k:editKey(t,en),rs:rs}:null;}
@@ -670,6 +687,7 @@ window.HHCMsg={
   rq:rq,rqKk:rqKk,bkqKk:bkqKk,bkc:bkc,bkcKk:bkcKk,itm:itm,itmKk:itmKk,cls:cls,clsKk:clsKk,clsUrl:clsUrl,clsSheet:clsSheet,sendSheet:sendSheet,bkr:bkr,bkrKk:bkrKk,
   vDT:vDT,visitMsg:visitMsg,visitMsg0:visitMsg0,
   mvMd:mvMd,mvTm:mvTm,mvDt:mvDt,mvAsk:mvAsk,mvDone:mvDone,mvKept:mvKept,mvOff:mvOff,mvKk:mvKk,
+  mcRM:mcRM,mcAsk:mcAsk,mcKk:mcKk,
   applyEdits:applyEdits,setEdits:setEdits,getEdits:getEdits,editKey:editKey,nameTok:nameTok,raw:raw,setDraft:setDraft,visitTail:visitTail,visitGoUrl:visitGoUrl,visitKk:visitKk,VISIT_VI:VISIT_VI
 };
 })();
