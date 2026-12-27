@@ -558,6 +558,12 @@ body{background:#EBEFF6}
 .sx-acts button b{display:block;font-size:20px;margin-bottom:4px}
 .sx-acts .p{background:linear-gradient(165deg,#22336A,#0B1633);color:#fff;box-shadow:inset 0 1px 0 rgba(255,255,255,.15),0 8px 16px -8px rgba(11,22,51,.7)}
 .sx-acts button:disabled{opacity:.35;cursor:default}
+.sx-wth{display:flex;align-items:center;gap:10px;width:100%;margin-top:10px;border:0;font:inherit;text-align:left;color:var(--cd);background:var(--cl);border-radius:14px;padding:11px 14px;cursor:pointer}
+.sx-wth .ic{font-size:17px;flex:none}
+.sx-wth .tx{flex:1;min-width:0}
+.sx-wth b{display:block;font-size:13.5px;font-weight:800;line-height:1.35}
+.sx-wth small{display:block;margin-top:2px;font-size:12px;font-weight:600;color:#57617A;line-height:1.45;word-break:break-word}
+.sx-wth em{flex:none;font-style:normal;font-size:11.5px;font-weight:800}
 .sx-src{margin-top:12px;display:flex;justify-content:space-between;align-items:center;font-size:11.5px;color:#98A1B5;font-weight:600}
 .sx-src .del{border:0;background:none;color:#B4232A;font:inherit;font-size:12px;font-weight:700;cursor:pointer;padding:6px 0}
 
@@ -1543,7 +1549,8 @@ async function schTryOpen(){
     await renderDay(ds);
   }
   setTimeout(function(){
-    const el=document.querySelector('.sch-item[data-id="'+k.replace(/"/g,'')+'"]');
+    const sl=sxList(ds),hi=sxIdxOf(sl,k),kid=hi>=0?sl[hi]._id:k;   // 예약에 묶여 표시되는 수리 일정이면 그 예약 카드로
+    const el=document.querySelector('.sch-item[data-id="'+String(kid).replace(/"/g,'')+'"]');
     if(!el)return;
     try{el.scrollIntoView({block:'center',behavior:'smooth'});}catch(e){}
     el.classList.add('sx-flash');setTimeout(function(){el.classList.remove('sx-flash');},3000);
@@ -1602,7 +1609,25 @@ function sxEnd(s){const e=sxM(s.time_e),b=sxM(s.time_s);return e!=null&&b!=null&
 function sxDs(y,m,d){return y+'-'+String(m+1).padStart(2,'0')+'-'+String(d).padStart(2,'0');}
 function sxDow(ds){const p=ds.split('-');return new Date(+p[0],+p[1]-1,+p[2]).getDay();}
 /* 하루 일정(휴일 표시 제외) */
-function sxList(ds){return getMerged(ds).filter(s=>s.type!=='holiday');}
+function sxList(ds){return sxFold(getMerged(ds).filter(s=>s.type!=='holiday'));}
+/* 🧺 같은 고객 · 같은 시간의 「수리·커튼 재설치」(메모장)와 「예약」은 하나로 표시 (2026-12-27)
+   예약 카드 한 장에 묶고(_with), 저장된 일정은 그대로 둡니다. 수리 일정 자체는 상세 창에서 따로 열 수 있습니다. */
+function sxSameCust(a,b){
+  const pa=sxPh(a.customer_phone),pb=sxPh(b.customer_phone);if(pa&&pa===pb)return true;
+  const na=sxNorm(schName(a)),nb=sxNorm(schName(b));if(!na||na!==nb)return false;
+  return !(pa&&pb)||/\d/.test(na);}   // 연락처가 서로 다르면 「콘도 호수」처럼 숫자가 든 이름이 같을 때만
+function sxFold(list){
+  const put=new Map(),gone=new Set();
+  list.forEach(r=>{if(r.type!=='repair'||sxM(r.time_s)==null)return;
+    const h=list.find(b=>schIsBk(b.type)&&sxM(b.time_s)===sxM(r.time_s)&&sxSameCust(b,r));
+    if(h){put.set(h,(put.get(h)||[]).concat(r));gone.add(r);}});
+  return gone.size?list.filter(x=>!gone.has(x)).map(x=>put.has(x)?Object.assign({},x,{_with:put.get(x)}):x):list;}
+function sxIdxOf(list,id){return list.findIndex(x=>x._id===id||(x._with||[]).some(w=>w._id===id));}
+function sxIsCt(w){return /^\s*🧺/u.test(String(w.title||''))||/커튼 재설치/.test(String(w.title||''));}
+/* 묶인 일정의 작업 이름(칩)과 짧은 메모 — 연락처·자동등록 안내 줄은 예약 카드와 겹치므로 뺍니다 */
+function sxWithInfo(w,raw){const ct=sxIsCt(raw||w),mp=sxMemoParts(String(w.memo||'').split('\n').filter(l=>!/^\s*(📞|※)/u.test(l)).join('\n'));
+  return {ic:ct?'🧺':'🛠',job:mp.chips.join(' · ')||(ct?sxT('커튼 재설치','Curtain reinstall'):sxT('수리','Repair')),rest:mp.rest};}
+function sxWithChips(s,v){return (s._with||[]).map((w,z)=>{const o=sxWithInfo((v&&v._with&&v._with[z])||schCleanItem(w),w);return '<i class="sx-rp">'+o.ic+' '+sxEsc(o.job)+'</i>';}).join('');}
 function sxHols(ds){return getMerged(ds).filter(s=>s.type==='holiday');}
 /* 시간 겹침 — 끝 시간이 둘 다 있으면 시간이 겹칠 때, 없으면 시작 시간이 전후 1시간 이내일 때(예약관리 알림과 같은 기준) */
 /* 겹침 허용 — 직접 만든 일정은 schedules.ovok, 예약 일정은 bookings.sch_ovok = true
@@ -1800,7 +1825,7 @@ function sxRenderFS(){
       let c='sx-wd';if(i===0)c+=' sun';if(ds<td)c+=' past';if(ds===td)c+=' today';
       const one=j=>{const s=l[j],ttl=schCleanItem(s).title,p=sxPlace(s,ttl),mp=sxMemoParts(s.memo);
         return '<button class="sx-wi sx-'+sxKind(s)+(cf.has(j)?' cf':'')+'" onclick="sxOpenDet(\''+s._id+'\',\''+ds+'\')"><div class="tt sx-num"><b>'+(s.time_s||'—')+'</b><small>'+(s.time_e?'~'+s.time_e:sxKindLbl(s))+'</small></div><div class="bd"><div class="nm">'+sxEsc(ttl)+(cf.has(j)?'<span class="cft">'+sxT('겹침','Overlap')+'</span>':'')+'</div>'
-          +(p?'<div class="sx-pl">'+SX_PIN+sxEsc(p)+'</div>':'')+(mp.chips.length?'<div class="sx-ch">'+mp.chips.map(z=>'<i>'+sxEsc(z)+'</i>').join('')+'</div>':'')+'</div></button>';};
+          +(p?'<div class="sx-pl">'+SX_PIN+sxEsc(p)+'</div>':'')+(mp.chips.length||s._with?'<div class="sx-ch">'+mp.chips.map(z=>'<i>'+sxEsc(z)+'</i>').join('')+sxWithChips(s)+'</div>':'')+'</div></button>';};
       let rows='';
       if(hol&&hol.length)rows+=myhBanner(ds);
       if(!l.length&&(off.length||(hol&&hol.length))){off.forEach(o=>{rows+='<div class="sx-hol" style="margin:0">🚫 '+sxEsc(schCleanItem(o).title||sxT('휴일','Off'))+'</div>';});}
@@ -1926,7 +1951,8 @@ async function renderDay(ds){
   const title=en?(days_en[dow]+', '+months_en[+parts[1]-1]+' '+(+parts[2])):((+parts[1])+'월 '+(+parts[2])+'일 '+days_ko[dow]);
   document.getElementById('modal-sub').textContent=dateStr;
   const list=sxList(ds),offs=sxHols(ds);
-  const displayList=await Promise.all(list.map(s=>translateItem(schCleanItem(s))));
+  const displayList=await Promise.all(list.map(async s=>{const v=await translateItem(schCleanItem(s));
+    return s._with?Object.assign({},v,{_with:await Promise.all(s._with.map(w=>translateItem(schCleanItem(w))))}):v;}));
   if(rdTok!==window._rdTok)return;
   const cf=sxConf(list),sl=sxSlots(ds,list);
   const dd=new Date(ds+'T00:00:00'),tdd=new Date(td+'T00:00:00'),diff=Math.round((dd-tdd)/864e5);
@@ -1950,7 +1976,8 @@ async function renderDay(ds){
       +'<div class="sx-tl sx-num"><b>'+(s.time_s||'—')+'</b>'+(s.time_e?'<small>~'+s.time_e+'</small>':'')+'<em>'+(done?sxT('완료','Done'):sxKindLbl(s))+'</em></div>'
       +'<div class="sx-cb"><div class="sx-cn">'+sxEsc(v.title)+(bdg?'<span class="sx-bdg" onclick="event.stopPropagation()">'+bdg+'</span>':'')+'</div>'
       +(p?'<div class="sx-pl">'+SX_PIN+sxEsc(p)+'</div>':'')
-      +(mp.chips.length?'<div class="sx-ch">'+mp.chips.map(z=>'<i>'+sxEsc(z)+'</i>').join('')+'</div>':'')
+      +(mp.chips.length||s._with?'<div class="sx-ch">'+mp.chips.map(z=>'<i>'+sxEsc(z)+'</i>').join('')+sxWithChips(s,v)+'</div>':'')
+      +(s._with||[]).map((w,z)=>{const o=sxWithInfo(v._with[z],w);return o.rest.length?'<div class="sx-mm">'+sxEsc(o.rest.join(' · '))+'</div>':'';}).join('')
       +(mp.rest.length?'<div class="sx-mm">'+sxEsc(mp.rest.join(' · '))+'</div>':'')
       +(cf.has(i)?'<span class="sx-cfx">⚠ '+sxT('다른 일정과 시간이 겹칩니다','Overlaps another schedule')+'</span>':'')
       +(extra&&canMove?'<button class="sx-mv" onclick="event.stopPropagation();sxMoveAsk(\''+s._id+'\',\''+ds+'\')">↥ '+sxT('빈 슬롯에 넣기','Move to open slot')+'</button>':'')
@@ -1995,15 +2022,15 @@ window.sxEditAt=function(id,ds){selDate=ds;sxCloseDet();window.editItem(id);};
 window.sxOpenDet=async function(id,ds){
   const s=sxFind(id);if(!s)return;
   selDate=ds||s.date||selDate;
-  const list=sxList(selDate),idx=list.findIndex(x=>x._id===id),cf=sxConf(list);
+  const list=sxList(selDate),idx=sxIdxOf(list,id),cf=sxConf(list),sub=idx>=0&&list[idx]._id!==id,withs=(!sub&&idx>=0&&list[idx]._with)||[];   // sub = 예약에 묶여 표시되는 수리 일정
   const v=await translateItem(schCleanItem(s));
   const done=sxIsDone(selDate,s),k=sxKind(s),isAuto=s.source==='booking',hasC=schHasCust(s),p=sxPlace(s,s.title),url=sxNavUrl(s);
-  const slx=sxSlots(selDate,list),inExtra=slx.extra.includes(idx),canMv=selDate>=myDateStr()&&slx.base.some(z=>z===null);
-  const other=cf.has(idx)?list.filter((x,j)=>j!==idx&&cf.has(j)).map(x=>(x.time_s||'')+' '+schCleanItem(x).title).join(', '):'';
+  const slx=sxSlots(selDate,list),inExtra=!sub&&slx.extra.includes(idx),canMv=selDate>=myDateStr()&&slx.base.some(z=>z===null);
+  const other=!sub&&cf.has(idx)?list.filter((x,j)=>j!==idx&&cf.has(j)).map(x=>(x.time_s||'')+' '+schCleanItem(x).title).join(', '):'';
   const dur=(sxM(s.time_e)!=null&&sxM(s.time_s)!=null)?' · '+sxDur(sxM(s.time_e)-sxM(s.time_s)):'';
   const p2=selDate.split('-'),en=curLang==='en';
   const dl=(en?(+p2[1])+'/'+(+p2[2]):(+p2[1])+'월 '+(+p2[2])+'일')+' ('+(en?SX_WK_EN:SX_WK_KO)[sxDow(selDate)]+')';
-  const memo=String(v.memo||'').trim();
+  const memo=String(v.memo||'').trim(),wv=await Promise.all(withs.map(w=>translateItem(schCleanItem(w))));
   document.getElementById('sx-det').innerHTML='<div class="sx-grab"></div>'
     +'<div class="sx-sth"><div class="sx-tl sx-'+k+' sx-num"><b>'+(s.time_s||'—')+'</b>'+(s.time_e?'<small>~'+s.time_e+'</small>':'')+'<em>'+(done?sxT('완료','Done'):sxKindLbl(s))+'</em></div>'
     +'<div style="min-width:0"><div class="nm">'+sxEsc(v.title)+'</div><div class="sb sx-num">'+dl+dur+'</div></div><button class="x" onclick="sxCloseDet()" aria-label="닫기">✕</button></div>'
@@ -2012,6 +2039,8 @@ window.sxOpenDet=async function(id,ds){
       +(p?'<div><span class="k">'+sxT('장소','Place')+'</span><span class="v">'+sxEsc(p)+'</span></div>':'')
       +(s.customer_phone?'<div><span class="k">'+sxT('연락처','Phone')+'</span><span class="v sx-num">'+sxEsc(s.customer_phone)+'</span></div>':'')
       +(memo?'<div><span class="k">'+sxT('메모','Memo')+'</span><span class="v">'+sxEsc(memo).replace(/\n/g,'<br>')+'</span></div>':'')+'</div>':'')
+    +withs.map((w,z)=>{const o=sxWithInfo(wv[z],w);return '<button class="sx-wth sx-rp" onclick="sxOpenDet(\''+w._id+'\',\''+selDate+'\')"><span class="ic">'+o.ic+'</span><span class="tx"><b>'+sxEsc(o.job)+'</b>'+(o.rest.length?'<small>'+sxEsc(o.rest.join(' · '))+'</small>':'')+'</span><em>'+sxT('열기 · 수정','Open · edit')+' ›</em></button>';}).join('')
+    +(sub?'<button class="sx-wth sx-bk" onclick="sxOpenDet(\''+list[idx]._id+'\',\''+selDate+'\')"><span class="ic">📅</span><span class="tx"><b>'+sxT('같은 시간 예약과 함께 표시 중','Shown together with the booking')+'</b><small>'+sxEsc((list[idx].time_s||'')+' '+schCleanItem(list[idx]).title)+'</small></span><em>'+sxT('예약 보기','Booking')+' ›</em></button>':'')
     +'<div class="sx-acts">'
       +'<button class="p" '+(hasC?'onclick="sxCloseDet();sendVisitReminder(\''+id+'\')"':'disabled')+'><b>💬</b>'+sxT('방문 안내','Notice')+'</button>'
       +'<button '+(url&&k!=='mn'?'onclick="window.open(\''+url+'\',\'_blank\')"':'disabled')+'><b>🧭</b>'+sxT('길 안내','Directions')+'</button>'
@@ -2020,8 +2049,8 @@ window.sxOpenDet=async function(id,ds){
     +'</div>'+sxInvBtn(s,selDate)+sxRepBtn(s,selDate)
     +(inExtra&&canMv?'<button class="sx-mvb" onclick="sxMoveAsk(\''+id+'\',\''+selDate+'\')">↥ '+sxT('추가 슬롯 → 빈 슬롯에 넣기','Move to an open slot')+'</button>':'')
     +(other?'<button class="sx-mvb ok" onclick="sxAllow(\''+id+'\',\''+selDate+'\',true)">🤝 '+sxT('겹침 허용 — 같은 슬롯에 함께 배치','Allow overlap — place in the same slot')+'</button>':'')
-    +(sxOk(s)?'<button class="sx-mvb r" onclick="sxAllow(\''+id+'\',\''+selDate+'\',false)">↺ '+sxT('겹침 허용 취소','Cancel overlap allowance')+'</button>':'')
-    +(sxOv(s)>=0?'<button class="sx-mvb r" onclick="sxMoveTo(\''+id+'\',\''+selDate+'\',null)">↺ '+sxT((sxOv(s)+1)+'번 슬롯 지정 풀기 (시간 기준으로)','Undo manual slot (use time)')+'</button>':'')
+    +(!sub&&sxOk(s)?'<button class="sx-mvb r" onclick="sxAllow(\''+id+'\',\''+selDate+'\',false)">↺ '+sxT('겹침 허용 취소','Cancel overlap allowance')+'</button>':'')
+    +(!sub&&sxOv(s)>=0?'<button class="sx-mvb r" onclick="sxMoveTo(\''+id+'\',\''+selDate+'\',null)">↺ '+sxT((sxOv(s)+1)+'번 슬롯 지정 풀기 (시간 기준으로)','Undo manual slot (use time)')+'</button>':'')
     +'<div class="sx-src"><span>'+(isAuto?'📋 '+sxT('예약시스템에서 자동 반영된 일정','Auto from booking system'):'')+'</span>'
       +(!isAuto?'<button class="del" onclick="sxCloseDet();deleteItem(\''+id+'\')">🗑 '+sxT('삭제','Delete')+'</button>':'')+'</div>';
   document.getElementById('sx-ov').classList.add('on');document.getElementById('sx-det').classList.add('on');
@@ -2908,6 +2937,7 @@ window.buildCaptureHTML=function(list,dateStr,ds){
     if(schIsBk(s.type))place=title.split(' — ')[0].trim();
     else if(s.type==='repair')place=title.replace(/\s*\([^()]*\)\s*$/,'').trim()||title;
     else if(loc.length){place=loc.join(' · ');job=job?title+' · '+job:title;}
+    (s._with||[]).forEach(function(w){const o=sxWithInfo(w);job+=(job?'  +  ':'')+o.ic+' '+o.job;});   // 같은 고객·같은 시간 수리는 한 줄로
     return{place:place,job:job,note:note};
   };
   const all=(list||[]).slice();
@@ -3032,7 +3062,8 @@ window.saveDayImage=async function(){
   if(!d||!d.list||!d.list.length){showToast(isEn?'Select a date with schedules':'일정이 있는 날짜를 선택하세요');return;}
   if(typeof html2canvas==='undefined'){showToast(isEn?'Image library not loaded':'이미지 기능 로드 실패 (인터넷 확인)');return;}
   const stage=document.getElementById('capture-stage');
-  const capList=isEn?d.list.map(function(s){return Object.assign({},s,{title:schAbbrEn(s.title),memo:schAbbrEn(s.memo)});}):d.list;
+  const ab=function(s){return Object.assign({},s,{title:schAbbrEn(s.title),memo:schAbbrEn(s.memo)},s._with?{_with:s._with.map(ab)}:{});};
+  const capList=isEn?d.list.map(ab):d.list;
   stage.innerHTML=window.buildCaptureHTML(capList,d.dateStr,d.ds);
   const node=stage.firstElementChild;
   showLoading(true);
