@@ -160,8 +160,8 @@ async function metaFor(env, origin, target){
   }
   // 🔁 예약 변경 · 취소 안내장 — 취소(k=x)는 「예약 취소」, 변경은 「일정 변경」 그림 (2026-11-28)
   if (/^\/change(\.html)?$/i.test(t.pathname)) {
-    const x = t.searchParams.get('k') === 'x', h = t.searchParams.get('k') === 'h';   // 📥 h = 회사 사정 방문 취소 · 사과 (2026-12-28)
-    const C = h ? ['cancel', '방문 일정 취소 · 사과 안내 | Happy Home Care', 'Visit Cancelled · Our Apologies | Happy Home Care', '의뢰하신 내용은 그대로 접수되어 있습니다 · 새 날짜가 정해지면 안내드립니다', 'Your request is still with us · we will let you know a new date']
+    const x = t.searchParams.get('k') === 'x', h = t.searchParams.get('k') === 'h';   // 📥 h = 회사 사정 방문 취소 · 사과, 전용 그림 og-sorry (2026-12-28)
+    const C = h ? ['sorry', '방문 일정 취소 · 사과 안내 | Happy Home Care', 'Visit Cancelled · Our Apologies | Happy Home Care', '의뢰하신 내용은 그대로 접수되어 있습니다 · 새 날짜가 정해지면 안내드립니다', 'Your request is still with us · we will let you know a new date']
             : x ? ['cancel', '예약 취소 안내 | Happy Home Care', 'Booking Cancelled | Happy Home Care', '예약이 취소되었습니다 · 취소 내용과 보증금 정산을 확인하세요', 'Your booking has been cancelled · see the details']
                 : ['change', '예약 일정 변경 안내 | Happy Home Care', 'Booking Rescheduled | Happy Home Care', '예약 일정이 변경되었습니다 · 바뀐 일정과 보증금 정산을 확인하세요', 'Your booking has been rescheduled · see the new date'];
     return { title: en ? C[2] : C[1], desc: en ? C[4] : C[3], image: `${SITE}/og-${C[0]}${en ? '-en' : ''}.jpg`, w: '1200', h: '630' };
@@ -231,8 +231,8 @@ export async function onRequestGet(context){
   //    단축 주소 → 그림 정보는 바뀌지 않으므로, 한 번 찾은 결과를 Cloudflare 캐시(7일)와 메모리에 보관해
   //    다음부터는 데이터베이스를 거치지 않고 바로 응답합니다. (관리자 화면이 주소를 만들 때 미리 한 번 열어 둡니다)
   let m = MEMO.get(k) || null;
-  //    그림·문구 규칙을 바꾸면 v 숫자를 올리세요 — 이미 보낸 링크도 예전 보관분 대신 새로 찾습니다 (2026-12-28 v=9)
-  const ckey = new Request(url.origin + '/__r_meta?k=' + encodeURIComponent(k) + '&v=9');
+  //    그림·문구 규칙을 바꾸면 v 숫자를 올리세요 — 이미 보낸 링크도 예전 보관분 대신 새로 찾습니다 (2026-12-28 v=10)
+  const ckey = new Request(url.origin + '/__r_meta?k=' + encodeURIComponent(k) + '&v=10');
   if (!m) { try { const c = await caches.default.match(ckey); if (c) m = await c.json(); } catch (_) {} }
   if (!m) {
     try {

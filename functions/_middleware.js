@@ -108,8 +108,8 @@ async function docPreview(context, url, key){
   let img = base;
   // 🙏 감사·청구 안내장 — 발송 내용(ts=)에 따라 그림: 청구 · 결제 확인 부탁 · 결제 완료 · 적립금 차감 (2026-11-26)
   if (key === 'thanks' && /^(bill|due|paid|cr)$/.test(q.get('ts') || '')) img = 'tk-' + q.get('ts');
-  // 🔁 예약 변경 · 취소 안내장 — 취소(k=x) / 변경 그림 (2026-11-28) · 📥 회사 사정 방문 취소 · 사과(k=h)도 취소 그림 (2026-12-28)
-  if (key === 'change') img = /^[xh]$/.test(q.get('k') || '') ? 'cancel' : 'change';
+  // 🔁 예약 변경 · 취소 안내장 — 취소(k=x) / 변경 그림 (2026-11-28) · 📥 회사 사정 방문 취소 · 사과(k=h)는 전용 그림 og-sorry (2026-12-28)
+  if (key === 'change') img = q.get('k') === 'h' ? 'sorry' : q.get('k') === 'x' ? 'cancel' : 'change';
   // ❄️ 에어컨 설치 안내장 — 설치 후(s=post)는 「설치 완료」 그림 (2026-11-30)
   if (key === 'ac-setup' && q.get('s') === 'post') img = 'acdone';
   if (key === 'pickup' && q.get('s') === 'mv') img = 'pickup-mv';   // 🚚 커튼 수거 후 · 세탁공장 도착 (2026-12-01)
