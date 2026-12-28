@@ -256,8 +256,12 @@ function vDT(dateStr,timeS){
 }
 // 🔔 방문 안내 — 메시지 관리실에서 고친 문구가 있으면 그것으로 (열쇠 'v:종류') (2026-12-05)
 function visitMsg(k,name,lang,dateStr,timeS,x){
-  return applyEdits('v:'+(k||'pre'),lang==='en',visitMsg0(k,name,lang,dateStr,timeS,x),name);
+  var t=applyEdits('v:'+(k||'pre'),lang==='en',visitMsg0(k,name,lang,dateStr,timeS,x),name);
+  return RAWN>0?t:joinWrap(t);
 }
+// ↩️ 빈칸으로 들여 쓴 이어지는 줄을 앞 줄에 붙임 (2026-12-28) — 휴대폰 폭에서 줄이 어색하게 끊기지 않게
+//    원본(visitMsg0)의 줄 나눔은 그대로 둡니다 : 메시지 관리실에서 고친 문구가 「원래 줄」로 찾아지기 때문입니다
+function joinWrap(t){return String(t==null?'':t).replace(/[ \t]*\n {3,}(?=\S)/g,' ');}
 function visitMsg0(k,name,lang,dateStr,timeS,x){
   var en=(lang==='en');x=x||{};
   var M=(x.mins!=null&&x.mins!=='')?x.mins:'00';
