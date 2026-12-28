@@ -6,6 +6,7 @@
 //  bookings.dep_state = deposit.state 와 같은 값 (인보이스 화면이 「납부완료」 보증금을 찾을 때 씀)
 //    state : draft(저장만) · sent(안내함 · 미납) · paid(납부완료 · 상계 전) · applied(인보이스에서 상계됨)
 //            waived(면제) · kept(취소로 환불 불가 처리) · refund(돌려드림) · off(안내 거둠)
+//  예약 없이 보낸 보증금(2026-12-28)도 bookings 문서 — status:'deposit' · booking_date:'' (예약 아님). 여기서는 예약과 똑같이 처리
 //  고객 화면 /deposit?b=예약ID 에서 금액 · 계좌 · 기한 · 규정 · 상계 방법을 보고 「송금했어요」 알림을 보낼 수 있음
 //
 //  GET  /api/deposit?id=예약ID → { ok, doc:{고객에게 보여 줄 칸만}, dep:{…} }
