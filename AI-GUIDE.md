@@ -357,7 +357,7 @@ QR이 미리 그려진 SVG(`qrKo`, `qrEn`)로 코드에 박혀 있다. 주소 �
 
 ### 2026-12 (12/01~12/28)
 
-**월 프로모션 기준 = 예약 확정일 (12/28 · 대표님 지정)** — 행사 기간 안에 확정한 예약은 다음 달에 작업·발행해도 확정한 달의 행사를 적용(매달 같은 방식, 작업일이 다음 달 말일까지). `hhc-invoice.html` `pkBkHit`·`pkSgPromos` · 확정 시각은 `bookings.confirmed_first_at`(`booking-admin.html` `bkConfAt`, 다시 확정해도 처음 값 유지). 예약을 `confirmed` 로 만드는 길을 새로 만들면 이 값도 넣을 것. 기록 없는 예약은 2026-12 까지 확정한 것으로 봄.
+**월 프로모션 기준 = 예약 확정일 (12/28 · 대표님 지정)** — 행사 기간 안에 확정한 예약은 다음 달에 작업·발행해도 확정한 달의 행사를 적용(매달 같은 방식, 작업일이 행사가 끝나는 달의 다음 달 말일까지 · 고객 안내 문구도 같은 기준 — 엔진 4곳·event·namecard). `hhc-invoice.html` `pkBkHit`·`pkSgPromos` · 확정 시각은 `bookings.confirmed_first_at`(`booking-admin.html` `bkConfAt`, 다시 확정해도 처음 값 유지). 예약을 `confirmed` 로 만드는 길을 새로 만들면 이 값도 넣을 것. 기록 없는 예약은 2026-12 까지 확정한 것으로 봄.
 
 **2027 새해맞이 룰렛 (12/28)** — 연말 룰렛과 **같은 `draw_events` 문서**가 2027-01-01 0시(말레이시아)에 새해 이름·그림·기간(~1/31)으로 자동 전환. 남은 수량(`used`)·1인 횟수·보낸 링크는 이어짐. 꾸미기 값 `theme:'newyear'`.
 · 예약 칸 `draw_events.next{from,to,title_ko,title_en,theme}` — 날짜가 되면 덮어쓴 것처럼 봄. 규칙은 `functions/api/_lib/evnow.js`(서버) · `draw-admin.html` `evNow` · `customer-admin.html` `caEvNow` **3곳을 같이** 고칠 것. `next:null` = 취소.
