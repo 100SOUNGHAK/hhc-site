@@ -1381,6 +1381,19 @@ function locHit(line,u,L,plan){
     if(!big.length&&!sm)return z.indexOf(t)>-1;
     big.sort(function(a,b){return b.length-a.length;}).forEach(function(o){var e=o.slice(t.length);x=x.replace(new RegExp(e==='층'?rx(o):num(t,e),'g'),'\u0001');});
     return new RegExp(sm?num(sm,d)+(d.charAt(0)==='-'?'':'|'+rx(sm)+'\\s*[2-9]\\s*대(?![가-힣])'):rx(t)+(/\d$/.test(t)?'(?!\\d)':'')).test(x);});}
+/* 메모 줄의 시각 떼기 (2026-12-28) — 「🕘 시각 넣기」의 [14:30](줄 어디든) · 손으로 줄 맨 앞에 쓴 「14:30 …」. 떼지 않으면 「:」 때문에 위치가 「[14」로 읽혀 에어컨을 못 찾고 「고객:」 줄도 못 거름. 시각이 없는 글은 그대로 돌려줌.
+   「고객 [14:30] …」처럼 고객 뒤에 시각이 붙은 줄은 「고객: …」으로 봄(고객 자료에 나가지 않게) */
+function timeM(s){
+  s=String(s==null?'':s).replace(/^(?:\s*\[\s*\d{1,2}\s*[:：]\s*\d{2}\s*\])*\s*고객\s*\[\s*\d{1,2}\s*[:：]\s*\d{2}\s*\]\s*[:：]?\s*/,'고객: ').replace(/\[\s*\d{1,2}\s*[:：]\s*\d{2}\s*\]\s*/g,'');
+  for(var p;p!==s;){p=s;s=s.replace(/^\s*\(?\s*(?:(?:오전|오후|am|pm)\s*)?(?:[01]?\d|2[0-3])[:：][0-5]\d(?![\d.]|[:：]\d|\s*(?:도|℃|°|%|psi|bar))\s*(?:(?:am|pm)\b)?\s*\)?\s*(?:[\-–—~,·:：]\s*)?/i,'');}
+  return s.replace(/^\s*고객\s+\(?(?:(?:오전|오후)\s*)?\d{1,2}[:：]\d{2}(?!\d)\)?\s*[:：]?\s*/,'고객: ');}
+/* 시각을 떼지 않고 저장된 옛 memoParts(loc 「거실2 [14」 · t 「30] 캐피시터 고장」)를 보여 줄 때 시각 조각을 뺌 — 「고객」으로 시작하는 줄이면 null(보이지 않게). 다른 모양은 받은 것 그대로. cut = 부르는 쪽의 memoCut */
+function partM(x,cut){
+  var l=String(x.loc||''),t=String(x.t||''),m=/^\s*(\d{2})\s*\]/.exec(t);if(!m||!/\[\s*\d{1,2}\s*$/.test(l))return x;
+  if(/^\s*\[/.test(l))return null;   /* 시각이 줄 맨 앞이던 옛 저장본은 지금까지 어느 에어컨에도 안 나왔음 — 고장 줄만 남고 「교체 후 정상」 줄은 빠져 있을 수 있어, 이미 보낸 보고서의 상태를 바꾸지 않게 그대로 두고 다시 저장할 때 바로잡음 */
+  var r=timeM(l+':'+t).trim(),c=cut(r),e=String(x.t_en||'').replace(/\[?\s*(?:\d{1,2}\s*[:：]\s*)?\d{2}\s*\]\s*/g,'').replace(new RegExp('^\\s*'+m[1]+'(?!\\d)[\\s\\])}.,:：]*'),'');
+  if(/^고객(?![가-힣])/.test(r)||!c.t)return null;
+  return {loc:c.loc,t:c.t,t_en:c.loc?e.replace(/^[^:：]{1,30}[:：]\s*/,''):e};}
 /* loc2:end */
 var LOC_OPTS=['안방','거실1','거실2','거실3','방1','방2','방3','방4','주방','사무실','회의실','복도','현관','베란다'];
 // 새 보고서에서 대수를 고를 때 「에어컨별 설치 위치」 기본값 (위치를 아직 하나도 안 고른 첫 설비에만 · 바꿀 수 있음) (2026-11-24)
@@ -6901,7 +6914,7 @@ function memoPartsFromField(){
   var us=[],J=[];try{us=acUnitList();}catch(e){}
   function named(s){return us.filter(function(u){return locHit(s,u,us,window.__m59fp&&window.__m59fp.plan());}).map(function(u){return u.loc||u.label;}).join('·');}
   t.split(/\n/).forEach(function(line){
-    line.split(CUT).forEach(function(x){x=x.trim();if(!x)return;
+    timeM(line).split(CUT).forEach(function(x){x=timeM(x).trim();if(!x)return;   /* 시각을 먼저 떼고 읽음(메모칸 글은 그대로) */
       var m=x.match(/^([^:：]{1,12})[:：]\s*([\s\S]*)$/);if(m&&HEADE.test(m[1]))m=null;
       var loc=m?m[1].trim():'',tx=(m?m[2]:x).trim();if(loc==='고객'){J.push({cu:1,loc:'',t:tx});return;}
       if(!loc&&HEADS.test(x)&&!named(x))loc=last;else last=loc||named(x);
@@ -6909,7 +6922,7 @@ function memoPartsFromField(){
   });
   /* 2026-12-28 「캐피시터 고장 ⏎ 교체수리후 정상작동 확인됨」 — 이어 읽어 끝난 일이면(joinM) 그 문제 줄의 t 를 합친 글로 저장. 이 화면에서만 보이던 줄은 정해진 말만 있을 때(plainL) 합치고, 「고객:」 줄은 절대 넣지 않음. 합칠 것이 없으면 위 out 그대로 */
   try{var K=window.__m58,pl=window.__m59fp&&window.__m59fp.plan(),A=us.map(function(u){return {label:u.label||'',loc:u.loc||''};});
-    if(K&&K.joinM&&out.length&&J.length>1){J.forEach(function(e){if(!e.cu&&(/^\[?\d{1,2}$/.test(e.loc)||!PART.test(e.t)&&!K.plainL(e.t,A,pl)))e.no=1;});
+    if(K&&K.joinM&&out.length&&J.length>1){J.forEach(function(e){if(!e.cu&&(/^\d{1,2}$/.test(e.loc)||!PART.test(e.t)&&!K.plainL(e.t,A,pl)))e.no=1;});
       var M=K.joinM(J,A,pl);if(M.some(function(e){return e.ln;}))return M.filter(function(e){return !e.cu&&PART.test(e.t);}).map(function(e){return {loc:e.loc,t:e.t};});}
   }catch(e){}
   return out;
@@ -10139,7 +10152,7 @@ body .ph-chip.ph-chip-delb.on,#view-form .ph-chip.ph-chip-delb.on{border-color:#
     if(!cus.length)(d.equipments||[]).forEach(function(e){(e.acs||[]).forEach(function(a){if(a&&a.label)cus.push({label:a.label,loc:a.loc});});});
     var ents=[];
     (d.problemPhotos||[]).forEach(function(p){var pre=null,L=[],K=window.__m58;String(p.memo||'').split(MSPL).forEach(function(line){line=line.trim();if(!line)return;var m=memoCut(line);L.push(pre={loc:m.loc,t:m.t,up:m.hd?pre:null,units:p.units||[]});});ents=ents.concat(K&&K.joinM?K.joinM(L,cus.map(function(c){return {label:c.label||'',loc:c.loc||''};}),d.floorplan):L);});
-    (d.memoParts||[]).forEach(function(x){var lc=String(x.loc||'').trim();if(String(x.t||'').trim())ents.push({loc:HEADS.test(lc+':')?'':lc,t:String(x.t).trim(),units:[]});});
+    (d.memoParts||[]).forEach(function(x){x=partM(x,memoCut);if(!x)return;var lc=String(x.loc||'').trim();if(String(x.t||'').trim())ents.push({loc:HEADS.test(lc+':')?'':lc,t:String(x.t).trim(),units:[]});});
     function hit(s,c){return locHit(s,c,cus,d.floorplan);}
     function mine(e,c){if(e.units.length)return e.units.indexOf(c.label)>-1;if(e.loc)return e.loc===c.label||hit(e.loc,c);if(e.up&&!cus.some(function(x){return hit(e.t,x);}))return mine(e.up,c);return hit(e.t,c)||cus.length===1;}
     cus.forEach(function(c){var lv=0,why=[],has=function(x){return (x.units||[]).indexOf(c.label)>-1;},up=function(l,w){if(l>lv)lv=l;if(l>0&&w&&why.indexOf(w)<0)why.push(w);};
@@ -14036,7 +14049,7 @@ body .phm-bg{z-index:9700}
 
   /* ── 2026-11-30 현장 메모(#m31-memo) 줄 — 「위치: 내용」 → 그 에어컨 · 위치가 에어컨이 아니면 공통 (작성자만 봄) ── */
   function memoLines(){var t=(document.getElementById('m31-memo')||{}).value||'';
-    return t.split('\n').map(function(x){return x.trim();}).filter(Boolean).map(function(x){var m=x.match(/^([^:：]{1,12})[:：]\s*([\s\S]*)$/);return m?{k:m[1].trim(),t:m[2].trim()}:{k:'',t:x};}).filter(function(x){return x.t&&x.k!=='고객';});}
+    return t.split('\n').map(function(x){return timeM(x).trim();}).filter(Boolean).map(function(x){var m=x.match(/^([^:：]{1,12})[:：]\s*([\s\S]*)$/);return m?{k:m[1].trim(),t:m[2].trim()}:{k:'',t:x};}).filter(function(x){return x.t&&x.k!=='고객';});}
   function probFor(label){   /* label: 'A2' · ''(공통) · null(전체, 비교용) → 「설명 (n장)」 목록 */
     var out=[];document.querySelectorAll('#problem-rows .unit-item').forEach(function(w){
       if(!w._getProblemData)return;var d=w._getProblemData()||{},u=d.units||[],n=w.querySelectorAll('.photo-row .ph-item').length;
@@ -16501,7 +16514,7 @@ body:has(.m51-ov.on) #hhcAuthChip{display:none!important}
   function miss(t){var T=String(t||'').replace(/\s+/g,''),out=[],d=cd(),L=[];
     (d.problemPhotos||[]).forEach(function(p){String(p.memo||'').split(/\n/).forEach(function(x){if(x.trim())L.push(x.trim());});});
     (d.defects||[]).forEach(function(f){var x=String(f.defect||'').trim();if(x&&L.indexOf(x)<0)L.push(x);});
-    memo().split(/\n/).forEach(function(line){line.split(/[.,;]\s*(?=[^\s:：.,]{1,12}\s*[:：])(?!(?:고장|불량|추정|점검|진단|확인|조치)*(?:원인|증상|결과|조치|진단|내용|상태)\s*[:：])/).forEach(function(x){x=x.trim();if(x&&!/^고객\s*[:：]/.test(x)&&!/이상\s*없|정상|양호/.test(x)&&/압축기|[컴콤]프|[캐케커카컨][패페피퍼파]\s?[시씨]\s?[터타]|capacitor|냉각\s*편차|냉매|누설|배관|단열|가스|드레인|배수|물\s*샘|물\s*떨어|응축|콘덴서|실외기|필터|패널|커버|덮개|케이스|그릴|외관|앞판|전면|에바|증발|열교환|냄새|곰팡|블로워|송풍|팬|소음|진동|전기|전원|결선|리모컨|기판|PCB|컨트롤|파손|고장|불량|깨짐|금\s*감/i.test(x))L.push(x);});});
+    memo().split(/\n/).forEach(function(line){timeM(line).split(/[.,;]\s*(?=[^\s:：.,]{1,12}\s*[:：])(?!(?:고장|불량|추정|점검|진단|확인|조치)*(?:원인|증상|결과|조치|진단|내용|상태)\s*[:：])/).forEach(function(x){x=timeM(x).trim();if(x&&!/^고객\s*[:：]/.test(x)&&!/이상\s*없|정상|양호/.test(x)&&/압축기|[컴콤]프|[캐케커카컨][패페피퍼파]\s?[시씨]\s?[터타]|capacitor|냉각\s*편차|냉매|누설|배관|단열|가스|드레인|배수|물\s*샘|물\s*떨어|응축|콘덴서|실외기|필터|패널|커버|덮개|케이스|그릴|외관|앞판|전면|에바|증발|열교환|냄새|곰팡|블로워|송풍|팬|소음|진동|전기|전원|결선|리모컨|기판|PCB|컨트롤|파손|고장|불량|깨짐|금\s*감/i.test(x))L.push(x);});});
     L.forEach(function(x){var body=x.replace(/^[^:：]{1,12}[:：]\s*/,''),tk=body.split(/[\s,.()\[\]\-—:·\/~>》→]+/).map(function(w){return w.replace(/(을|를|이|가|은|는|에|의|로|으로|도)$/,'');}).filter(function(w){return w.length>=2&&!STOP.test(w)&&!/^\d/.test(w);});
       if(tk.length&&!tk.some(function(w){return T.indexOf(w)>=0;}))out.push('의견에 빠진 것 같은 문제: 「'+x.slice(0,40)+'」 — 확인 후 고치거나 다시 작성해 주세요');});
     try{(window.__acStat?window.__acStat():[]).forEach(function(u,i,S){if(u.lv<2||S.length<2)return;   /* 2026-12-26 에어컨이 한 대뿐이면 이름이 없어도 어느 에어컨인지 분명함 */
@@ -18140,7 +18153,7 @@ return {p:partsOf,s:sevN,f:fixedS,j:joinM,l:plainL};})(),partsOf=P9.p,sevN=P9.s,
     arr(d.problemPhotos).forEach(function(p){var us=arr(p.units);
       if(!us.length&&p.rec!=='drain'){var es=memoLines(p.memo,[]),h=U.filter(function(u){return es.some(function(e){return memoMine(e,u,n,U);});});if(h.length&&(h.length<n||n===1))us=h.map(function(u){return u.label;});}
       L=L.concat(joinM(memoLines(p.memo,us),W.L,d.floorplan));});
-    arr(d.memoParts).forEach(function(x){var t=String(x.t||'').trim();var lc=String(x.loc||'').trim();if(t)L.push({loc:HEADS.test(lc+':')?'':lc,t:t,units:[]});});
+    arr(d.memoParts).forEach(function(x){x=partM(x,memoCut);if(!x)return;var t=String(x.t||'').trim();var lc=String(x.loc||'').trim();if(t)L.push({loc:HEADS.test(lc+':')?'':lc,t:t,units:[]});});
     U.forEach(function(u){var cp=curedParts(d,u,cu);L.forEach(function(e){if(!memoMine(e,u,n,U)||!partOf(e.t)||curedMemo(e.t,cp))return;var s=sevN(e.t);if(s==='ok')return;
       if(fixedS(e.t)){u.done.push({defect:e.t,defect_en:'',status:'done',units:[u.label],_memo:true});u.lv=Math.max(u.lv,1);return;}   /* 2026-12-28 고쳤고 정상까지 확인했다는 메모 = 조치 완료 (inspect.html memoIss 와 같은 규칙) */
       u.iss.push({defect:e.t,risk:s==='bad'?'h':'m',status:s==='bad'?'':'watch',_memo:true});u.lv=Math.max(u.lv,s==='bad'?2:1);});});

@@ -3369,7 +3369,7 @@ function memoEntries(d,asIs){var out=[],acs=arr(d&&d.coolUnits);   /* 한 메모
     ls.forEach(function(line){line=line.trim();if(!line)return;var m=memoCut(line);
       L.push(pre={loc:m.loc,t:m.t,up:m.hd?pre:null,show:LANG==='ko'||ls.length>1?m.t:v(p,'memo'),units:arr(p.units),ph:arr(p.photos).slice(0,3)});});
     out=out.concat(asIs?L:joinM(L,acs,flMulti()?DATA.floorplan:null).map(function(e){if(e.ln)e.show=LANG==='ko'||e.ln.length<L.length?e.t:v(p,'memo').split(/\s*\n\s*/).map(function(x){return x.replace(/[\s.,]+$/,'');}).filter(Boolean).join('. ');return e;}));});
-  arr(d&&d.memoParts).forEach(function(x){var t=String(x.t||'').trim();if(!t)return;var lc=String(x.loc||'').trim();out.push({loc:HEADS.test(lc+':')?'':lc,t:t,show:LANG==='en'&&x.t_en?x.t_en:t,units:[],ph:[]});});
+  arr(d&&d.memoParts).forEach(function(x){x=partM(x,memoCut);if(!x)return;var t=String(x.t||'').trim();if(!t)return;var lc=String(x.loc||'').trim();out.push({loc:HEADS.test(lc+':')?'':lc,t:t,show:LANG==='en'&&x.t_en?x.t_en:t,units:[],ph:[]});});
   return out;}
 function memoMine(e,u){if(e.units.length)return e.units.indexOf(u.label)>-1;if(e.loc)return e.loc===u.label||unitHit(e.loc,u);
   if(e.up&&!U.some(function(x){return unitHit(e.t,x);}))return memoMine(e.up,u);return unitHit(e.t,u)||U.length===1;}
@@ -3473,6 +3473,19 @@ function locHit(line,u,L,plan){
     if(!big.length&&!sm)return z.indexOf(t)>-1;
     big.sort(function(a,b){return b.length-a.length;}).forEach(function(o){var e=o.slice(t.length);x=x.replace(new RegExp(e==='층'?rx(o):num(t,e),'g'),'\u0001');});
     return new RegExp(sm?num(sm,d)+(d.charAt(0)==='-'?'':'|'+rx(sm)+'\\s*[2-9]\\s*대(?![가-힣])'):rx(t)+(/\d$/.test(t)?'(?!\\d)':'')).test(x);});}
+/* 메모 줄의 시각 떼기 (2026-12-28) — 「🕘 시각 넣기」의 [14:30](줄 어디든) · 손으로 줄 맨 앞에 쓴 「14:30 …」. 떼지 않으면 「:」 때문에 위치가 「[14」로 읽혀 에어컨을 못 찾고 「고객:」 줄도 못 거름. 시각이 없는 글은 그대로 돌려줌.
+   「고객 [14:30] …」처럼 고객 뒤에 시각이 붙은 줄은 「고객: …」으로 봄(고객 자료에 나가지 않게) */
+function timeM(s){
+  s=String(s==null?'':s).replace(/^(?:\s*\[\s*\d{1,2}\s*[:：]\s*\d{2}\s*\])*\s*고객\s*\[\s*\d{1,2}\s*[:：]\s*\d{2}\s*\]\s*[:：]?\s*/,'고객: ').replace(/\[\s*\d{1,2}\s*[:：]\s*\d{2}\s*\]\s*/g,'');
+  for(var p;p!==s;){p=s;s=s.replace(/^\s*\(?\s*(?:(?:오전|오후|am|pm)\s*)?(?:[01]?\d|2[0-3])[:：][0-5]\d(?![\d.]|[:：]\d|\s*(?:도|℃|°|%|psi|bar))\s*(?:(?:am|pm)\b)?\s*\)?\s*(?:[\-–—~,·:：]\s*)?/i,'');}
+  return s.replace(/^\s*고객\s+\(?(?:(?:오전|오후)\s*)?\d{1,2}[:：]\d{2}(?!\d)\)?\s*[:：]?\s*/,'고객: ');}
+/* 시각을 떼지 않고 저장된 옛 memoParts(loc 「거실2 [14」 · t 「30] 캐피시터 고장」)를 보여 줄 때 시각 조각을 뺌 — 「고객」으로 시작하는 줄이면 null(보이지 않게). 다른 모양은 받은 것 그대로. cut = 부르는 쪽의 memoCut */
+function partM(x,cut){
+  var l=String(x.loc||''),t=String(x.t||''),m=/^\s*(\d{2})\s*\]/.exec(t);if(!m||!/\[\s*\d{1,2}\s*$/.test(l))return x;
+  if(/^\s*\[/.test(l))return null;   /* 시각이 줄 맨 앞이던 옛 저장본은 지금까지 어느 에어컨에도 안 나왔음 — 고장 줄만 남고 「교체 후 정상」 줄은 빠져 있을 수 있어, 이미 보낸 보고서의 상태를 바꾸지 않게 그대로 두고 다시 저장할 때 바로잡음 */
+  var r=timeM(l+':'+t).trim(),c=cut(r),e=String(x.t_en||'').replace(/\[?\s*(?:\d{1,2}\s*[:：]\s*)?\d{2}\s*\]\s*/g,'').replace(new RegExp('^\\s*'+m[1]+'(?!\\d)[\\s\\])}.,:：]*'),'');
+  if(/^고객(?![가-힣])/.test(r)||!c.t)return null;
+  return {loc:c.loc,t:c.t,t_en:c.loc?e.replace(/^[^:：]{1,30}[:：]\s*/,''):e};}
 /* loc2:end */
 /* 메모 문구로 심각도: 불량 · 고장 · 누설 · 파손 … = 정비 필요, 그 밖 = 주의 */
 /* 2026-12-04 메모 심각도: 문제 낱말 = 정비 필요 · 「사용상 지장 없음 · 사용 가능 · 경미 · 관찰 · 추후」가 붙으면 주의(관찰 요망) · 문제 낱말 없이 「이상 없음 · 정상 · 양호」 = 양호 */
