@@ -6898,15 +6898,20 @@ function memoPartsFromField(){
   /* 2026-12-24 「원인: · 증상: · 점검결과: …」 머리말은 위치가 아님(inspect.html MHEAD 와 같은 규칙) — 줄이 바뀐 「원인: …」은 바로 윗줄의 에어컨을 위치로 이어받아 저장 */
   var MHEAD='(?:(?:고장|불량|추정|예상|주요|특이|현재|점검|진단|확인|측정|조치|작업|수리|정비)\\s*)*(?:원인|증상|결과|조치|진단|내용|상태|사항|점검|비고|참고|소견|의견|권고|권장|예정|계획|cause|symptoms?|result|diagnosis|action|note)',
       CUT=new RegExp('[.,;]\\s*(?=[^\\s:：.,]{1,12}\\s*[:：])(?!'+MHEAD+'\\s*[:：])','i'),HEADE=new RegExp('(?:^|[\\s,.·(\\[\\-–—])'+MHEAD+'\\s*$','i'),HEADS=new RegExp('^[\\s\\-–—·•(\\[]*'+MHEAD+'\\s*[:：]','i'),last='';
-  var us=[];try{us=acUnitList();}catch(e){}
+  var us=[],J=[];try{us=acUnitList();}catch(e){}
   function named(s){return us.filter(function(u){return locHit(s,u,us,window.__m59fp&&window.__m59fp.plan());}).map(function(u){return u.loc||u.label;}).join('·');}
   t.split(/\n/).forEach(function(line){
     line.split(CUT).forEach(function(x){x=x.trim();if(!x)return;
       var m=x.match(/^([^:：]{1,12})[:：]\s*([\s\S]*)$/);if(m&&HEADE.test(m[1]))m=null;
-      var loc=m?m[1].trim():'',tx=(m?m[2]:x).trim();if(loc==='고객')return;
+      var loc=m?m[1].trim():'',tx=(m?m[2]:x).trim();if(loc==='고객'){J.push({cu:1,loc:'',t:tx});return;}
       if(!loc&&HEADS.test(x)&&!named(x))loc=last;else last=loc||named(x);
-      if(tx&&PART.test(tx))out.push({loc:loc,t:tx});});
+      if(tx&&PART.test(tx))out.push({loc:loc,t:tx});if(tx)J.push({loc:loc,t:tx});});
   });
+  /* 2026-12-28 「캐피시터 고장 ⏎ 교체수리후 정상작동 확인됨」 — 이어 읽어 끝난 일이면(joinM) 그 문제 줄의 t 를 합친 글로 저장. 이 화면에서만 보이던 줄은 정해진 말만 있을 때(plainL) 합치고, 「고객:」 줄은 절대 넣지 않음. 합칠 것이 없으면 위 out 그대로 */
+  try{var K=window.__m58,pl=window.__m59fp&&window.__m59fp.plan(),A=us.map(function(u){return {label:u.label||'',loc:u.loc||''};});
+    if(K&&K.joinM&&out.length&&J.length>1){J.forEach(function(e){if(!e.cu&&(/^\[?\d{1,2}$/.test(e.loc)||!PART.test(e.t)&&!K.plainL(e.t,A,pl)))e.no=1;});
+      var M=K.joinM(J,A,pl);if(M.some(function(e){return e.ln;}))return M.filter(function(e){return !e.cu&&PART.test(e.t);}).map(function(e){return {loc:e.loc,t:e.t};});}
+  }catch(e){}
   return out;
 }
 
@@ -10133,7 +10138,7 @@ body .ph-chip.ph-chip-delb.on,#view-form .ph-chip.ph-chip-delb.on{border-color:#
     var cus=(d.coolUnits||[]).map(function(c){return c;});
     if(!cus.length)(d.equipments||[]).forEach(function(e){(e.acs||[]).forEach(function(a){if(a&&a.label)cus.push({label:a.label,loc:a.loc});});});
     var ents=[];
-    (d.problemPhotos||[]).forEach(function(p){var pre=null;String(p.memo||'').split(MSPL).forEach(function(line){line=line.trim();if(!line)return;var m=memoCut(line);ents.push(pre={loc:m.loc,t:m.t,up:m.hd?pre:null,units:p.units||[]});});});
+    (d.problemPhotos||[]).forEach(function(p){var pre=null,L=[],K=window.__m58;String(p.memo||'').split(MSPL).forEach(function(line){line=line.trim();if(!line)return;var m=memoCut(line);L.push(pre={loc:m.loc,t:m.t,up:m.hd?pre:null,units:p.units||[]});});ents=ents.concat(K&&K.joinM?K.joinM(L,cus.map(function(c){return {label:c.label||'',loc:c.loc||''};}),d.floorplan):L);});
     (d.memoParts||[]).forEach(function(x){var lc=String(x.loc||'').trim();if(String(x.t||'').trim())ents.push({loc:HEADS.test(lc+':')?'':lc,t:String(x.t).trim(),units:[]});});
     function hit(s,c){return locHit(s,c,cus,d.floorplan);}
     function mine(e,c){if(e.units.length)return e.units.indexOf(c.label)>-1;if(e.loc)return e.loc===c.label||hit(e.loc,c);if(e.up&&!cus.some(function(x){return hit(e.t,x);}))return mine(e.up,c);return hit(e.t,c)||cus.length===1;}
@@ -18013,6 +18018,7 @@ var FXV='(?:교체|교환|수리|조치|보수|정비|보충|충전|충진|주�
   FXU=/여부|간헐|일부|부분적|잠시|잠깐|가끔|불안정|예상|기대|가능|추정|의심|것으로\s*(?:보|예|판단|생각|추)|[할될]\s*것|듯|않|안\s?[됨되돼된됐함하해했]|못|불가|실패|비\s?정상|미\s?확인|확인\s*(?:중|요|바람|바랍|부탁|할|해야|안|못|불)|도록|[하되]면|경우|까지|다가|abnormal|\bnot\b|\bexpect|\bpossib|\bmay\b|\bto\s+(?:be\s+)?(?:check|confirm)/i,
   FXP=/불량|고장|파손|소손|손상|단선|단락|쇼트|누설|누유|누출|누수|막[힘혀힌]|부족|부식|이상|문제|결함|고착|오염|과열|깨[짐진져]|균열|크랙|금\s*(?:이\s*)?감|소음|진동|이음|떨림|냄새|곰팡|약[함하해]|저하|저조|편차|노후|마모|변형|처짐|벌어|헐거|이탈|탈락|빠[짐져]|끊|벗겨|찢|얼룩|결로|결빙|성에|먼지|이물|에러|오류|과전류|과전압|차단|새[는어]|샘|떨어|미지근|더[움운워]|낮|높|초과|미달|과다|미흡|안\s?[가-힣]|못|않|없|불가|비정상|필요|요함|해야|의심|추정|남[아은음]|재발|fault|fail|broken|leak|damag|burn|block|clog|nois|vibrat|crack|poor|weak|\blow\b|\bhigh\b|error|trip|\bbad\b|stuck|seiz|dirt|smell|abnormal|\bnot?\b|\bissue|problem/i,
   FXS=/냉방|냉풍|시원|바람|작동|가동|운전|기동|동작|멈|정지|꺼|켜|전원|에러|오류|온도|용량|성능|효율|cool|run|work|start|error/i,
+  FXO=/(누설|누수|이상|문제|고장|불량|소음|진동|냄새|막힘|특이\s*사항)\s*(?:은|는|이|가|도)?\s*없(?:음|이|고|으며|습니다|었음|다)?/g,
   FXG=/고장난|고장|불량|부품|부위|해당|신품|새것|현장|즉시|바로|당일|금일|오늘|직접|고객|요청|승인|동의|견적|점검|확인|분해|원인|조치|작업|완료|방문|[^가-힣A-Za-z0-9\s]|(?:^|\s)(?:새|후|뒤|및|된|한|난|으?로|에서|에|을|를|이|가|은|는|인해|인한|하여|때문에)(?=\s|$)|\b(?:and|now|then|the|a|an|it|its|with|new|we|was|has|have|been|unit|on|site|part|parts|since|successfully|after|ac)\b/gi,
   FXK=[['comp',/압축기|[컴콤]프|캐피시터|compressor/i],['louver',/루버|스[텝탭]\s*모터|louver|step\w*\s*motor/i],['ofan',/(?:실외기?|outdoor)\s*(?:의\s*|unit\s*)?(?:팬|프로펠러|fan)/i],['fan',/팬|블로워|송풍|blower|\bfan/i],['drain',/드레인|배수|누수|물\s*(?:이\s*)?(?:[새샘떨]|고임)|drain|water/i],['cond',/응축기|콘덴서|condenser/i],
     ['filter1',/필터|filter/i],['filter2',/커버|덮개|패널|케이스|그릴|외관|앞판|전면|cover|panel|casing|grille/i],['pipe1',/단열|보온|insulat/i],['pipe2',/냉매|누설|누출|가스|압력|배관|용접|refrig|\bgas\b|leak|\bpip/i],
@@ -18027,10 +18033,10 @@ function fixK(c){
   partsOf(c,'bad').forEach(function(q){if(!K.some(function(k){return k.replace(/\d$/,'')===q.k;}))K.push(q.k);});
   if((K.indexOf('evap1')>=0||K.indexOf('cond')>=0)&&!/냉매|배관|가스|압력|refrig|\bpip/i.test(c))K=K.filter(function(k){return !/^pipe2?$/.test(k);});   /* 「에바 누설」 — 고장 난 곳은 에바 */
   return K;}
-function fixedS(s){
+function fixedS(s,q){
   s=String(s||'');if(!s.trim()||FXX.test(s)||sevN(s)==='ok')return false;
   var EN=new RegExp('([^.;,\\n]*(?:'+FXN.source+')[^.;,\\n]*?)\\s+(?=after\\s+(?:the\\s+)?(?:repl|repair|fix|rech|refill|clean))([^.;\\n]+)','gi'),
-    t=capN(s).replace(/비\s?정상(?:적\s*(?:으로|인))?/g,'이상 ').replace(/(?:이물질?|먼지|슬러지|찌꺼기|얼음|성에)\s*(?:을|를)?\s*(?=제거|청소|세척)/g,' ').replace(/(\d\s*(?:도|°\s*C?|℃|%|A|V|PSI)?)\s*이상/gi,'$1').replace(/(누설|누수|이상|문제|고장|불량|소음|진동|냄새|막힘|특이\s*사항)\s*(?:은|는|이|가|도)?\s*없(?:음|이|고|으며|습니다|었음|다)?/g,function(a,w){return /이상|문제/.test(w)?' 양호 ':' 점검 완료 ';}).replace(EN,'$2, $1')
+    t=capN(s).replace(/비\s?정상(?:적\s*(?:으로|인))?/g,'이상 ').replace(/(?:이물질?|먼지|슬러지|찌꺼기|얼음|성에)\s*(?:을|를)?\s*(?=제거|청소|세척)/g,' ').replace(/(\d\s*(?:도|°\s*C?|℃|%|A|V|PSI)?)\s*이상/gi,'$1').replace(FXO,function(a,w){return /이상|문제/.test(w)?' 양호 ':' 점검 완료 ';}).replace(EN,'$2, $1')
       .replace(FXR,function(a,v){return (/^(?:보충|충전|충진|주입|\s|및|·|\/|&)+$/.test(v)?'⒞':/^(?:세척|청소|제거|\s|및|·|\/|&)+$/.test(v)?'⒮⒭':'⒭')+'\n';}).replace(FXE,function(a){return /recharg|refill|topped/i.test(a)?' ⒞ ':' ⒭ ';}).replace(FXN,'⒩ ').replace(/\s*및\s*/g,' · '),
     O=[],st=[],pd=[],lk=false,cn=false,rep=false,ok=false,no=false,said='',did=[];
   function add(k){if(O.indexOf(k)<0)O.push(k);}
@@ -18051,7 +18057,7 @@ function fixedS(s){
       if(K.length){K=K.concat(pd);if(K.indexOf('fan')>=0&&O.indexOf('fan')<0&&!/블로워|송풍|실내|blower|indoor/i.test(o))K.push('ofan');   /* 그냥 「팬모터 교체」 */
         if(cn&&K.indexOf('comp')>=0&&!new RegExp(CPW,'i').test(o))K=K.filter(function(k){return k!=='comp';});else if(K.indexOf('comp')>=0)cn=false;
         O=O.filter(function(k){return k!=='~'&&K.indexOf(k)<0;});rep=true;did=did.concat(K);}
-      else{var P=O.filter(function(k){return k!=='~';});P=P.length?P:st;if(P.length===1&&P[0]!=='?'&&bare(o,c,P[0])){O=[];cn=false;rep=true;did=did.concat(P);}else if(P.length&&!rep)no=true;}
+      else{var P=O.filter(function(k){return k!=='~';});P=P.length?P:st;if(P.length===1&&P[0]!=='?'&&bare(o,c,P[0])){O=[];cn=false;rep=true;did=did.concat(P);if(q)q.b=1;}else if(P.length&&!rep)no=true;}
       said=was+' '+c;if(c.indexOf('⒭')>=0)lk=false;pd=[];
       if(n>i){h=c.slice(n+1);if(FXU.test(h)||FXP.test(h))prob(h);else ok=rep;}
       return;}
@@ -18063,8 +18069,44 @@ function fixedS(s){
     if(rep&&!/(?:확인|점검|측정|완료|테스트|시운전|안내|설명|종료|정리)\s*(?:완료)?\s*(?:함|됨|했음|하였음|했습니다|하였습니다|드림|드렸습니다)?$|\b(?:tested|checked|confirmed|done|completed)$/i.test(c)){no=true;return;}   /* 고친 뒤에 붙은, 뜻이 분명하지 않은 말 */
     if(K.length&&!/점검|확인|측정|테스트|분해|탈거|방문|check|inspect|test/i.test(c))pd=pd.concat(K);});   /* 「캐피시터, 팬모터 교체 후」 · 「PCB, 리모컨 고장」처럼 이름만 늘어놓은 절 */
   return ok&&!no&&!O.length&&!pd.length&&!lk;}
+/* 두 줄로 나눠 적은 메모 (2026-12-28 대표님: 「두 줄로 나눠 적은 메모도 고쳐줘」) — 「캐피시터 고장⏎교체수리후 정상작동 확인됨」
+   joinM(한 메모의 줄들, 에어컨들, 배치도) → 이어 읽어 fixedS 가 true 인 줄들만 한 줄로 합친 새 목록(ln = 원래 줄들). 나머지 줄은 그대로. 서로 다른 메모는 부르는 쪽에서 따로 넣을 것
+   묶음: 위치 · 다른 에어컨을 말하는 줄에서 끊음. 합치지 않고 경고를 두는 때: 남은 줄이 부품 이름 없이 문제를 말함(「다시 고장남」 · 「재방문 필요」), 고친 부위를 또 말함, 이름 없는 수리(「교체 후 정상」)인데 위에 다른 문제가 남음
+   no = 합쳐도 글에 넣지 않을 줄 · cu = 「고객:」 줄(둘 다 현장 메모에서만) — 문제를 말하는지만 봄 */
+function badM(t){t=capN(t).replace(FXO,' ');return FXP.test(t)||FXU.test(t)||FXX.test(t)||STOP.test(noOp(t));}
+function joinM(E,acs,plan){
+  var G=[],g,cur='',out=[];
+  function at(e){return acs.filter(function(a){return e.loc&&(e.loc===a.label||locHit(e.loc,a,acs,plan))||locHit(e.t,a,acs,plan);}).map(function(a){return a.label;}).sort().join('\n')||(e.loc?'?'+e.loc:'');}
+  /* 이어 붙일 때 아랫줄 맨 앞의 같은 에어컨 이름(「거실2 교체 후 …」)은 뺌 */
+  function cutN(t,c){acs.forEach(function(a){if(a.label===c)locToks(a,acs,plan).forEach(function(n){if(t.indexOf(n)===0&&/^(?:\s*에어컨)?[\s\-–—,]/.test(t.slice(n.length)))t=t.slice(n.length).replace(/^\s*(?:에어컨)?[\s\-–—,]*/,'');});});return t;}
+  E.forEach(function(e,i){
+    var us=e.units||[];if(!i)cur=us.length===1?us[0]:!us.length&&acs.length===1?acs[0].label:'';
+    var h=e.cu?'':at(e);if(!G.length||h&&h!==cur){G.push([]);if(h)cur=h;}g=G[G.length-1];g.c=cur;g.push(e);});
+  G.forEach(function(g){
+    var n=g.length,own=[],T=g.map(function(e){return e.t;}),i,j,q,X,s,K;
+    function rest(e,k){   /* 합치고 남는 줄이 있어도 되는가 */
+      if(X.indexOf(k)>=0||own[k]||e.cu&&k<j||!badM(T[k])||!e.cu&&fixedS(T[k]))return true;
+      var o=T[k].replace(/소음|진동|이음|떨림|냄새|곰팡이?|누설|누출|누수|noise|vibration|smell|leak\w*/gi,' ');
+      return !e.cu&&!e.no&&!!partOf(T[k])&&sevN(T[k])!=='ok'&&fixK(o).length>0&&!/아직|여전|다시|재발|계속|\b(?:still|again)\b/i.test(T[k])&&!(q.b&&k<i)&&!fixK(T[k]).some(function(x){return K.indexOf(x)>=0;});}
+    for(i=0;i<n-1;i++){
+      if(g[i].no||g[i].cu||!badM(T[i])||fixedS(T[i]))continue;
+      for(j=n-1;j>i;j--){
+        if(g[j].no||g[j].cu)continue;
+        X=[];for(var k=i;k<=j;k++)if(!g[k].no&&!g[k].cu)X.push(k);
+        s=X.map(function(k){return (k>i?cutN(T[k],g.c):T[k]).replace(/[\s.,。]+$/,'');}).join('. ');q={};
+        if(!fixedS(s,q))continue;K=fixK(s);
+        if(g.every(rest)){X.forEach(function(k){own[k]=1;});var m={};Object.keys(g[i]).forEach(function(k){m[k]=g[i][k];});m.t=s;m.ln=X.map(function(k){return T[k];});own[i]=m;i=j;break;}}}
+    g.forEach(function(e,k){if(own[k]!==1)out.push(own[k]||e);});});
+  return out;}
 /* pt9:end */
-return {p:partsOf,s:sevN,f:fixedS};})(),partsOf=P9.p,sevN=P9.s,fixedS=P9.f;
+/* 현장 메모(관리자 전용)에서 고객 자료로 합쳐도 되는 줄인가 — 고장 · 수리 · 정상 확인에 쓰는 정해진 말과 에어컨 이름만 있는 줄. 금액 · 이름 · 전화 · 그 밖의 말이 하나라도 있으면 false */
+function plainL(s,L,plan){
+  var N=[];L.forEach(function(a){N=N.concat(locToks(a,L,plan));});
+  var W='(?:'+FXV.slice(3,-1)+'|냉방|냉풍|찬바람|바람|전원|작동|가동|운전|동작|기동|불량|고장|이상|문제|정상적으로|정상|양호|증상|원인|결과|점검|내용|상태|진단|확인|완료|테스트|시운전|부품|신품|현재|안됨|안됩니다|안함|안나옴|안켜짐|안돌아감|약함|멈춤|정지|꺼짐|없음)',
+    Z='(?:후에|후|뒤|했음|했습니다|하였음|하였습니다|합니다|됩니다|되었음|되었습니다|됐음|됨|함|하여|해서|하고|되어|중|입니다|임|으로|로|은|는|이|가|을|를|도|의)';
+  var R=new RegExp('^'+W+'(?:'+W+'|'+Z+')*$'),E=/^(?:not|cooling|replaced|repaired|fixed|and|now|working|normally|normal|operation|confirmed|tested|ok|after|repair|replacement)$/i;
+  return String(s||'').replace(/안\s+(?=됨|됩니다|함|나옴|켜짐|돌아감)/g,'안').split(/[\s.,·:：;()\[\]\/~→>\-–—]+/).filter(Boolean).every(function(w){return R.test(w)||E.test(w)||N.indexOf(w)>=0||/^(?:후|뒤|및|다시|모두|에어컨)$/.test(w);});}
+return {p:partsOf,s:sevN,f:fixedS,j:joinM,l:plainL};})(),partsOf=P9.p,sevN=P9.s,fixedS=P9.f,joinM=P9.j;
   function sevOf(s){s=String(s||'');
     var bad=/불량|고장|누설|부족|새는|샘|파손|손상|깨짐|깨진|금\s*감|금\s*이\s*감|크랙|crack|막힘|부식|소손|작동\s*안|안\s*돌|멈춤|broken|fault|leak|damag|block|not\s*work/i,
         mild=/지장\s*(?:이\s*)?없|사용\s*(?:에\s*)?(?:가능|문제\s*없)|경미|관찰|추후|minor|no\s*impact|still\s*usable|monitor/i,
@@ -18097,7 +18139,7 @@ return {p:partsOf,s:sevN,f:fixedS};})(),partsOf=P9.p,sevN=P9.s,fixedS=P9.f;
     var L=[],n=U.length;var W={L:U.map(function(x){return {label:x.label,loc:x.name};}),p:d.floorplan};U.forEach(function(u){u.w=W;});   /* 메모 글과 견줄 이름들 */
     arr(d.problemPhotos).forEach(function(p){var us=arr(p.units);
       if(!us.length&&p.rec!=='drain'){var es=memoLines(p.memo,[]),h=U.filter(function(u){return es.some(function(e){return memoMine(e,u,n,U);});});if(h.length&&(h.length<n||n===1))us=h.map(function(u){return u.label;});}
-      L=L.concat(memoLines(p.memo,us));});
+      L=L.concat(joinM(memoLines(p.memo,us),W.L,d.floorplan));});
     arr(d.memoParts).forEach(function(x){var t=String(x.t||'').trim();var lc=String(x.loc||'').trim();if(t)L.push({loc:HEADS.test(lc+':')?'':lc,t:t,units:[]});});
     U.forEach(function(u){var cp=curedParts(d,u,cu);L.forEach(function(e){if(!memoMine(e,u,n,U)||!partOf(e.t)||curedMemo(e.t,cp))return;var s=sevN(e.t);if(s==='ok')return;
       if(fixedS(e.t)){u.done.push({defect:e.t,defect_en:'',status:'done',units:[u.label],_memo:true});u.lv=Math.max(u.lv,1);return;}   /* 2026-12-28 고쳤고 정상까지 확인했다는 메모 = 조치 완료 (inspect.html memoIss 와 같은 규칙) */
@@ -18995,7 +19037,7 @@ return {p:partsOf,s:sevN,f:fixedS};})(),partsOf=P9.p,sevN=P9.s,fixedS=P9.f;
   };
   /* m61(설치 · 세탁기/건조기)이 같은 틀 · 시트 · 단추를 쓰도록 넘겨 줌 */
   window.__m58kit={q:q,esc:esc,ic:ic,id:id,val:val,put:put,poke:poke,later:later,sync:sync,say:say,pics:pics,b:b,seg:seg,sec:sec,mic:mic,nav:nav,miss:miss,strip:strip,phLn:phLn,fin:fin,able:able,EID:EID,S:S,card:card,typeSheet:typeSheet,openSh:openSh,closeSh:closeSh,openPb:openPb,pickFile:pickFile,toSec:toSec,pvTo:pvTo,SH:function(){return SH;},sub:function(o){backTo=SH;SH=null;openSh(o);}};
-  window.__m58={parts:partsOf,sevN:sevN,fixedS:fixedS,enabled:enabled,calc:function(d){var U=build(d);return {h:hl(d,U),sub:subOf(d,U),n:isD(d)?real6(U).length:U.length,s:U.map(function(u){return ST[u.s];}),v:sug(d,U),due:arr(d.recommendations).filter(function(r){return r.type==='urgent';}).map(function(r){return dueTxt(r,d.date);})};},setDue:setDue,on:function(){return act;},go:act1,suggest:function(){var m=M();return sug(m.D,m.U);},headline:function(){var m=M();return hl(m.D,m.U);},states:function(){return M().U.map(function(u){return [u.name,ST[u.s]];});},units:function(){return M().U;}};   /* units = 2026-12-27 m59 */
+  window.__m58={parts:partsOf,sevN:sevN,fixedS:fixedS,joinM:joinM,plainL:P9.l,enabled:enabled,calc:function(d){var U=build(d);return {h:hl(d,U),sub:subOf(d,U),n:isD(d)?real6(U).length:U.length,s:U.map(function(u){return ST[u.s];}),v:sug(d,U),due:arr(d.recommendations).filter(function(r){return r.type==='urgent';}).map(function(r){return dueTxt(r,d.date);})};},setDue:setDue,on:function(){return act;},go:act1,suggest:function(){var m=M();return sug(m.D,m.U);},headline:function(){var m=M();return hl(m.D,m.U);},states:function(){return M().U.map(function(u){return [u.name,ST[u.s]];});},units:function(){return M().U;}};   /* units = 2026-12-27 m59 */
   sync();later();
 })();
 /* 업무 허브(staffapp) 틀 안에서 열렸을 때, 바깥 화면의 계정 동그라미가 창의 「취소」 · 아래 단추를 가리지 않게 — 창이 열린 동안(예전 화면 포함)과 새 작성 화면에서만 숨기고 바로 되돌림
