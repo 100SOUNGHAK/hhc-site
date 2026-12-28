@@ -37,7 +37,7 @@ const MASK = {
   inspections: ['client', 'phone', 'cust_hidden', ...LINK],
   contracts:   ['name', 'phone', ...LINK],
   bookings:    ['customer_name', 'customer_phone', 'status', ...LINK],
-  quotes:      ['client', 'phone', ...LINK],
+  quotes:      ['client', 'phone', 'cust_hidden', ...LINK],
   memos:       ['name', 'phone', ...LINK],
   coupons:     ['name', 'receiver', ...LINK],
   requests:    ['condo_name', 'condo_unit', 'condo', 'phone', 'submitted_at', ...LINK],
@@ -119,7 +119,8 @@ export async function onRequestGet(context){
       ctP,
       pick('coupons',  x => inLinks(x) || (x.ca_link ? linked(x) : (!offMine(x) && (keys.includes(nn(x.name)) || keys.includes(nn(x.receiver)))))),
       pick('bookings', x => { const [n, p] = PICK.bookings(x); return ['waiting', 'booked', 'confirmed'].indexOf(x.status) >= 0 && hit(n, p, x); }),
-      pick('quotes',   x => { const [n, p] = PICK.quotes(x);   return hit(n, p, x); }),
+      // 🔒 확정 전(cust_hidden) 견적서도 내보내지 않음 — 견적관리·고객 상세에서 「확정」 후 공개. 필드가 없는 예전 견적서는 그대로 보임 (2026-12-28)
+      pick('quotes',   x => { if (x.cust_hidden === true) return false; const [n, p] = PICK.quotes(x); return hit(n, p, x); }),
       pick('memos',    x => { const [n, p] = PICK.memos(x);    return hit(n, p, x); }),
       listAll(env, 'promos'),
       pick('requests', x => String(x.submitted_at || '') >= rqFrom && (inLinks(x) || (x.ca_link ? linked(x) : (!offMine(x) &&

@@ -104,6 +104,18 @@ input:focus,select:focus,textarea:focus{border-color:var(--indigo)}
 .badge.choice{background:var(--gbg);color:#0a7a4a}
 .badge.wait{background:#fef3c7;color:#92400e}
 .badge.exp{background:#f0f2f8;color:var(--gray)}
+/* 🔒 확정 전 · ✅ 확정 (2026-12-28) — 고객관리 「확정」과 같은 색 */
+.badge.unp{background:#FEF3C7;color:#92400E;border:1px solid #FCD34D}
+.lcard .lt.unp{flex-wrap:wrap;row-gap:4px}
+.lb.pub{background:#047857;color:#fff}
+.qpub{display:none;align-items:center;gap:8px;flex-wrap:wrap;padding:9px 11px;border-radius:10px;margin-bottom:10px;background:#FFFBEB;border:1px solid #FCD34D;color:#92400E;font-size:13px;font-weight:800;line-height:1.4}
+.qpub.on{display:flex}
+.qpub .m{flex:1 1 150px;min-width:0;word-break:keep-all}
+.qpub .m small{display:block;font-size:12px;font-weight:600;color:#92400E}
+.qpub button{flex:none;margin-left:auto;border:0;border-radius:10px;background:#047857;color:#fff;font-size:13.5px;font-weight:800;padding:0 16px;min-height:40px;white-space:nowrap}
+.qpub button:active{transform:translateY(1px)}
+.qpub button:disabled{opacity:.5}
+.qpub.done{background:#ECFDF5;border-color:#A7F3D0;color:#047857}
 .lbtns{display:flex;gap:6px;flex-wrap:wrap}
 .lb{padding:7px 11px;border-radius:9px;border:none;font-size:11.5px;font-weight:700}
 .empty{text-align:center;padding:40px 10px;color:var(--gray);font-size:13px}
@@ -415,6 +427,8 @@ body{padding-left:env(safe-area-inset-left);padding-right:env(safe-area-inset-ri
   <div class="modal-box">
     <div style="font-size:15px;font-weight:800;color:var(--navy);margin-bottom:4px">📤 견적서 링크 발송</div>
     <div style="font-size:11px;color:var(--gray);margin-bottom:10px">저장 완료 · 고객 링크 생성됨</div>
+    <!-- 🔒 확정 전 / ✅ 확정됨 띠 (2026-12-28) — 내용은 qtPubBand() -->
+    <div id="sm-pub" class="qpub" role="status"></div>
     <div style="background:#f0f7ff;border:1px solid #bdd7f5;border-radius:8px;padding:8px 10px;font-size:11px;font-family:monospace;color:#1e40af;margin-bottom:8px;word-break:break-all" id="sm-link"></div>
     <div style="display:flex;gap:6px;margin-bottom:10px">
       <button onclick="openQuotePreview()" style="flex:1;padding:8px;background:#f0f7ff;color:#1e40af;border:1px solid #bdd7f5;border-radius:8px;font-size:11.5px">👁 미리보기</button>
@@ -1604,6 +1618,18 @@ window.loadQuoteToForm=function(q,id){
 
 // ── 발송 모달
 window._quoteCtx={};
+// 🔒 마이페이지 공개 확정 (2026-12-28) — 인보이스·점검보고서와 같은 규칙
+//  새 견적서는 cust_hidden:true(확정 전) → 「✅ 확정」을 눌러야 고객 마이페이지에 보임. 필드가 없는 예전 견적서는 지금처럼 보임.
+//  고객이 받은 견적서 링크(quote.html?id=)는 확정 여부와 상관없이 열리고, 발송해도 자동으로 확정되지 않음. 확정은 window.__pubQuote 한 곳.
+function qtHid(q){return !!q&&q.cust_hidden===true;}
+var QPUB_MSG='<span class="m">🔒 확정 전<small>고객 마이페이지에 아직 안 보입니다</small></span>';
+function qtPubBand(){   // _quoteCtx.pub : 'hid' 확정 전 · 'done' 이 창에서 방금 확정 · '' 표시 없음
+  var el=gid('sm-pub');if(!el)return;
+  var st=(window._quoteCtx||{}).pub||'';
+  el.className='qpub'+(st?' on':'')+(st==='done'?' done':'');
+  el.innerHTML=st==='hid'?QPUB_MSG+'<button type="button" onclick="window.__pubQuote(window._quoteCtx.id,this)">✅ 확정</button>'
+    :st==='done'?'<span class="m">✅ 확정됨 · 마이페이지에 공개 중</span>':'';
+}
 function updateQuoteMsg(){
   var l=document.querySelector('input[name="qlang"]:checked');
   var lang=l?l.value:'ko';
@@ -1723,10 +1749,11 @@ window.renderQuoteList=function(list){
     var totalTxt=q.acSelect?(fmt(q.baseTotal)+' + 에어컨'):fmt(q.baseTotal);
     if(q.customerChoice)totalTxt=fmt((q.baseTotal||0)+(q.customerChoice.price||0));
     return '<div class="lcard">'+
-      '<div class="lt"><span class="qno">'+escapeHtml(q.qno||'')+'</span>'+badge+'</div>'+
+      '<div class="lt'+(qtHid(q)?' unp':'')+'"><span class="qno">'+escapeHtml(q.qno||'')+'</span>'+badge+(qtHid(q)?'<span class="badge unp">🔒 확정 전 · 고객 미공개</span>':'')+'</div>'+
       '<div class="lname">'+escapeHtml(q.client||'(이름없음)')+'</div>'+
       '<div class="lsub">'+escapeHtml(q.issueDate||'')+' · '+totalTxt+(q.subject?' · '+escapeHtml(q.subject):'')+'</div>'+
       '<div class="lbtns">'+
+        (qtHid(q)?'<button class="lb pub" onclick="window.__pubQuote(\''+q._id+'\',this)">✅ 확정</button>':'')+
         '<button class="lb" style="background:#f0f7ff;color:#1e40af" onclick="viewQuote(\''+q._id+'\')">👁 보기</button>'+
         '<button class="lb" style="background:#e8f0fe;color:#1e40af" onclick="window.__editQuote(\''+q._id+'\')">✏️ 수정</button>'+
         '<button class="lb" style="background:#EEF2FF;color:#4338CA" onclick="qtOpenCustAdmin(\''+q._id+'\')">👤 고객상세</button>'+
@@ -2244,11 +2271,20 @@ window.__saveQuote=async function(){
       data.createdAt=(old&&old.createdAt)||new Date().toISOString();
       data.updatedAt=new Date().toISOString();
       if(old&&old.email&&!data.email)data.email=old.email;   // 📧 발송에 쓴 이메일 주소는 수정 저장해도 남깁니다
+      // 🔒 확정 상태 · 🔗 고객 연결 — 아래 setDoc 이 문서를 통째로 바꾸므로 저장된 문서의 지금 값을 그대로 이어받음 (2026-12-28)
+      //    확인할 문서가 어디에도 없으면 공개로 새지 않게 「확정 전」으로 둠
+      let cur=null;
+      try{const cs=await getDoc(doc(DB,'quotes',id));if(cs.exists())cur=cs.data();}catch(_e){}
+      cur=cur||old||{cust_hidden:true};
+      if(cur.cust_hidden===true)data.cust_hidden=true;
+      if(cur.cust_pub_at)data.cust_pub_at=cur.cust_pub_at;
+      ['ca_link','ca_link_name','ca_link_at','ca_links','ca_off'].forEach(k=>{if(cur[k]!==undefined)data[k]=cur[k];});
       await setDoc(doc(DB,'quotes',id),data);
     }else{
       data.qno=await genQno(data.issueDate);
       data.customerChoice=null;
       data.createdAt=new Date().toISOString();
+      data.cust_hidden=true;   // 🔒 새 견적서는 확정 전 — 「✅ 확정」을 눌러야 고객 마이페이지에 보임 (2026-12-28)
       const ref=await addDoc(collection(DB,'quotes'),data);
       id=ref.id;
     }
@@ -2259,7 +2295,8 @@ window.__saveQuote=async function(){
     const enUrl='https://happyhomecare.com.my/quote.html?id='+id+'&lang=en';
     shortUrls.ko=await shorten(koUrl);
     shortUrls.en=await shorten(enUrl);
-    window._quoteCtx={id:id,client:data.client,phone:data.phone||'',email:data.email||'',hasAc:!!data.acSelect,total:parseFloat(data.baseTotal)||0};
+    window._quoteCtx={id:id,client:data.client,phone:data.phone||'',email:data.email||'',hasAc:!!data.acSelect,total:parseFloat(data.baseTotal)||0,pub:qtHid(data)?'hid':''};
+    qtPubBand();
     document.getElementById('sm-kind').style.display='none';
     const koR=document.querySelector('input[name="qlang"][value="ko"]');if(koR)koR.checked=true;
     updateQuoteMsg();fillQuoteEmail();
@@ -2344,6 +2381,25 @@ window.__editQuote=async function(id){
     }catch(e){}
   },700);
 })();
+// ✅ 확정 — 발송 창 · 목록(PC) · 할 일 창(휴대폰)이 모두 이 함수를 씁니다 (고객관리 caPub 과 같은 저장 모양 · 두 필드만)
+window.__pubQuote=async function(id,btn){
+  if(!id||!DB)return false;
+  if(!confirm('견적서를 확정할까요?\n\n확정하면 고객 마이페이지에서 바로 볼 수 있습니다.'))return false;
+  if(btn){btn.disabled=true;btn.textContent='확정 중…';}
+  try{
+    const v={cust_hidden:false,cust_pub_at:new Date().toISOString()};
+    await updateDoc(doc(DB,'quotes',id),v);
+    const q=quoteList.find(x=>x._id===id);
+    if(q){Object.assign(q,v);window.renderQuoteList(quoteList);}
+    if(window._quoteCtx&&window._quoteCtx.id===id){window._quoteCtx.pub='done';qtPubBand();}
+    toast('✓ 확정 — 고객 마이페이지에 공개되었습니다');
+    return true;
+  }catch(e){
+    toast('확정 실패: '+e.message);
+    if(btn){btn.disabled=false;btn.textContent='✅ 확정';}
+    return false;
+  }
+};
 window.__delQuote=async function(id){
   if(!confirm('이 견적서를 삭제할까요?'))return;
   try{
@@ -2367,7 +2423,8 @@ window.__sendQuoteFor=async function(id){
     shortUrls.ko=await shorten(koUrl);
     shortUrls.en=await shorten(enUrl);
   }catch(e){shortUrls.ko=koUrl;shortUrls.en=enUrl;}
-  window._quoteCtx={id:id,client:q.client,phone:q.phone||'',email:q.email||'',hasAc:!!q.acSelect,total:parseFloat(q.baseTotal)||0};
+  window._quoteCtx={id:id,client:q.client,phone:q.phone||'',email:q.email||'',hasAc:!!q.acSelect,total:parseFloat(q.baseTotal)||0,pub:qtHid(q)?'hid':''};
+  qtPubBand();
   gid('sm-kind').style.display='flex';
   const qkR=document.querySelector('input[name="qkind"][value="quote"]');if(qkR)qkR.checked=true;
   const koR=document.querySelector('input[name="qlang"][value="ko"]');if(koR)koR.checked=true;
@@ -2472,6 +2529,7 @@ window.__loadQuotes();
   .m26-pl.w{background:#FFF1D6;color:var(--m-warn)}
   .m26-pl.x{background:#EEF0F4;color:#6B7280}
   .m26-pl.b{background:#E6EEFE;color:#1D4ED8}
+  .m26-pl.u{background:#FEF3C7;color:#92400E}
   .m26-empty{text-align:center;padding:40px 20px;color:var(--m-ink3);font-size:14px;line-height:1.6}
   .m26-empty b{display:block;color:var(--m-ink);font-size:16px;margin-bottom:4px}
   body.m26-onlist .m26-fab{display:flex}
@@ -2564,7 +2622,7 @@ window.__loadQuotes();
     var st=STL[stOf(q)];
     return '<button type="button" class="m26-lc" data-id="'+esc(q._id)+'">'+
       '<div class="m26-l1"><b>'+esc(q.client||'(이름 없음)')+'</b><span class="m">'+esc(totalOf(q))+'</span></div>'+
-      '<div class="m26-l2"><span class="m26-pl '+st[0]+'">'+st[1]+'</span><span class="no">'+esc(q.qno||'')+'</span><span class="sp"></span><span>'+esc(md(q.issueDate))+'</span></div>'+
+      '<div class="m26-l2"><span class="m26-pl '+st[0]+'">'+st[1]+'</span>'+(qtHid(q)?'<span class="m26-pl u">🔒 확정 전</span>':'')+'<span class="no">'+esc(q.qno||'')+'</span><span class="sp"></span><span>'+esc(md(q.issueDate))+'</span></div>'+
       (q.subject?'<div class="m26-l3">'+esc(q.subject)+'</div>':'')+
     '</button>';
   }
@@ -2605,6 +2663,7 @@ window.__loadQuotes();
     sh.innerHTML='<div class="m26-gr"></div>'+
       '<div class="m26-shh"><div class="t"><b>'+esc(q.client||'(이름 없음)')+'</b><small>'+esc(q.qno||'')+' · '+esc(q.issueDate||'')+(q.validUntil?' · 유효 ~'+esc(md(q.validUntil)):'')+'</small>'+(q.subject?'<small>'+esc(q.subject)+'</small>':'')+'</div>'+
         '<div class="r"><b>'+esc(totalOf(q))+'</b><span class="m26-pl '+st[0]+'">'+st[1]+'</span></div></div>'+
+      (qtHid(q)?'<div class="qpub on">'+QPUB_MSG+'<button type="button" data-a="pub">✅ 확정</button></div>':'')+
       '<button type="button" class="m26-pri" data-a="send">📤 견적서 보내기</button>'+
       '<div class="m26-ga">'+
         '<button type="button" data-a="view"><i>📄</i>보기</button>'+
@@ -2616,7 +2675,9 @@ window.__loadQuotes();
   }
   sh.addEventListener('click',function(e){
     var b=e.target.closest('button[data-a]');if(!b||!curId)return;
-    var id=curId,a=b.dataset.a;closeSh();
+    var id=curId,a=b.dataset.a;
+    if(a==='pub'){window.__pubQuote(id,b).then(function(ok){if(ok&&curId===id)openSh(id);});return;}   // 확정 뒤 창은 그대로 두고 띠만 내림 → 이어서 보내기
+    closeSh();
     if(a==='send')window.__sendQuoteFor(id);
     else if(a==='view')viewQuote(id);
     else if(a==='edit'){window.__editQuote(id);window.scrollTo(0,0);}
