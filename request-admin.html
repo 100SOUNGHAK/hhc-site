@@ -671,7 +671,7 @@ html.sa body:has(.app-body.active){padding-left:200px}
 </head>
 <body>
 <script>if(self===top)document.documentElement.classList.add('sa');</script>
-<script src="/hhc-sendmsg.js?v=20261229"></script><!-- hhc-sendmsg.js 를 고치면 v= 숫자도 바꿉니다 (예전 파일이 남아 있지 않게) -->
+<script src="/hhc-sendmsg.js?v=20261230"></script><!-- hhc-sendmsg.js 를 고치면 v= 숫자도 바꿉니다 (예전 파일이 남아 있지 않게) -->
 <!-- ══ 좌측 고정 메뉴 (독립 실행 + 로그인 후에만 표시 — 관리자 허브 안에서는 자동 숨김) ══ -->
 <aside id="sb">
   <div class="bd"><span class="lg"><svg class="hhc-mark" viewBox="0 0 100 100" aria-hidden="true" focusable="false"><g fill="currentColor"><rect x="15" y="14" width="19" height="74" rx="3.5"/><rect x="66" y="14" width="19" height="74" rx="3.5"/><path d="M50 28 85 51v16L50 43 15 67V51Z"/></g></svg></span><div><b>Happy Home Care</b><span>의뢰 관리 시스템</span></div></div>
@@ -1997,6 +1997,8 @@ window.custNoteOk=function(cl,id){try{hccWriteAny(cl,id,{cust_note_new:false}).c
 function isUrgentReq(r){return r.status==='pending'&&r.submitted_at&&(Date.now()-new Date(r.submitted_at).getTime())/36e5>24;}
 // 🗓️ 예약전환 전 = 접수는 완료되었지만 아직 예약으로 전환하지 않은 의뢰
 function isToBookReq(r){return r.status==='completed'&&!r.converted_to_booking;}
+// 📥 회사 사정으로 되돌아온 의뢰 — 확정했던 예약(converted_booking_id)은 예약관리에 남아 있음 (booking-admin bkToReq · 2026-12-28)
+function isBackReq(r){return !!r&&!r.converted_to_booking&&!!r.back_at;}
 // 🗓️ 예약전환 완료 = 예약으로 넘긴 의뢰 (처리 끝)
 function isBookedReq(r){return !!r.converted_to_booking;}
 // ✋ 처리할 일 = 대기중 + 예약전환 전 (예약으로 넘긴 건 제외)
@@ -2109,21 +2111,22 @@ function renderList(){
       </div>`;
     }
 
-    const conv=!!r.converted_to_booking;
-    const tone=isUrgent?'r':isPending?'a':conv?'g':'bl';
-    const icon=isUrgent?'⚠️':isPending?'🆕':conv?'✅':'📅';
+    const conv=!!r.converted_to_booking,back=isBackReq(r);
+    const tone=back?'a':isUrgent?'r':isPending?'a':conv?'g':'bl';
+    const icon=back?'📥':isUrgent?'⚠️':isPending?'🆕':conv?'✅':'📅';
     const agoTxt2=r.submitted_at?(hoursAgo<1?Math.max(1,Math.round(hoursAgo*60))+'분 전':hoursAgo<24?Math.round(hoursAgo)+'시간 전':Math.floor(hoursAgo/24)+'일 전'):'';
     const mtCls=!isPending?'':(hoursAgo>24?' r':(hoursAgo>12?' a':''));
     // (2026-11-14) 품목은 「…」로 자르지 않고 한 줄에 하나씩 전부 보여 줍니다
     const sum=items.map(it=>{const c=String(it.cat||'').replace(/\s*\(.*?\)\s*/g,' ').trim();return `<span class="nx-li">${escHtml((c+' '+(it.svc||'')).trim())} <b>× ${escHtml(it.qty)}</b></span>`;}).join('')||'<span class="rmk">품목 없음</span>';
     let qa='',ab1='';
     if(conv){ab1='';}
+    else if(back){qa=`<button class="nx-qa pri" data-tobooking="${r.__id}">📅 다시 일정</button>`;ab1=`<div class="nx-ab"><button class="nx-b pri" data-tobooking="${r.__id}">📅 다시 일정 잡기</button></div>`;}
     else if(isPending){qa=`<button class="nx-qa ok" data-complete="${r.__id}">✓ 접수</button>`;ab1=`<div class="nx-ab"><button class="nx-b ok" data-complete="${r.__id}">✓ 접수완료</button><button class="nx-b pri" data-tobooking="${r.__id}">📅 예약전환</button></div>`;}
     else{qa=`<button class="nx-qa pri" data-tobooking="${r.__id}">📅 예약전환</button>`;ab1=`<div class="nx-ab"><button class="nx-b pri" data-tobooking="${r.__id}">📅 예약으로 전환</button></div>`;}
     return `<div class="req-card nx-row" data-id="${r.__id}">
       <div class="nx-ic ${tone}">${icon}</div>
       <div class="nx-bd">
-        <div class="nx-r1"><span class="nx-nm"><span class="ca-open" data-caopen="${r.__id}" title="총괄 고객관리에서 이 고객 상세 열기">${escHtml(r.condo_name||r.condo||'—')}${r.condo_unit&&hhcCN(r.condo_unit)!==hhcCN(r.condo_name||r.condo)?`<small>${escHtml(r.condo_unit)}</small>`:''}</span></span>${gradeBadge(rqCustName(r),r.phone)}${rqcBadge(r)}${r.lang==='en'?'<span class="nx-lb en">EN</span>':''}<span class="nx-mt${mtCls}">${conv?'🗓️ 전환됨':agoTxt2}</span></div>${cnBox('requests',r)}
+        <div class="nx-r1"><span class="nx-nm"><span class="ca-open" data-caopen="${r.__id}" title="총괄 고객관리에서 이 고객 상세 열기">${escHtml(r.condo_name||r.condo||'—')}${r.condo_unit&&hhcCN(r.condo_unit)!==hhcCN(r.condo_name||r.condo)?`<small>${escHtml(r.condo_unit)}</small>`:''}</span></span>${gradeBadge(rqCustName(r),r.phone)}${rqcBadge(r)}${r.lang==='en'?'<span class="nx-lb en">EN</span>':''}<span class="nx-mt${back?' a':mtCls}">${back?'↩ 회사 사정으로 되돌림':conv?'🗓️ 전환됨':agoTxt2}</span></div>${cnBox('requests',r)}
         <div class="nx-l2 nx-l2f"><span class="nx-sm">${sum}</span>${qa}</div>
         ${nxRefLine(r)}${mcLine(r)}
         <div class="nx-ex">
@@ -2136,10 +2139,10 @@ function renderList(){
             <details class="rmore"><summary title="더보기 메뉴">⋮</summary>
               <div class="rmenu">
                 <button data-kakao="${r.__id}"><i>📋</i>카카오톡 복사</button>
-                ${!conv?`<button data-mc="open" data-mcid="${r.__id}"><i>⚖️</i>최저청구 안내 보내기</button>`:''}
+                ${!conv&&!back?`<button data-mc="open" data-mcid="${r.__id}"><i>⚖️</i>최저청구 안내 보내기</button>`:''}
                 ${conv?`<button data-tobooking="${r.__id}"><i>🗓️</i>예약으로 다시 전환</button>`:''}
-                ${(!isPending||conv)?'<div class="sep"></div>':''}
-                ${!isPending?`<button class="undo" data-uncomplete="${r.__id}"><i>↩️</i>접수완료 취소 → 대기중</button>`:''}
+                ${((!isPending&&!back)||conv)?'<div class="sep"></div>':''}
+                ${!isPending&&!back?`<button class="undo" data-uncomplete="${r.__id}"><i>↩️</i>접수완료 취소 → 대기중</button>`:''}
                 ${conv?`<button class="undo" data-unbooking="${r.__id}"><i>↩️</i>예약전환 취소 → 대기중</button>`:''}
                 <div class="sep"></div>
                 <button class="dgr" data-del="${r.__id}"><i>🗑</i>의뢰 삭제</button>
@@ -2330,7 +2333,23 @@ document.getElementById('slm-kakao').addEventListener('click',async()=>{
 });
 
 // ── 의뢰 예약전환 ──
-function transferToBooking(r){
+async function transferToBooking(r){
+  // 📥 회사 사정으로 되돌아온 의뢰 — 예약이 남아 있으면 새 예약을 만들지 않고 그 예약에 새 후보 날짜를 넣음 (2026-12-28)
+  if(isBackReq(r)&&r.converted_booking_id){
+    let inApp=false;try{inApp=window.parent!==window&&/staffapp|adminhub|staff-app/.test(window.parent.location.pathname);}catch(e){}
+    const w=inApp?null:window.open('about:blank','_blank');   // 조회를 기다리는 동안 새 창이 막히지 않게 먼저 엶
+    let ex;try{ex=(await getDoc(doc(db,'bookings',r.converted_booking_id))).exists();}
+    catch(e){if(w)w.close();showToast('예약을 확인하지 못했습니다. 잠시 후 다시 눌러 주세요');return;}
+    if(ex){
+      const q='open='+encodeURIComponent(r.converted_booking_id)+'&act=resched';
+      if(inApp)window.parent.postMessage({hhcOpenBooking:q},'*');
+      else if(w)w.location.href='https://happyhomecare.com.my/booking-admin.html?'+q;
+      else location.href='booking-admin.html?'+q;
+      return;
+    }
+    if(w)w.close();
+    showToast('연결된 예약이 없어 새 예약으로 엽니다');
+  }
   const d={condo:r.condo||'',condo_name:r.condo_name||'',condo_unit:r.condo_unit||'',phone:r.phone||'',lang:r.lang||'ko',remarks:r.remarks||'',items:r.items||'[]',items_struct:r.items_struct||'',fromRequest:r.__id,loc:(r.loc&&isFinite(r.loc.lat))?r.loc:null};   // 📍 고객 확정 위치도 예약으로
   localStorage.setItem('hhc_transfer_booking',JSON.stringify(d));
   // 직원앱(staffapp) 안에서 열려 있으면 새 창 대신 직원앱의 「예약관리」 탭으로 바로 넘어갑니다
@@ -2524,7 +2543,7 @@ document.getElementById('req-list').addEventListener('click',async e=>{
     showConfirmModal(`'${r&&(r.condo_name||r.condo)||''}' 의뢰의 「🗓️ 예약전환 완료」 표시를 지울까요?\n※ 이미 만들어진 예약 건은 예약관리에서 따로 정리해 주세요.`,async()=>{
       showLoading(true);
       try{
-        await updateDoc(doc(db,'requests',id),{converted_to_booking:false,converted_booking_id:''});
+        await updateDoc(doc(db,'requests',id),{converted_to_booking:false,converted_booking_id:'',back_at:''});
         showToast('↩️ 예약전환을 취소했습니다');
       }catch(err){console.error(err);showToast('변경 실패');}
       showLoading(false);
@@ -2547,6 +2566,8 @@ document.getElementById('req-list').addEventListener('click',async e=>{
       showLoading(false);
     };
     // 🗂 답이 없는 의뢰(대기중 · 접수완료, 예약 전환 전) → 접수 정리 안내 보내고 삭제 (2026-12-07)
+    // 📥 회사 사정으로 되돌아온 의뢰 — 「답변이 없어 접수 정리」 안내는 틀린 말 → 단순 확인 (2026-12-28)
+    if(isBackReq(r)){showConfirmModal(`'${rqCustName(r)||r.condo_name||r.condo||''}' 의뢰를 삭제하시겠습니까?\n\n회사 사정으로 되돌린 의뢰입니다. 예약은 예약관리 「의뢰접수로 되돌린 예약」에 그대로 남고, 고객에게 안내는 나가지 않습니다.`,_mkDel('delete'));return;}
     if(r&&!r.converted_to_booking&&(r.status==='pending'||r.status==='completed')&&HHCMsg.clsSheet){rqClsOpen(r,(via,why)=>_mkDel(why==='c'?'custreq':'noreply')(via));return;}
     showConfirmModal(`'${r?.condo_name||r?.condo||''}' 의뢰를 삭제하시겠습니까?`,_mkDel('delete'));
   }

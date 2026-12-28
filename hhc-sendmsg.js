@@ -6,6 +6,7 @@
      · request-admin.html   의뢰관리 「✓ 접수완료」 발송 메시지          → HHCMsg.rq()
      · booking-admin.html   예약관리 「예약 확정」 발송 메시지           → HHCMsg.bkc()
      · request-admin.html   의뢰관리 「⚖️ 최저청구 안내 보내기」          → HHCMsg.mcAsk() (2026-12-27)
+     · booking-admin.html   예약관리 「📥 의뢰접수로 되돌리기」 사과 안내  → HHCMsg.sry() (2026-12-28)
    ⚠️ 의뢰 접수 · 예약 확정 문구를 바꿀 때는 이 파일만 고치면 세 화면에 함께 반영됩니다.
       품목명 영문 사전(ITEM_EN) · 문장 영문 사전(RP_EN) · 품목 아이콘(RQ_ICON_KW)도 여기 한 곳입니다.
    ═══════════════════════════════════════════════════════════════════════ */
@@ -680,6 +681,23 @@ function mcAsk(o){
 // 카카오 카드 제목 · 설명
 function mcKk(en,amt,min){var a=mcRM(amt),m=mcRM(min||320);
   return {t:en?'Minimum charge notice':'최저청구금액 안내',d:en?'Service amount '+a+' · minimum charge '+m+' applies.\nPlease choose to proceed or cancel. You may also add more items or units.':'이용금액 '+a+' · 최저청구금액 '+m+' 청구\n진행하실지 취소하실지 골라 주세요. 품목 · 수량을 더 추가하셔도 됩니다.',btn:en?'Proceed or cancel':'진행 · 취소 고르기'};}
+// ══ 🙏 회사 사정 방문 취소 · 사과 안내 (2026-12-28) — 예약관리 「📥 의뢰접수로 되돌리기 (회사 사정)」 뒤에 보냄 · 메시지 관리실 '일정 변경 안내' 묶음
+//  새 날짜를 아직 모를 때 보내는 안내 — 날짜를 고르라는 말은 넣지 않음. 고객 화면은 /change?…&k=h
+//  o.name · o.en · o.from{d,t}(취소된 일정, 없으면 줄 뺌) · o.dep(납부완료 보증금이 있으면 true) · o.link(짧은 주소) · 고친 줄 저장 키 'sry'
+function sry(o){
+  var en=!!o.en,nm=mvNm(o),f=o.from||{},link=o.link||'',w=f.d?mvMd(f.d,en)+(mvTm(f.t,en)?(en?', ':' ')+mvTm(f.t,en):''):'';
+  var msg=en
+    ?'Hello, '+nm+'\n\n🙏 *Visit cancelled · our apologies*\nDue to circumstances on our side, we are unable to visit on the date we promised. We sincerely apologise, and thank you for waiting for us.\n\n'+(w?'Cancelled visit: '+w+'\n\n':'')+
+      '👉 *Your request is still with us*\nWe will let you know as soon as a new date is ready. There is no need to send a new request.\n'+(o.dep?'💰 Your booking deposit will be applied in full to the new date.\n':'')+
+      '\n📄 View notice 👉 '+link+'\n'+SIG
+    :'안녕하세요, '+nm+' 고객님\n\n🙏 *방문 일정 취소 · 사과 안내*\n저희 회사 사정으로 약속드린 날짜에 방문드리지 못하게 되었습니다. 기다려 주신 고객님께 진심으로 사과드립니다.\n\n'+(w?'취소된 일정: '+w+'\n\n':'')+
+      '👉 *의뢰하신 내용은 그대로 접수되어 있습니다*\n새로 가능한 날짜가 정해지는 대로 안내드리겠습니다. 다시 신청하지 않으셔도 됩니다.\n'+(o.dep?'💰 예약보증금은 새 일정에 그대로 적용됩니다.\n':'')+
+      '\n📄 안내 보기 👉 '+link+'\n'+SIG;
+  return applyEdits('sry',en,msg,nm);
+}
+// 카카오 카드 제목 · 설명 (메시지 관리실 미리보기와 예약관리 발송 창이 같이 씀)
+function sryKk(en){
+  return {t:en?'Visit cancelled · our apologies':'방문 일정 취소 · 사과 안내',d:en?'Sorry, we cannot visit as planned.\nWe will send you a new date soon.':'회사 사정으로 방문드리지 못해 죄송합니다.\n새 날짜가 정해지면 안내드리겠습니다.',btn:en?'View notice':'안내 보기'};}
 // 고치기 전 원래 문구 읽기 · 저장 전 미리보기
 function raw(fn){RAWN++;try{return fn();}finally{RAWN--;}}
 function setDraft(t,en,rs){DRAFT=rs?{k:editKey(t,en),rs:rs}:null;}
@@ -692,6 +710,7 @@ window.HHCMsg={
   vDT:vDT,visitMsg:visitMsg,visitMsg0:visitMsg0,
   mvMd:mvMd,mvTm:mvTm,mvDt:mvDt,mvAsk:mvAsk,mvDone:mvDone,mvKept:mvKept,mvOff:mvOff,mvKk:mvKk,
   mcRM:mcRM,mcAsk:mcAsk,mcKk:mcKk,
+  sry:sry,sryKk:sryKk,
   applyEdits:applyEdits,setEdits:setEdits,getEdits:getEdits,editKey:editKey,nameTok:nameTok,raw:raw,setDraft:setDraft,visitTail:visitTail,visitGoUrl:visitGoUrl,visitKk:visitKk,VISIT_VI:VISIT_VI
 };
 })();

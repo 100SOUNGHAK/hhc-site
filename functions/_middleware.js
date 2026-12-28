@@ -108,8 +108,8 @@ async function docPreview(context, url, key){
   let img = base;
   // 🙏 감사·청구 안내장 — 발송 내용(ts=)에 따라 그림: 청구 · 결제 확인 부탁 · 결제 완료 · 적립금 차감 (2026-11-26)
   if (key === 'thanks' && /^(bill|due|paid|cr)$/.test(q.get('ts') || '')) img = 'tk-' + q.get('ts');
-  // 🔁 예약 변경 · 취소 안내장 — 취소(k=x) / 변경 그림 (2026-11-28)
-  if (key === 'change') img = q.get('k') === 'x' ? 'cancel' : 'change';
+  // 🔁 예약 변경 · 취소 안내장 — 취소(k=x) / 변경 그림 (2026-11-28) · 📥 회사 사정 방문 취소 · 사과(k=h)도 취소 그림 (2026-12-28)
+  if (key === 'change') img = /^[xh]$/.test(q.get('k') || '') ? 'cancel' : 'change';
   // ❄️ 에어컨 설치 안내장 — 설치 후(s=post)는 「설치 완료」 그림 (2026-11-30)
   if (key === 'ac-setup' && q.get('s') === 'post') img = 'acdone';
   if (key === 'pickup' && q.get('s') === 'mv') img = 'pickup-mv';   // 🚚 커튼 수거 후 · 세탁공장 도착 (2026-12-01)
@@ -126,7 +126,9 @@ async function docPreview(context, url, key){
   // 🙏 감사 안내장(/thanks) — 발송 창이 붙인 카드 문구(pt · pd)를 미리보기 제목 · 설명으로 (2026-11-25)
   const AX = key === 'pickup' && q.get('s') === 'mv' ? [en ? 'Curtains Arrived at the Laundry | Happy Home Care' : '커튼 세탁공장 도착 안내 | Happy Home Care', en ? 'Estimated weight · expected finish date · rehanging to follow' : '예상 중량 · 세탁 완료 예정일 · 재설치 일정은 확정 후 안내']
     : key === 'ac-setup' && q.get('s') === 'post' ? [en ? 'Air-con Installation Completed | Happy Home Care' : '에어컨 설치 완료 안내 | Happy Home Care', en ? 'Installation invoice · report · warranty' : '설치 인보이스 · 설치 보고서 · 보증 안내를 확인하세요'] : null;
-  const CX = key === 'change' ? (q.get('k') === 'x'
+  const CX = key === 'change' ? (q.get('k') === 'h'
+    ? [en ? 'Visit Cancelled · Our Apologies | Happy Home Care' : '방문 일정 취소 · 사과 안내 | Happy Home Care', en ? 'Your request is still with us · we will let you know a new date' : '의뢰하신 내용은 그대로 접수되어 있습니다 · 새 날짜가 정해지면 안내드립니다']
+    : q.get('k') === 'x'
     ? [en ? 'Booking Cancelled | Happy Home Care' : '예약 취소 안내 | Happy Home Care', en ? 'Your booking has been cancelled · see the details' : '예약이 취소되었습니다 · 취소 내용과 보증금 정산을 확인하세요']
     : [en ? 'Booking Rescheduled | Happy Home Care' : '예약 일정 변경 안내 | Happy Home Care', en ? 'Your booking has been rescheduled · see the new date' : '예약 일정이 변경되었습니다 · 바뀐 일정과 보증금 정산을 확인하세요']) : null;   // 🔁 변경 · 취소 안내장 (2026-11-28)
   const pt = key === 'thanks' ? String(q.get('pt') || '').slice(0, 80) : CX ? CX[0] : AX ? AX[0] : '', pd = CX ? CX[1] : AX ? AX[1] : pt ? String(q.get('pd') || '').slice(0, 160) : '';

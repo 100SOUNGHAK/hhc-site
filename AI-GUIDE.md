@@ -195,6 +195,7 @@ QR이 미리 그려진 SVG(`qrKo`, `qrEn`)로 코드에 박혀 있다. 주소 �
 `promos`(문서ID=`YYYY-MM`, status: live/draft, from·to, emoji, title_ko/en·head·sub(비우면 자동 문구), items[]{it 품목, m 방식, q 최소수량, kind price특가/off할인액/pct할인율, val, best}, min_on·min_charge, notes[], **disp**{t_ko,t_en,c_ko,c_en} = 전자명함용 요약, 관리자 저장 시 자동 생성)
 
 - `requests/{id}.min_offer`(최저청구금액 안내, 2026-12-27) = {id, state: open/agreed/declined/edited/off, amt 실 서비스 이용금액, min 320, items(보낼 때의 `items` 사본), at, sent_at, sent_n, answered_at}. 고객이 답해도 의뢰의 `status` 는 그대로. `edited` = 고객이 고치기 모드(`/request?edit=`)에서 품목을 바꿈 — 이때만 서버가 `items`·`items_struct`·`prev_items`{items, at} 도 함께 저장. 관리자 화면은 고객 답을 덮지 않게 `min_offer.칸` 으로 그 칸만 고침
+- **의뢰접수로 되돌린 예약** (회사 사정 방문 취소, 2026-12-28): `bookings.req_back` = {at, from{date,time}, sent_at, sent_n} · 연결된 `requests.back_at`(시각, `converted_to_booking:false` 이고 `converted_booking_id` 는 남음). 되돌린 예약 = `waiting` + `req_back.at` + 날짜·후보 날짜 없음. `req_back` 은 고객 창구로도 내려가므로 날짜·횟수 말고 넣지 말 것.
 - **공개 확정** (`invoices`·`inspections`·`quotes` 공통): 새 문서는 `cust_hidden:true`(확정 전 · 마이페이지에 안 나옴) → 「✅ 확정」 = `cust_hidden:false` + `cust_pub_at`. 필드가 없는 예전 문서는 그대로 보임. 수정 저장은 지금 상태를 이어받음. 「↩ 확정 취소」 = `cust_hidden:true` + `cust_pub_at:''` → 확정 전과 같은 상태(예전 문서도 됨, 결제완료 인보이스는 안내만). 결제완료 인보이스는 확정 전이어도 보임. 견적서 링크(`quote.html?id=`)는 확정과 상관없이 열림 (견적서는 2026-12-28 부터)
 - 고객 매칭 규칙: 이름 정규화(`공백 제거·소문자`) + 별칭(aliases) + 전화번호 뒷자리. 수동 연결은 `ca_link`/`ca_links` 필드.
 - 고객정보 통합(HHCC 엔진): 이름/전화 수정 시 9개 컬렉션에 전파. customer-admin이 원장.
@@ -354,6 +355,10 @@ QR이 미리 그려진 SVG(`qrKo`, `qrEn`)로 코드에 박혀 있다. 주소 �
 > 커밋 기록에 설명이 없다(10월 프로모션은 13장).
 
 ### 2026-12 (12/01~12/28)
+
+**의뢰접수로 되돌리기 · 사과 안내 (12/28)** — 확정했지만 회사 사정으로 못 가고 새 날짜도 아직 모를 때. 예약관리 카드 ⋮ 「📥 의뢰접수로 되돌리기」(`bkToReq`, `?open=ID&act=back`) → 예약은 지우지 않고 일정·후보만 비움(보증금·품목·위치·보낸 링크 유지, 5장) → 사과 안내 창(`bkSrySend`, `act=backmsg`, 문구 `HHCMsg.sry`, 메시지 관리실 키 `sry`). 고객 화면은 `/change?…&k=h`.
+· 되돌린 예약 판별 함수가 화면마다 하나씩 있음(`bkHeld` 예약관리·신청서 · `caHeld` 고객관리 · `held` change·go · `_hd` my) — 기준을 바꾸면 모두 같이. 고를 날짜가 없으므로 「날짜 고르기」·「마감 안내」를 보이지 말 것.
+· 새 후보·날짜 저장, 확정, 삭제로 끝날 때는 `bkBackEnd` 가 `req_back` 을 지우고 의뢰를 다시 전환 완료로 돌림 — 예약을 저장·삭제하는 길을 새로 만들면 여기도 부를 것. 되돌아온 의뢰에서 「다시 일정 잡기」는 새 예약을 만들지 않고 남아 있는 그 예약을 엶.
 
 **양도자 마이페이지 「회원권 계약서」 카드 (12/28)** — 유효 계약 없이 종료 계약만 있는 고객(전액 양도 등)은 회원권 카드가 없어 계약서로 갈 길이 없었음. `my.html` 빠른 메뉴 아래 카드(`CT_END` · `ctEndCard` · `SX.endct`)로 정리된 계약서·이용내역(`admin.html?view=`)을 엶. `D.member` 는 null 그대로 둘 것(포인트·판매 안내가 이 값을 봄). 「양도 완료」 판단은 `ctEndInfo` — 마지막 기록이 「일부」 양도이면 써서 끝난 것이라 「종료된 계약」.
 · **새 계약번호 가림(대표님 결정):** 양도자에게 받는 분 이름은 보이고 새 계약번호는 안 보임. 저장 자료는 그대로, 고객에게 내보낼 때 `functions/api/_lib/xfermask.js`(`doc.js` 계약서 · `my.js`)가 뺌. 새 계약 ID 는 `x1` 같은 짝 값으로 나감. 「잔액 상계 — 양도 (양수인 …)」 문구를 바꾸면 이 파일과 `ctEndInfo` 도 함께. 양도 완료 안내장의 양도자용(`transfer.js` `doneSummary` w=out)도 번호를 보내지 않음.

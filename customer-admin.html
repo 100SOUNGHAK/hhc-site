@@ -1759,7 +1759,7 @@ body{font-family:'Pretendard','Apple SD Gothic Neo','Noto Sans KR',-apple-system
 </head>
 <body>
 <script>if(self===top)document.documentElement.classList.add('sa');</script>
-<script src="/hhc-kkcard.js?v=20261228"></script><script src="/hhc-sendmsg.js?v=20261229"></script><!-- hhc-sendmsg.js 를 고치면 v= 숫자도 바꿉니다 (예전 파일이 남아 있지 않게) -->
+<script src="/hhc-kkcard.js?v=20261228"></script><script src="/hhc-sendmsg.js?v=20261230"></script><!-- hhc-sendmsg.js 를 고치면 v= 숫자도 바꿉니다 (예전 파일이 남아 있지 않게) -->
 <script src="/hhc-loc.js" defer></script>
 <script src="/hhc-estimg.js?v=20261212a" defer></script><!-- 🧮 간이견적서 그림(PNG) 만들기 (2026-12-12) -->
 <script type="module" src="/hhc-locsync.js?v=20261216a"></script><!-- 📍 고객 위치 연동 · 변경 승인 (2026-11-17) --><!-- 📍 고객 방문 위치 등록 창 (의뢰서·예약관리·직원 일정표와 같은 구글맵 창) -->
@@ -3861,6 +3861,10 @@ window.caMovePreview=function(idx,k,en){
   if(k==='mv'){link=B+'move?b='+id+C+L;msg=HHCMsg.mvAsk({name:nm,en:!!en,now:{d:d0,t:t0},slots:[s1,s2],link});}
   else if(k==='mva'){link=B+'change?b='+id+'&k=g&w=o&od='+d0+'&ot='+encodeURIComponent(t0)+'&dp=0'+C+L;kd=s1.d;kt=s1.t;
     msg=HHCMsg.mvDone({name:nm,en:!!en,from:{d:d0,t:t0},to:s1,sorry:true,dep:false,link,wp});}
+  else if(k==='sry'){   // 📥 회사 사정 방문 취소 · 사과 안내 (예약관리 bkSrySend · 2026-12-28)
+    const dp=b&&b.deposit&&b.deposit.state==='paid'?+(b.deposit.paid_amt||b.deposit.amt)||0:0,K=HHCMsg.sryKk(!!en);
+    link=B+'change?b='+id+'&k=h&w=o&od='+d0+'&ot='+encodeURIComponent(t0)+'&dp='+dp+C+L;
+    return {wa:waText(HHCMsg.sry({name:nm,en:!!en,from:{d:d0,t:t0},dep:dp>0,link})),link,booking:!!b,date:d0,time:t0,kk:K,kd};}
   else{link=B+'move?b='+id+C+L;msg=(k==='mvo'?HHCMsg.mvOff:HHCMsg.mvKept)({name:nm,en:!!en,when:{d:d0,t:t0},link,wp});}
   return {wa:waText(msg),link,booking:!!b,date:d0,time:t0,kk:HHCMsg.mvKk(k,!!en,kd,kt),kd};
 };
@@ -6579,7 +6583,9 @@ window.caSendModal=async function(idx,opt){   // opt = {tpl:'cmp',amt,memo} — 
   // → 마이페이지 상단에 예약 신청 화면이 표시되므로, 발송 템플릿도 자동으로 「예약 신청 안내」를 고른다
   const _msT=v=>{if(!v)return 0;if(typeof v.toMillis==='function')return v.toMillis();if(typeof v==='object'&&v.seconds!=null)return v.seconds*1000;const t=Date.parse(String(v));return isNaN(t)?0:t;};
   //  (2026-11-25) 가장 최근에 만든 신청서가 [0] — 예전에는 저장 순서 그대로라 오래된 대기 신청서가 먼저 잡혔습니다
-  const BKP=(D.bookings||[]).filter(x=>x.status==='waiting').sort((a,b)=>_msT(b.unconfirmed_at||b.created_at)-_msT(a.unconfirmed_at||a.created_at));
+  //  (2026-12-28) 📥 회사 사정으로 되돌린 예약(caHeld)은 고를 날짜가 없으므로 「예약 신청」·「일정 취소 · 새 일정」 대상에서 뺌
+  const BKH=(D.bookings||[]).filter(caHeld);
+  const BKP=(D.bookings||[]).filter(x=>x.status==='waiting'&&!caHeld(x)).sort((a,b)=>_msT(b.unconfirmed_at||b.created_at)-_msT(a.unconfirmed_at||a.created_at));
   // 🆕 고객이 신청서를 작성해 확정을 기다리는 예약 (중복 생성 방지 안내용)
   const BKB=(D.bookings||[]).filter(x=>x.status==='booked');
   const _td=new Date();
@@ -6646,7 +6652,7 @@ window.caSendModal=async function(idx,opt){   // opt = {tpl:'cmp',amt,memo} — 
     return BKC.some(b=>_ms(b.created_at)>at);
   };
   const RQP=(D.requests||[]).slice()
-    .filter(x=>!_rqDone(x))
+    .filter(x=>!_rqDone(x)&&!caBackRq(x))   // 📥 회사 사정으로 되돌아온 의뢰에는 「의뢰 접수」 안내가 맞지 않음 (2026-12-28)
     .sort((a,b)=>_ms(b.submitted_at||b.created_at)-_ms(a.submitted_at||a.created_at));
   // 발송 가능한 쿠폰 — 사용/만료되지 않은 것만, 최근 발급 순
   const _cpSort=a=>a.slice().sort((x,y)=>String(y.createdAt||y.issuedAt||'').localeCompare(String(x.createdAt||x.issuedAt||'')));
@@ -6846,7 +6852,8 @@ window.caSendModal=async function(idx,opt){   // opt = {tpl:'cmp',amt,memo} — 
   const mk=genericModal('📤 마이페이지 발송 — '+esc(e.name)+'<span id="cs-chb" class="cs-chb">'+chBadge(e,idx)+'</span>',
     '<div class="sendm"><div class="sm2-body">'+
     // ── 상황 알림 ──
-    ((BKP.length||BKCU.length)?'<div class="sm2-notes">'+
+    ((BKP.length||BKCU.length||BKH.length)?'<div class="sm2-notes">'+
+      (BKH.length?'<div class="sm2-note bk"><span class="d"></span><span>📥 회사 사정으로 의뢰접수로 되돌린 예약 <b>'+BKH.length+'건</b> — 사과 안내와 새 후보 날짜는 고객 상세 「의뢰 · 예약」에서</span></div>':'')+
       (BKP.length?'<div class="sm2-note bk"><span class="d"></span><span>작성 대기중인 예약 신청서 <b>'+BKP.length+'건</b> — 고객 마이페이지 맨 위에 예약 신청 화면이 보입니다</span></div>':'')+
       (!BKP.length&&BKCU.length?'<div class="sm2-note ok"><span class="d"></span><span>방문 예정인 확정 예약 <b>'+BKCU.length+'건</b> — 「예약 확정」에 방문일시가 자동으로 들어갑니다</span></div>':'')+
     '</div>':'')+
@@ -8275,6 +8282,7 @@ window.caSendModal=async function(idx,opt){   // opt = {tpl:'cmp',amt,memo} — 
     const el=ev.target.closest('[data-t]');if(!el)return;
     if(el.dataset.off){toast('이 고객에게는 해당 자료가 없어 이 메시지는 발송할 수 없습니다');return;}
     if(el.dataset.t==='bk'&&!BKP.length){
+      if(BKH.length){toast('📥 의뢰접수로 되돌린 예약이 있습니다 — 고객 상세 「📅 새 후보 날짜 넣기」로 그 예약에 날짜를 먼저 넣어 주세요');return;}   // 두 건이 생기지 않게 (2026-12-28)
       const made=await bkMakeWaiting();
       if(!made)return;
     }
@@ -8968,6 +8976,9 @@ function cxRqItems(x){let a=[];try{a=typeof x.items==='string'?JSON.parse(x.item
   if(!Array.isArray(a))return '';return a.map(i=>((i.cat?i.cat+' ':'')+(i.svc||i.name||'')+(i.qty&&String(i.qty)!=='1'?' ×'+i.qty:'')).trim()).filter(Boolean).join(', ');}
 function cxRqState(x){
   if(x.status==='excluded')return {c:'s-off',t:'제외',dim:1};
+  // 📥 회사 사정으로 되돌아온 의뢰 — 예약이 남아 있으면 예약 카드로 보이므로 흐리게 (2026-12-28)
+  if(caBackRq(x)&&!CL_LOG.some(l=>l.kind==='b'&&l.src_id===x.converted_booking_id))
+    return {c:'s-soon',t:'📥 되돌림 · 새 일정 필요',dim:(RAW.bookings||[]).some(b=>b.__id===x.converted_booking_id)?1:0};
   if(x.converted_to_booking||x.converted_booking_id){
     const _cl=x.converted_booking_id&&CL_LOG.find(l=>l.kind==='b'&&l.src_id===x.converted_booking_id);   // 전환된 예약이 나중에 지워졌으면 그 처리 결과 (2026-12-09)
     if(_cl)return {c:'s-off',t:'→ 예약 '+(CL_RS[_cl.reason]||CL_RS.delete)[2],dim:1};
@@ -8975,11 +8986,22 @@ function cxRqState(x){
   if(x.status==='completed'||x.status==='paid')return {c:'s-ok',t:'처리완료'};
   return {c:'s-new',t:'🔔 새 의뢰'};
 }
+// 📥 회사 사정으로 의뢰접수로 되돌린 예약 (2026-12-28) — booking-admin bkHeld 와 같은 기준: 날짜도 후보도 없는 대기 예약 + 되돌린 표시
+function caHeld(b){
+  if(!b||b.status!=='waiting'||!b.req_back||!b.req_back.at||b.booking_date)return false;
+  let a=[];try{a=JSON.parse(b.schedule_dates||'[]');}catch(_){}
+  return !(Array.isArray(a)&&a.length);
+}
+function caBackRq(r){return !!r&&!r.converted_to_booking&&!!r.back_at;}
+// 되돌린 의뢰로 「예약 만들기」 → 새 예약을 만들지 않고 남아 있는 그 예약에 새 후보 넣기. 예약이 없으면 false
+function caBackBk(r){return r&&r.converted_booking_id?(RAW.bookings||[]).find(function(b){return b.__id===r.converted_booking_id;}):null;}
+function caBackGo(b){if(!b)return false;window.caView(window.caEditUrl('bookings',b)+'&act=resched','📅 새 후보 날짜 넣기 — '+docSummary('bookings',b));return true;}
 function cxBkState(x,t){
   const d=String(x.booking_date||'');
   if(x.status==='confirmed'&&d&&d<t)return {c:'s-off',t:'✔ 작업완료',dim:1};
   if(x.status==='confirmed')return {c:'s-ok',t:'✅ 확정'};
   if(x.status==='booked')return {c:'s-blue',t:'📝 신청완료'};
+  if(caHeld(x))return {c:'s-soon',t:'📥 의뢰접수로 되돌림 · 새 일정 필요'};   // (2026-12-28)
   if(x.status==='waiting'||!x.status)return {c:'s-soon',t:'⏳ 대기중'};
   if(caDepOnly(x))return {c:caDepLive(x)?'s-soon':'s-off',t:'💰 보증금만',dim:1};   // 예약이 아님 — 진행 중 예약에 넣지 않음 (2026-12-28)
   return {c:'s-off',t:String(x.status),dim:1};
@@ -10258,10 +10280,11 @@ function caJob(e){
       //   (일정 화면에서 인보이스·보고서 작성 → 감사·청구 안내까지 보낸 경우도 바로 4단계로)
       const _wk=!!d&&caJbWorked(D,d);
       st=(_wk||(!_live&&d&&(d<td||(d===td&&bm!=null&&bm+180<=mn))))?'done':'bkc';when=caJbMs(bk.confirmed_at||bk.updated_at||bk.created_at);}
+    else if(caHeld(bk)){st='rq';when=caJbMs(bk.req_back.at);}   // 📥 회사 사정으로 의뢰접수로 되돌림 → ① 단계 (2026-12-28)
     else if(s==='booked'){st='bkd';when=caJbMs(bk.booked_at||bk.updated_at||bk.created_at);}
     else{st='bk';when=caJbMs(bk.unconfirmed_at||bk.created_at);}}
   // 오래된 일은 카드에서 뺌
-  if(st==='rq'&&when&&now-when>14*DAY)return null;
+  if(st==='rq'&&!caHeld(bk)&&when&&now-when>14*DAY)return null;   // 되돌린 예약은 새 일정을 넣을 때까지 계속 보임
   if(st==='bk'&&when&&now-when>30*DAY)return null;
   if(st==='done'){const d=Date.parse(String(bk.booking_date||'')+'T12:00:00');if(d&&now-d>14*DAY)return null;}
   // 작업 완료 → 방문일 이후 인보이스
@@ -10276,7 +10299,9 @@ window.caJobUrl=function(idx){const e=entries[idx],J=e&&caJob(e);if(!J)return ''
 window.caJobCopy=async function(idx){const u=caJobUrl(idx);if(!u)return;let s=u;try{s=await hhcShortUrl(u);}catch(_){}
   try{await navigator.clipboard.writeText(s);toast('🔗 진행 안내 주소를 복사했습니다');}catch(_){prompt('진행 안내 주소',s);}};
 // 📅 예약 신청서 만들기 — 의뢰관리 「예약전환」과 같은 방식(의뢰 품목 · 위치 · 언어를 담아 예약관리 새 예약으로)
-window.caJobToBooking=function(idx){const e=entries[idx],J=e&&caJob(e),r=J&&J.req;if(!r){caMakeBooking(idx);return;}
+window.caJobToBooking=function(idx){const e=entries[idx],J=e&&caJob(e),r=J&&J.req;
+  if(J&&(caHeld(J.bk)||caBackRq(r))&&caBackGo(J.bk||caBackBk(r)))return;   // 📥 (2026-12-28)
+  if(!r){caMakeBooking(idx);return;}
   const d={condo:r.condo||'',condo_name:r.condo_name||'',condo_unit:r.condo_unit||'',phone:r.phone||'',lang:r.lang||'ko',remarks:r.remarks||'',items:r.items||'[]',items_struct:r.items_struct||'',fromRequest:r.__id,loc:(r.loc&&isFinite(r.loc.lat))?r.loc:null};
   try{localStorage.setItem('hhc_transfer_booking',JSON.stringify(d));}catch(_){}
   window.open('booking-admin.html?from=request','_blank');
@@ -10358,6 +10383,17 @@ function caActPanel(e,idx){
     let ds=[];try{ds=JSON.parse(x.schedule_dates||'[]');}catch(_){}
     const when=x.booking_date?cxKd(x.booking_date)+(tm?' · '+tm:''):(ds.length?'후보 '+ds.length+'일 · 고객 선택 대기':'날짜 미정');
     const dd=x.booking_date&&String(x.booking_date)>=T?cxDays(x.booking_date,T):null;
+    // 📥 회사 사정으로 되돌린 예약 — 고를 날짜가 없으므로 새 후보 · 사과 안내 · 품목 · 보증금 · 취소만 (2026-12-28)
+    if(caHeld(x)){
+      const k=x.req_back,f=k.from||{},ft=String(f.time||'').split('|')[0].trim();
+      h+='<div class="ca-it"><div class="ca-h"><span class="ca-k bk">🗓️ 예약</span><b>새 일정 필요</b><span class="cxst '+st.c+'">📥 의뢰접수로 되돌림</span></div>'+
+        '<div class="ca-s">'+esc(String(x.booking_items||'').trim()||'품목 미입력')+(f.date?'<br>취소된 일정 <s>'+esc(cxKd(f.date)+(ft?' · '+ft:''))+'</s>':'')+'<br>🙏 사과 안내 '+(k.sent_at?esc(caJbTm(k.sent_at))+' 보냄'+(+k.sent_n>1?' ('+(+k.sent_n)+'회)':''):'<b>아직 안 보냄</b>')+'</div>'+caDepLine(x,T)+'<div class="ca-g">'+
+        lk(u+'&act=resched','📅 새 후보 날짜 넣기 — '+nm,'📅 새 후보 날짜 넣기','ok')+
+        lk(u+'&act=backmsg','🙏 사과 안내 — '+nm,k.sent_at?'🙏 사과 안내 다시 보내기':'🙏 사과 안내 보내기','pri')+
+        lk(u+'&act=edit','✏️ 품목 · 수량 — '+nm,'✏️ 품목 · 수량 수정')+
+        lk(u+'&act=del','✕ 예약 취소 — '+nm,'✕ 예약 취소','del')+dpBt(x,u,nm)+'</div></div>';
+      return;
+    }
     h+='<div class="ca-it"><div class="ca-h"><span class="ca-k bk">🗓️ 예약</span><b>'+esc(when)+'</b>'+(dd!=null?'<em>'+(dd===0?'오늘':'D-'+dd)+'</em>':'')+'<span class="cxst '+st.c+'">'+st.t+'</span></div>'+
       '<div class="ca-s">'+esc(String(x.booking_items||'').trim()||'품목 미입력')+'</div>'+caDepLine(x,T)+'<div class="ca-g">'+
       lk(u+'&act=edit','✏️ 예약 변경 — '+nm,'✏️ 일정 · 품목 · 수량')+
@@ -10375,6 +10411,7 @@ function caActPanel(e,idx){
         ?lk(u+'&act=move','📆 일정 변경 동의 — '+nm,x.move_offer.sent_at?'📆 변경 동의 요청 중 · 다시 보내기 · 고치기':'📝 변경 동의서 저장됨 · 📤 보내기 · 고치기','mv')
         :lk(u+'&act=move','📆 일정 변경 동의 요청 — '+nm,'📆 일정 변경 동의 요청','mv')):'')+
       dpBt(x,u,nm)+
+      (cf&&(!x.booking_date||String(x.booking_date)>=T)?lk(u+'&act=back','📥 의뢰접수로 되돌리기 — '+nm,'📥 의뢰접수로 되돌리기 (회사 사정으로 방문 불가)','back'):'')+   // (2026-12-28)
       (cf?lk(u+'&act=unconfirm','↩ 확정 전으로 되돌리기 — '+nm,'↩ 확정 전으로 되돌리기','back'):'')+
       '</div></div>';
   });
@@ -10421,6 +10458,7 @@ window.caActSend=function(ev,btn,idx,kind,id,cf){
 window.caRqToBooking=function(idx,rid){
   const e=entries[idx],r=e&&(e.docs.requests||[]).find(function(x){return x.__id===rid;});
   if(!r){caMakeBooking(idx);return;}
+  if(caBackRq(r)&&caBackGo(caBackBk(r)))return;   // 📥 (2026-12-28)
   const d={condo:r.condo||'',condo_name:r.condo_name||'',condo_unit:r.condo_unit||'',phone:r.phone||'',lang:r.lang||'ko',remarks:r.remarks||'',items:r.items||'[]',items_struct:r.items_struct||'',fromRequest:r.__id,loc:(r.loc&&isFinite(r.loc.lat))?r.loc:null};
   try{localStorage.setItem('hhc_transfer_booking',JSON.stringify(d));}catch(_){}
   window.open('booking-admin.html?from=request','_blank');
@@ -10429,12 +10467,13 @@ window.caRqToBooking=function(idx,rid){
 function caJourney(e,idx){
   const J=caJob(e);if(!J)return '';
   const st=J.st,I={rq:0,bk:1,bkd:1,bkc:2,done:3}[st],r=J.req,b=J.bk||{};
-  const lab={rq:['warn','새 의뢰'],bk:['blue','고객 선택 대기'],bkd:['warn','확정 필요'],bkc:['ok','방문 예정'],done:['gold','작업 완료']}[st];
+  const hd=caHeld(J.bk),hf=hd&&b.req_back.from||{};   // 📥 회사 사정으로 되돌린 예약 (2026-12-28)
+  const lab=hd?['warn','📥 되돌림 · 새 일정 필요']:{rq:['warn','새 의뢰'],bk:['blue','고객 선택 대기'],bkd:['warn','확정 필요'],bkc:['ok','방문 예정'],done:['gold','작업 완료']}[st];
   const wd=x=>{const m=/^(\d{4})-(\d{2})-(\d{2})$/.exec(String(x||''));if(!m)return String(x||'');const w='일월화수목금토'[new Date(+m[1],+m[2]-1,+m[3]).getDay()];return (+m[2])+'/'+(+m[3])+'('+w+')';};
   const tt=t=>{t=String(t||'');return t.indexOf('|')>=0?t.split('|')[0]:t;};
   const when=b.booking_date?wd(b.booking_date)+' '+tt(b.booking_time):'';
   let ds=[];try{ds=JSON.parse(b.schedule_dates||'[]');}catch(_){}
-  const todo={rq:['의뢰 확인 후 예약 신청서 만들기','후보 날짜를 정해 저장하면 ②단계로 넘어갑니다'],
+  const todo=hd?['새 후보 날짜 넣기'+(b.req_back.sent_at?'':' · 사과 안내 보내기'),(hf.date?wd(hf.date)+' 방문을 ':'')+'회사 사정으로 취소했습니다. 새 날짜가 정해지면 그 예약에 후보 날짜를 넣어 주세요']:{rq:['의뢰 확인 후 예약 신청서 만들기','후보 날짜를 정해 저장하면 ②단계로 넘어갑니다'],
     bk:['고객 날짜 선택 기다리는 중','고객이 고르면 관리자 앱 알림이 오고, 이 카드가 「확정하기」로 바뀝니다'],
     bkd:['고객이 '+when+' 신청 — 확정해 주세요','확정하면 발송 창에 「예약 확정」 안내가 자동으로 골라집니다'],
     bkc:[when+' 방문 — 작업 후 인보이스 작성','인보이스를 확정하면 「작업완료 감사·청구」를 보낼 수 있습니다'],
@@ -10443,7 +10482,7 @@ function caJourney(e,idx){
   const lk=(coll,x,t,lb,cls)=>x?'<a class="btn'+(cls?' '+cls:'')+'" target="_blank" rel="noopener" data-t="'+esc(t)+'" href="'+window.caEditUrl(coll,x)+'" onclick="return caView(this.href,this.dataset.t,event)">'+lb+'</a>':'';
   const row=(ic,ti,sub,on,acts)=>'<div class="jb-r'+(on?'':' dim')+'"><span class="ic">'+ic+'</span><div><b>'+ti+'</b><small>'+sub+'</small>'+(acts?'<div class="jb-a">'+acts+'</div>':'')+'</div></div>';
   // 2026-12-09 — 지금 할 일 + 바로 누를 버튼 하나만 보이고, 단계별 기록·안내장은 「자세히」로 접어 둡니다
-  const go=st==='rq'?'<button type="button" class="btn p" onclick="caJobToBooking('+idx+')">📅 예약 신청서 만들기</button>'
+  const go=hd?'<button type="button" class="btn p" onclick="caJobToBooking('+idx+')">📅 새 후보 날짜 넣기</button>':st==='rq'?'<button type="button" class="btn p" onclick="caJobToBooking('+idx+')">📅 예약 신청서 만들기</button>'
     :st==='bk'?lk('bookings',J.bk,'🛎️ 예약','✏️ 후보 날짜 · 품목 수정')
     :st==='bkd'?lk('bookings',J.bk,'🛎️ 예약 확정','✅ 확정하기','ok')
     :st==='bkc'?'<button type="button" class="btn p" onclick="caMakeInvoice('+idx+')">🧾 인보이스 작성</button>'
@@ -10453,8 +10492,8 @@ function caJourney(e,idx){
     '<div class="jb-now"><b>👉 지금 할 일</b><span>'+esc(todo[0])+'</span><small>'+esc(todo[1])+'</small>'+(go?'<div class="jb-go">'+go+'</div>':'')+'</div>'+(st==='bkc'?caVisitBox(J.bk):'')+
     '<button type="button" class="jb-tg" aria-expanded="'+(window._jbOpen?'true':'false')+'" onclick="caJbTog(this)"><span>단계별 기록 · 진행 안내장</span><i>▾</i></button><div class="jb-more"><div class="jb-rs">';
   h+=row('📥',r?'의뢰 접수':'전화 · 메시지 접수',r?esc(caJbTm(r.submitted_at||r.created_at)+' · '+String(r.condo||'')):'의뢰서 없이 예약으로 시작',true,
-    (r?lk('requests',r,'📥 의뢰서 수정','✏️ 의뢰서 보기 · 수정'):'')+(st==='rq'?'<button type="button" class="btn p" onclick="caJobToBooking('+idx+')">📅 예약 신청서 만들기</button>':''));
-  h+=row('📅','예약 신청',st==='rq'?'아직 만들지 않음':st==='bk'?esc(caJbTm(b.created_at)+' 만듦 · 후보 '+ds.length+'일 · 고객 선택 대기'):esc('고객 신청 · '+when),I>=1,
+    (r?lk('requests',r,'📥 의뢰서 수정','✏️ 의뢰서 보기 · 수정'):'')+(st==='rq'?'<button type="button" class="btn p" onclick="caJobToBooking('+idx+')">'+(hd?'📅 새 후보 날짜 넣기':'📅 예약 신청서 만들기')+'</button>':''));
+  h+=row('📅','예약 신청',hd?esc('회사 사정으로 되돌림 '+caJbTm(b.req_back.at)+(hf.date?' · 취소된 일정 '+wd(hf.date):'')):st==='rq'?'아직 만들지 않음':st==='bk'?esc(caJbTm(b.created_at)+' 만듦 · 후보 '+ds.length+'일 · 고객 선택 대기'):esc('고객 신청 · '+when),I>=1,
     (st==='bk'?lk('bookings',J.bk,'🛎️ 예약','✏️ 후보 날짜 · 품목 수정'):'')+(st==='bkd'?lk('bookings',J.bk,'🛎️ 예약 확정','✅ 예약관리에서 확정하기','ok')+lk('bookings',J.bk,'🛎️ 예약 수정','✏️ 날짜 · 품목 수정'):''));
   h+=row('✅','예약 확정',I>=2?esc(when+(b.confirmed_at?' · '+caJbTm(b.confirmed_at)+' 확정':'')):'아직',I>=2,
     st==='bkc'?lk('bookings',J.bk,'🛎️ 예약 수정','✏️ 일정 · 품목 수정')+'<button type="button" class="btn p" onclick="caMakeInvoice('+idx+')">🧾 인보이스 작성</button>':'');

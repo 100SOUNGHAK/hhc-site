@@ -1079,7 +1079,7 @@ html.sa body:has(.app-body.active){padding-left:200px}
 </head>
 <body>
 <script>if(self===top)document.documentElement.classList.add('sa');</script>
-<script src="/hhc-sendmsg.js?v=20261229"></script><!-- hhc-sendmsg.js 를 고치면 v= 숫자도 바꿉니다 (예전 파일이 남아 있지 않게) -->
+<script src="/hhc-sendmsg.js?v=20261230"></script><!-- hhc-sendmsg.js 를 고치면 v= 숫자도 바꿉니다 (예전 파일이 남아 있지 않게) -->
 <script src="/hhc-loc.js" defer></script>
 <script type="module" src="/hhc-locsync.js?v=20261216a"></script><!-- 📍 고객 위치 연동 · 변경 승인 (2026-11-17) -->
 <!-- ══ 좌측 고정 메뉴 (독립 실행 + 로그인 후에만 표시 — 관리자 허브 안에서는 자동 숨김) ══ -->
@@ -1581,7 +1581,7 @@ document.addEventListener('toggle',function(e){
 </script>
 <script type="module">
 import { initializeApp } from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-app.js';
-import { getFirestore, collection, doc, addDoc, updateDoc, deleteDoc, onSnapshot, getDoc, setDoc, query, where, getDocs, initializeFirestore, persistentLocalCache, persistentMultipleTabManager } from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js';
+import { getFirestore, collection, doc, addDoc, updateDoc, deleteDoc, onSnapshot, getDoc, setDoc, query, where, getDocs, writeBatch, runTransaction, initializeFirestore, persistentLocalCache, persistentMultipleTabManager } from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js';
 // ⚡ 빠른 열기 : 데이터베이스 내용을 이 기기 안에 저장해 둡니다(IndexedDB).
 //    다음부터는 저장된 내용으로 화면을 먼저 그리고, 서버에서는 바뀐 부분만 받아 옵니다.
 //    (관리자 앱의 여러 화면이 같은 저장소를 함께 쓰므로 multi-tab 모드 · 저장소를 못 쓰는 환경에서는 예전 방식으로 동작)
@@ -2533,7 +2533,8 @@ window._bkOpenId=(function(){try{return new URLSearchParams(location.search).get
 window._bkOpenEdit=(function(){try{return new URLSearchParams(location.search).get('edit')==='1';}catch(e){return false;}})();
 // 고객 상세 「의뢰 · 예약」 칸 → ?open=ID&act=… : 그 예약 카드에서 해당 버튼을 바로 누른 것처럼 엽니다 (2026-12-09)
 //   move 일정 변경 동의 요청(2026-12-15) · edit 일정·품목·수량 수정 · resched 일정 취소+새 일정 · confirm 확정 · unconfirm 확정 취소(확정 전으로) · del 취소(변경·취소 안내장) · chg 변경·취소 안내장 · itm 품목·수량 변경 안내 · remind 날짜 선택 다시 안내
-window._bkOpenAct=(function(){try{const a=new URLSearchParams(location.search).get('act')||'';return /^(edit|resched|confirm|unconfirm|del|chg|itm|remind|move|dep|deppaid|mvchg)$/.test(a)?a:'';}catch(e){return '';}})();
+//   back 의뢰접수로 되돌리기(회사 사정) · backmsg 사과 안내 보내기 (2026-12-28)
+window._bkOpenAct=(function(){try{const a=new URLSearchParams(location.search).get('act')||'';return /^(edit|resched|confirm|unconfirm|del|chg|itm|remind|move|dep|deppaid|mvchg|back|backmsg)$/.test(a)?a:'';}catch(e){return '';}})();
 if(window._bkOpenAct==='edit')window._bkOpenEdit=true;
 function bkTryOpen(){
   const k=window._bkOpenId;if(!k)return;
@@ -2567,6 +2568,8 @@ function bkTryOpen(){
         else if(_act==='move'){if(_b&&_b.status==='confirmed')window.bkMvOpen(k);}
         else if(_act==='mvchg')window.bkChgOpen(k,{mv:true});
         else if(_act==='mvkept')window.bkMvKeptSend(k);
+        else if(_act==='back')window.bkToReq(k);
+        else if(_act==='backmsg')window.bkSrySend(k);
         else if(_act==='dep')window.bkDepOpen(k);
         else if(_act==='deppaid')window.bkDepPaid(k);
       }catch(e){console.warn('act',_act,e);}
@@ -2880,7 +2883,7 @@ function nbxDupList(){
     return (p8&&xp.length>=8&&xp.slice(-8)===p8)||(nm&&nm.length>=3&&nbxNorm(x.customer_name)===nm);
   });
 }
-function nbxStLbl(x){return x.status==='booked'?'고객이 날짜 고름 · 확정 대기':'고객 응답 대기';}
+function nbxStLbl(x){return bkHeld(x)?'회사 사정으로 되돌림 · 새 일정 필요':x.status==='booked'?'고객이 날짜 고름 · 확정 대기':'고객 응답 대기';}
 function nbxDupText(list){return '같은 고객의 대기 중 예약이 '+list.length+'건 있습니다.\n\n'+list.map(x=>'· '+(x.customer_name||'고객')+' — '+nbxStLbl(x)+(x.created_at?' ('+String(x.created_at).slice(5,10).replace('-','/')+' 등록)':'')).join('\n');}
 function nbxDupRender(){
   const el=document.getElementById('nbx-dup');if(!el)return;
@@ -3241,7 +3244,8 @@ document.getElementById('btn-save').addEventListener('click',async()=>{
 
     let docId;
     if(currentBookingId){
-      await updateDoc(doc(db,'bookings',currentBookingId),data);
+      if(existing&&existing.req_back&&(selectedDates.length||bDate))await bkBackEnd(currentBookingId,data);   // 📥 되돌린 예약이면 표시도 지움 (2026-12-28)
+      else await updateDoc(doc(db,'bookings',currentBookingId),data);
       docId=currentBookingId;
     }else{
       const ref=await addDoc(collection(db,'bookings'),data);
@@ -3260,7 +3264,7 @@ document.getElementById('btn-save').addEventListener('click',async()=>{
     window._bkFromCust=false;
     if(window._transferFromRequestId){
       try{
-        await updateDoc(doc(db,'requests',window._transferFromRequestId),{converted_to_booking:true,converted_booking_id:docId});
+        await updateDoc(doc(db,'requests',window._transferFromRequestId),{converted_to_booking:true,converted_booking_id:docId,back_at:''});
       }catch(e){console.warn('의뢰 전환 표시 실패:',e.message);}
       window._transferFromRequestId=null;
       window._transferItemsStruct=null;
@@ -3464,6 +3468,20 @@ function bkTimeMin(v){
 }
 // 확정완료 건 중 예약일이 오늘보다 과거면 "작업완료"로 구분
 function isDoneBooking(b){return b.status==='confirmed'&&!!b.booking_date&&b.booking_date<today();}
+// 📥 의뢰접수로 되돌린 예약 (2026-12-28) — 회사 사정으로 확정을 취소하고 새 날짜를 아직 못 정한 예약.
+//  되돌린 표시(req_back)가 있고 날짜도 후보 날짜도 없을 때만. 새 후보·날짜가 들어가면 저절로 아님 (customer-admin caHeld · change.html · go.html · my.html 과 같은 기준)
+function bkHeld(b){
+  if(!b||b.status!=='waiting'||!b.req_back||!b.req_back.at||b.booking_date)return false;
+  let a=[];try{a=JSON.parse(b.schedule_dates||'[]');}catch(e){}
+  return !(Array.isArray(a)&&a.length);
+}
+// 되돌리기를 보일 예약 — 확정(방문 전) 또는 방문일이 지난 지 7일 안이고 아직 청구하지 않은 것 (당일 못 간 경우)
+function bkCanBack(b){
+  if(!b||b.status!=='confirmed')return false;
+  if(!isDoneBooking(b))return true;
+  if(b.invoice_status||(b.deposit&&b.deposit.state==='applied'))return false;
+  return (new Date(today()+'T00:00:00')-new Date(b.booking_date+'T00:00:00'))/864e5<=7;
+}
 // (2026-12-08) 후보일 마감 판단 — 고객 예약서(/api/booking taken)와 같은 기준
 //  · 다른 고객이 신청(booked)·확정(confirmed)한 예약과 같은 날 전후 1시간 이내 = 마감
 //  · 지난 날짜, 오늘 이미 지난 시간 = 지남
@@ -3569,15 +3587,17 @@ function renderList(){
   const menu=(b,extra)=>`<details class="rmore"><summary title="더보기 메뉴">⋮</summary>
       <div class="rmenu">
         <button onclick="openCustomerAdminById('${b.__id}')"><i>👤</i>고객정보 보기</button>
-        <button onclick="sendKakao('${b.__id}')"><i>📤</i>안내 보내기 (WhatsApp · 카톡)</button>
+        ${bkHeld(b)?`<button onclick="reschedBooking('${b.__id}')"><i>📅</i>새 후보 날짜 넣기</button><button onclick="bkSrySend('${b.__id}')"><i>🙏</i>사과 안내 보내기</button>`
+          :`<button onclick="sendKakao('${b.__id}')"><i>📤</i>안내 보내기 (WhatsApp · 카톡)</button>`}
         ${extra||''}
         <div class="sep"></div>
         ${!isDoneBooking(b)||(b.deposit&&b.deposit.state&&b.deposit.state!=='off')?`<button onclick="bkDepOpen('${b.__id}')"><i>💰</i>${b.deposit&&b.deposit.state&&b.deposit.state!=='off'?'예약보증금 (상태 · 납부 확인)':'예약보증금 안내'}</button>`:''}
         ${b.status==='confirmed'&&!isDoneBooking(b)&&b.booking_date?`<button onclick="bkMvOpen('${b.__id}')"><i>📆</i>${b.move_offer&&b.move_offer.state==='open'?'일정 변경 동의 (보내기 · 고치기)':'일정 변경 동의 요청'}</button>`:''}
         ${b.status==='confirmed'&&!isDoneBooking(b)?`<button onclick="reschedBooking('${b.__id}')"><i>🔁</i>일정 취소 · 새 일정 안내</button>`:''}
-        <button onclick="bkChgOpen('${b.__id}')"><i>📨</i>변경 · 취소 안내장</button>
+        ${bkCanBack(b)?`<button onclick="bkToReq('${b.__id}')"><i>📥</i>의뢰접수로 되돌리기 (회사 사정)</button>`:''}
+        ${bkHeld(b)?'':`<button onclick="bkChgOpen('${b.__id}')"><i>📨</i>변경 · 취소 안내장</button>`}
         <button onclick="bkItmSend('${b.__id}')"><i>🧾</i>품목 · 수량 변경 안내</button>
-        ${b.status==='waiting'||!b.status?`<button onclick="bkrOpen('${b.__id}')"><i>🔔</i>날짜 선택 다시 안내</button><button onclick="bkFullOpen('${b.__id}')"><i>📅</i>일정 마감 안내 · 신청 삭제</button>`:''}
+        ${(b.status==='waiting'||!b.status)&&!bkHeld(b)?`<button onclick="bkrOpen('${b.__id}')"><i>🔔</i>날짜 선택 다시 안내</button><button onclick="bkFullOpen('${b.__id}')"><i>📅</i>일정 마감 안내 · 신청 삭제</button>`:''}
         ${b.status!=='waiting'?`<button onclick="toWaitingBooking('${b.__id}')"><i>⏳</i>대기중으로 변경</button><div class="sep"></div>`:''}
         <button class="dgr" onclick="deleteBooking('${b.__id}')"><i>🗑</i>예약 삭제</button>
       </div>
@@ -3743,6 +3763,27 @@ function renderList(){
     </div>`;
   };
 
+  // ── 📥 의뢰접수로 되돌린 예약 1건 (회사 사정 · 2026-12-28) — 고를 날짜가 없으므로 링크 재발송·다시 안내·마감 안내는 없음 ──
+  const heldCard=b=>{
+    if(editingListId===b.__id)return editOf(b);
+    const k=b.req_back,f=k.from||{},t=tm(f.time),md=v=>{const d=new Date(Date.parse(v)+8*3600e3);return isNaN(d)?'':(d.getUTCMonth()+1)+'/'+d.getUTCDate();};
+    const was=f.date?mdShort(f.date)+(t.na?'':' '+t.big):'';
+    return `<div class="customer-item nx-row" data-id="${b.__id}">
+      <div class="nx-ic a">📥</div>
+      <div class="nx-bd">
+        ${nameLine(b,'<span class="nx-mt a">새 일정 필요</span>')}
+        <div class="nx-l2"><span class="nx-sm">${sumOf(b.booking_items)||'<span class="rmk">품목 미입력</span>'}</span><button class="nx-qa pri" onclick="reschedBooking('${b.__id}')">📅 새 후보</button></div>
+        <div class="nx-bq">${was?`취소된 일정 <s>${was}</s> · `:''}${md(k.at)} 되돌림 (회사 사정)</div>
+        <div class="nx-bq dp">🙏 사과 안내 ${k.sent_at?`${md(k.sent_at)} 보냄${+k.sent_n>1?' ('+k.sent_n+'회)':''}`:'<b class="ns">아직 안 보냄</b>'}</div>
+        ${bkDepLine(b)}
+        <div class="nx-ex">${dl(b)}
+          <div class="nx-ab"><button class="nx-b pri" onclick="reschedBooking('${b.__id}')">📅 새 후보 날짜 넣기</button></div>
+          ${tools(b,'',`<button class="nx-b ${k.sent_at?'sub':'ok'} fx" onclick="bkSrySend('${b.__id}')">🙏 사과 ${k.sent_at?'다시 보내기':'안내 보내기'}</button>`)}
+        </div>
+      </div>
+    </div>`;
+  };
+
   // ── 💰 예약 없는 보증금 1건 (status 'deposit' · 2026-12-28) — 예약용 단추 없이 보증금 줄만 ──
   const depCard=b=>`<div class="customer-item nx-row" data-id="${b.__id}">
       <div class="nx-ic a">💰</div>
@@ -3775,7 +3816,8 @@ function renderList(){
   };
   const up=L.filter(b=>b.status==='confirmed'&&!isDoneBooking(b)).sort((a,b)=>String(a.booking_date||'9999').localeCompare(String(b.booking_date||'9999'))||bkTimeMin(a.booking_time)-bkTimeMin(b.booking_time));
   const tB=L.filter(b=>b.status==='booked');
-  const tW=L.filter(b=>b.status!=='confirmed'&&b.status!=='booked'&&!bkDepOnly(b));
+  const tW=L.filter(b=>b.status!=='confirmed'&&b.status!=='booked'&&!bkDepOnly(b)&&!bkHeld(b));
+  const tH=L.filter(bkHeld).sort((a,b)=>String(a.req_back.at).localeCompare(String(b.req_back.at)));   // 📥 회사 사정으로 되돌린 예약 — 먼저 되돌린 것부터
   const tD=L.filter(b=>bkDepOnly(b)&&bkDepLive(b));   // 💰 예약 없는 보증금 — 받을 것 · 상계 전
   const tDx=L.filter(b=>bkDepOnly(b)&&!bkDepLive(b)&&b.deposit&&b.deposit.state&&b.deposit.state!=='off');   // 끝난 것(상계 · 면제 · 환불)은 「지난 작업」에. 거둔 안내는 숨김
   const past=L.filter(isDoneBooking).sort((a,b)=>String(b.booking_date).localeCompare(String(a.booking_date))||bkTimeMin(b.booking_time)-bkTimeMin(a.booking_time));
@@ -3806,6 +3848,7 @@ function renderList(){
   const todayBar=(!q&&todayL.length)?`<button type="button" class="nx-today" onclick="setListFilter('confirmed')"><span class="e">🔔</span><span class="tx"><b>오늘 방문 ${todayL.length}건</b><span>${todayL.map(b=>{const t=tm(b.booking_time);return (t.na?'':t.big+' ')+escHtml(b.customer_name||'');}).join(' · ')}</span></span><span class="go">일정 보기 ›</span></button>`:'';
   const secTodo=todayBar
     +(tB.length?sh('🆕 고객이 날짜 선택 · 확정하세요','b',tB.length,'')+pan(tB,todoCard):'')
+    +(tH.length?sh('📥 의뢰접수로 되돌린 예약 · 새 일정 필요','a',tH.length,'회사 사정')+pan(tH,heldCard):'')
     +sh('⏳ 고객 응답 대기','a',tW.length,'링크 보낸 예약')+(tW.length?pan(tW,todoCard):empty('응답 기다리는 예약이 없습니다'))
     +(tD.length?sh('💰 예약 없는 보증금','a',tD.length,'서비스 날 자동 차감')+pan(tD,depCard):'')
     +(clL.length?sh('📅 마감 안내로 정리','g2',clL.length,'다시 원하시면 🔁 다시 예약')+pan(clL,clCard):'')
@@ -4058,8 +4101,12 @@ window.saveEditList=async function(id){
   const _md=document.getElementById('el-smode-'+id);
   if(_md&&_md.value==='multi'){
     const E=nxDpEls(id);nxMulti=nxDpGetMulti(E);
-    if(!nxMulti.a.length){showToast('후보 날짜를 1개 이상 선택해주세요');return;}
-    const _nt=nxMulti.a.filter(d=>!(nxMulti.m[d]||[]).length);
+    // 📥 되돌린 예약은 새 날짜를 모르는 채로 품목·메모만 고칠 수 있게 (2026-12-28)
+    if(!nxMulti.a.length&&bkHeld(allBookings.find(x=>x.__id===id))){
+      if(!(await bkAsk('새 날짜 없이 저장','새 후보 날짜를 고르지 않았습니다.\n\n품목 · 연락처 · 메모만 저장할까요?\n(예약은 「의뢰접수로 되돌린 예약」에 그대로 남습니다)')))return;
+      nxMulti=null;}
+    else if(!nxMulti.a.length){showToast('후보 날짜를 1개 이상 선택해주세요');return;}
+    const _nt=nxMulti?nxMulti.a.filter(d=>!(nxMulti.m[d]||[]).length):[];
     if(_nt.length){showToast(_nt.map(nxMd).join(', ')+' — 시간을 선택해주세요');NXDP.act=_nt[0];nxDpRender();return;}
   }   // 연락처는 비워 둬도 저장됩니다
   if(_ea.some(p=>p.free&&!(p.text||'').trim())){showToast('기타 항목의 요청 내용을 입력해주세요');return;}
@@ -4126,7 +4173,10 @@ window.saveEditList=async function(id){
      // 🧾 품목 · 수량을 바꾸면 바뀌기 전 품목을 prev_items 에 남깁니다 → 품목 변경 안내장(/items) 비교 (2026-11-30)
      if(_p0&&String(_p0.booking_items||'').trim()&&String(bitems||'').trim()!==String(_p0.booking_items||'').trim())
        updated.prev_items={text:String(_p0.booking_items||''),at:new Date().toISOString()};}
-    await updateDoc(doc(db,'bookings',id),updated);
+    // 📥 되돌린 예약에 새 후보·날짜를 넣음 → 되돌린 표시를 지우고 의뢰도 다시 「예약전환 완료」로 (2026-12-28)
+    const _hb=allBookings.find(x=>x.__id===id);
+    if(_hb&&_hb.req_back&&(nxMulti||bdate)){await bkBackEnd(id,updated);updated.req_back=null;Object.assign(_hb,updated);}
+    else await updateDoc(doc(db,'bookings',id),updated);
     if(window.HHCC_upsert)HHCC_upsert(name,phone,{addr:addr||''});
     // 이미 확정된 예약이면 일정 미러도 함께 갱신 — 그렇지 않으면 예약일 변경 시
     // 캘린더(새 예약 등록/일정 탭)에 변경 전 날짜의 일정이 그대로 남아 중복 표시된다.
@@ -4668,7 +4718,8 @@ window.confirmBooking=async function(id,force){
     if(!(b.customer_loc&&isFinite(b.customer_loc.lat))){const _cu=bkCustLocFor(b.customer_phone,b.customer_name);if(_cu)b.customer_loc=_cu;}
     if(b.resched_from&&b.resched_from.date)b.prev_slot={date:b.resched_from.date,time:b.resched_from.time||'',at:new Date().toISOString()};   // 📨 변경 안내장 「기존 일정」 자동 (2026-11-28)
     b.resched_from=null;   // 🔁 취소·재안내 표시는 다시 확정하면 지움
-    await updateDoc(doc(db,'bookings',id),{...b,status:'confirmed'});
+    if(b.req_back){await bkBackEnd(id,{...b,status:'confirmed'});b.req_back=null;}   // 📥 되돌린 예약 → 의뢰도 다시 전환 완료로 (2026-12-28)
+    else await updateDoc(doc(db,'bookings',id),{...b,status:'confirmed'});
     // schedules 컬렉션에 자동 등록 (기존 미러 제거 후 1건만 유지)
     await syncBookingMirror(id,b);
     showLoading(false);
@@ -4730,6 +4781,81 @@ window.unconfirmBooking=function(id){
       showToast('↩ 확정이 취소되었습니다 ('+revertLabel+' 상태)');
     }catch(e){showModal('오류',e.message,false);}
     showLoading(false);
+  });
+};
+
+// ══ 📥 의뢰접수로 되돌리기 (회사 사정 · 2026-12-28) ══════════════════════════════
+//  확정했지만 회사 사정으로 못 가고 새 날짜도 아직 모를 때 — 예약 문서는 지우지 않고(보증금 · 품목 · 위치 · 메모 · 보낸 링크 그대로)
+//  확정 일정과 후보 날짜만 비워 「대기 + req_back」 으로 돌립니다. 연결된 의뢰는 의뢰관리 「예약으로 전환할 의뢰」로 돌아갑니다.
+//  저장 칸: bookings.req_back {at, from:{date,time}, sent_at, sent_n} · requests.back_at (converted_booking_id 는 남겨 같은 예약으로 이어 감)
+//  새 후보 · 날짜 저장 · 확정 · 삭제 → bkBackEnd 가 표시를 지우고 의뢰를 다시 「예약전환 완료」로
+async function bkReqsOf(id){
+  const s=await getDocs(query(collection(db,'requests'),where('converted_booking_id','==',id)));
+  return s.docs.map(d=>({id:d.id,x:d.data()||{}}));
+}
+// up = 예약에 함께 저장할 값 (예약을 지운 뒤에는 없이 불러 의뢰만 정리)
+async function bkBackEnd(id,up){
+  let rs=[];try{rs=(await bkReqsOf(id)).filter(r=>r.x.back_at&&!r.x.converted_to_booking);}catch(e){console.warn('연결된 의뢰 조회 실패:',e&&e.message);}
+  if(!up&&!rs.length)return;
+  const w=writeBatch(db);
+  if(up)w.update(doc(db,'bookings',id),{...up,req_back:null});
+  rs.forEach(r=>w.update(doc(db,'requests',r.id),{converted_to_booking:true,back_at:''}));
+  await w.commit();
+}
+window.bkToReq=async function(id){
+  const b=allBookings.find(x=>x.__id===id);if(!b)return;
+  document.querySelectorAll('details.rmore[open]').forEach(d=>d.removeAttribute('open'));
+  if(!bkCanBack(b)){showModal('의뢰접수로 되돌리기','확정된 예약에서만 되돌릴 수 있습니다.\n(방문일이 7일 넘게 지났거나 이미 청구한 예약은 되돌릴 수 없습니다)',false);return;}
+  const d0=b.booking_date||'',t0=b.booking_time||'',dep=b.deposit&&b.deposit.state==='paid';
+  const was=d0?bkMvMd(d0)+(bkMvTm(t0)?' '+bkMvTm(t0):''):'날짜 없음';
+  if(!(await bkAsk('📥 의뢰접수로 되돌리기 (회사 사정)',
+    `${b.customer_name||'고객'}\n${was} 방문을 취소하고 의뢰접수 상태로 돌려놓을까요?\n\n· 확정 일정과 캘린더 일정이 지워집니다\n· 품목 · 메모 · 위치 · ${dep?'받은 보증금':'보증금'}은 그대로 남습니다\n· 연결된 의뢰는 의뢰관리 「예약으로 전환할 의뢰」로 돌아갑니다\n\n확인을 누르면 고객에게 보낼 「사과 안내」 창이 이어서 열립니다.`)))return;
+  showLoading(true);
+  const now=new Date().toISOString();
+  const up={status:'waiting',booking_date:'',booking_time:'',schedule_dates:'[]',schedule_times:'{}',schedule_force:'{}',
+    resched_from:d0?{date:d0,time:t0,at:now}:null,unconfirmed_at:now,req_back:{at:now,from:{date:d0,time:t0}},
+    bkq_first_at:'',bkq_sent_at:'',bkq_remind_at:'',bkq_remind_n:0,   // 새 후보를 보내면 처음부터 다시 셈
+    move_offer:null,visit_live:null,visit_sent:{},visit_auto:{}};      // 옛 날짜의 변경 요청 · 현장 안내 · 방문 안내 보낸 기록 (남기면 새 날짜 안내가 막힘)
+  try{
+    const rs=await bkReqsOf(id);
+    // 예약과 의뢰를 한 번에 — 그사이 다른 화면에서 바뀐 예약이면 아무것도 저장하지 않음
+    await runTransaction(db,async tx=>{
+      const ref=doc(db,'bookings',id),s=await tx.get(ref),c=s.exists()?s.data():null;
+      if(!c)throw new Error('이미 삭제된 예약입니다.');
+      if(c.status!=='confirmed'||String(c.booking_date||'')!==d0||String(c.booking_time||'')!==t0)throw new Error('다른 화면에서 이 예약이 먼저 바뀌었습니다. 목록을 확인한 뒤 다시 눌러 주세요.');
+      tx.update(ref,up);
+      rs.forEach(r=>tx.update(doc(db,'requests',r.id),{converted_to_booking:false,status:'completed',back_at:now}));
+    });
+  }catch(e){showLoading(false);showModal('되돌리지 못했습니다','저장하지 못해 아무것도 바뀌지 않았습니다.\n\n'+(e&&e.message||e),false);return;}
+  await removeBookingMirror(id,{...b,booking_date:d0});
+  const nb=allBookings.find(x=>x.__id===id);if(nb)Object.assign(nb,up);
+  showLoading(false);
+  if(listFilter!=='all')setListFilter('waiting');else renderList();
+  showToast('📥 의뢰접수로 되돌렸습니다');
+  window.bkSrySend(id);
+};
+// 🙏 방문 일정 취소 · 사과 안내 — 문구 원본 HHCMsg.sry (메시지 관리실 'sry') · 고객 화면 /change?…&k=h
+window.bkSrySend=function(id){
+  const b=allBookings.find(x=>x.__id===id);if(!b)return;
+  document.querySelectorAll('details.rmore[open]').forEach(d=>d.removeAttribute('open'));
+  if(!bkHeld(b)){showToast('의뢰접수로 되돌린 예약에서만 보낼 수 있습니다');return;}
+  const f=(b.req_back&&b.req_back.from)||{},dp=b.deposit||{},paid=dp.state==='paid'?Math.max(0,Math.round(+(dp.paid_amt||dp.amt)||0)):0;
+  const getCust=bkCustP(b),getCid=async()=>{const m=await getCust();return m&&m._docId||'';};
+  HHCMsg.sendSheet({
+    kkName:()=>getCust().then(m=>(m&&m.name)||b.customer_name||'',()=>b.customer_name||''),
+    title:'🙏 방문 취소 · 사과 안내',curLb:'🙏 방문 일정 취소 · 사과 안내',
+    sub:[b.customer_name||'',f.date?'취소된 일정 '+bkMvMd(f.date)+' '+bkMvTm(f.time):'',b.req_back.sent_at?(+b.req_back.sent_n||1)+'회 보냄':''].filter(Boolean).join(' · '),
+    en:(b.customer_lang||'ko')==='en',phone:b.customer_phone,
+    hint:dp.state==='sent'?'💰 보증금 안내(미납)가 나가 있는 예약입니다. 새 날짜가 정해질 때까지 보증금 안내를 거둘지 카드에서 확인해 주세요.':'',
+    build:async en=>{const cid=await getCid();
+      const long=BASE_URL+'change?b='+encodeURIComponent(b.__id)+'&k=h&w=o'+(f.date?'&od='+f.date:'')+(f.time?'&ot='+encodeURIComponent(f.time):'')+'&dp='+paid+(cid?'&c='+encodeURIComponent(cid):'')+(en?'&lang=en':'');
+      let link=long;try{link=await hhcShortUrl(long);}catch(e){}
+      return {long,link,msg:HHCMsg.sry({name:b.customer_name||'',en,from:{d:f.date,t:f.time},dep:paid>0,link})};},
+    kk:en=>{const K=HHCMsg.sryKk(en);return {title:K.t,desc:K.d,img:'og-cancel'+(en?'-en':'')+'.jpg',btn:K.btn};},
+    push:clsPush(getCid,b.customer_name||'','sry'),ch:clsCh(getCust),toast:showToast,
+    onSent:()=>{const c=allBookings.find(x=>x.__id===id);if(!c||!bkHeld(c))return;
+      const u=Object.assign({},c.req_back,{sent_at:new Date().toISOString(),sent_n:(+c.req_back.sent_n||0)+1});
+      c.req_back=u;updateDoc(doc(db,'bookings',id),{req_back:u}).then(()=>{try{renderList();}catch(e){}}).catch(e=>console.warn('sry sent',e));}
   });
 };
 
@@ -5147,6 +5273,7 @@ function bkChgLead(od){const t=new Date(Date.now()+8*3600e3).toISOString().slice
 const BKCHG={};
 window.bkChgOpen=function(id,opt){
   const b=allBookings.find(x=>x.__id===id);if(!b)return;
+  if(bkHeld(b)&&!(opt&&opt.del)){window.bkSrySend(id);return;}   // 📥 아직 바뀐 일정이 없음 → 사과 안내 (2026-12-28)
   document.querySelectorAll('details.rmore[open]').forEach(d=>d.removeAttribute('open'));
   const rf=b.resched_from&&b.resched_from.date?b.resched_from:null;
   const useRf=rf&&b.status!=='confirmed';
@@ -5155,6 +5282,8 @@ window.bkChgOpen=function(id,opt){
   Object.keys(BKCHG).forEach(k=>delete BKCHG[k]);
   Object.assign(BKCHG,{id,k:'g',w:'c',od:useRf?rf.date:ps?ps.date:(b.booking_date||''),ot:useRf?(rf.time||''):ps?(ps.time||''):(b.booking_time||''),dp:'0',amt:320,del:!!(opt&&opt.del)});
   if(BKCHG.del)BKCHG.k='x';   // 🗑 삭제에서 열면 취소 안내로 고정
+  // 📥 회사 사정으로 되돌린 예약을 끝내 취소할 때 — 회사 사정(보증금 전액 환급) 기본 · 납부한 보증금 자동 (2026-12-28)
+  if(bkHeld(b)){BKCHG.w='o';const _d=b.deposit||{};if(_d.state==='paid'){BKCHG.dp='p';BKCHG.amt=+(_d.paid_amt||_d.amt)||0;}}
   // 📆 고객이 일정 변경 동의 → 변경 완료 안내 (2026-12-15): 회사 요청으로 옮긴 것이므로 「회사 사정(사과 문구)」 기본, 기존 일정 = 동의 전 일정
   const _mv=!!(opt&&opt.mv)&&b.move_offer&&b.move_offer.state==='agreed';
   if(_mv){BKCHG.w='o';BKCHG.mv=1;const f=b.move_offer.from||{};if(f.date){BKCHG.od=f.date;BKCHG.ot=f.time||'';}}
@@ -5718,6 +5847,7 @@ window.bkDepSend=function(id){
 //   확정 예약 = 예약 확정 안내 / 응답 대기 = 날짜 고르기 (확정 일정을 취소하고 새 후보를 보낸 예약이면 「방문 일정 변경 안내」)
 window.bkSendOpen=function(id){
   const b=allBookings.find(x=>x.__id===id);if(!b)return;
+  if(bkHeld(b)){window.bkSrySend(id);return;}   // 📥 되돌린 예약은 고를 날짜가 없음 → 사과 안내 (2026-12-28)
   document.querySelectorAll('details.rmore[open]').forEach(d=>d.removeAttribute('open'));
   const cf=b.status==='confirmed',rf=!cf&&b.resched_from&&b.resched_from.date;
   const getCust=bkCustP(b),getCid=async()=>{const m=await getCust();return m&&m._docId||'';};
@@ -5775,6 +5905,7 @@ function bkqLine(b){
 // 🔔 날짜 고르기 다시 안내 (2026-12-07) — 마이페이지 발송과 같은 방식 · 문구 원본 HHCMsg.bkr (메시지 관리실 'bkr')
 window.bkrOpen=function(id){
   const b=allBookings.find(x=>x.__id===id);if(!b)return;
+  if(bkHeld(b)){window.bkSrySend(id);return;}   // 📥 (2026-12-28)
   document.querySelectorAll('details.rmore[open]').forEach(d=>d.removeAttribute('open'));
   const nm0=b.customer_name||'';
   const ymd=v=>{if(!v)return '';const d=new Date(v);return isNaN(d.getTime())?'':new Date(d.getTime()+8*3600e3).toISOString().slice(0,10);};
@@ -5844,7 +5975,7 @@ window.bkRevive=async function(logId){
   showLoading(true);
   try{
     const o=Object.assign({},l.snap);
-    ['booking_date','booking_time','resched_from','unconfirmed_at','booked_at','confirmed_at','edited_at','edit_count','bkq_first_at','bkq_sent_at','bkq_remind_at','bkq_remind_n','schedule_force'].forEach(k=>{delete o[k];});
+    ['booking_date','booking_time','resched_from','unconfirmed_at','booked_at','confirmed_at','edited_at','edit_count','bkq_first_at','bkq_sent_at','bkq_remind_at','bkq_remind_n','schedule_force','req_back'].forEach(k=>{delete o[k];});
     Object.assign(o,{status:'waiting',booking_date:'',booking_time:'',schedule_dates:'[]',schedule_times:'{}',schedule_force:'{}',created_at:new Date().toISOString(),revived_from:logId});
     const r=await addDoc(collection(db,'bookings'),o);
     await updateDoc(doc(db,'closed_log',logId),{revived_id:r.id,revived_at:new Date().toISOString()});
@@ -5877,6 +6008,7 @@ async function bkDoDelete(id,b,lg){
     await bkLogClosed(b,lg);
     const n=await removeBookingMirror(id,b);   // 삭제 전에 일정부터 정리 (예약 정보가 필요합니다)
     await deleteDoc(doc(db,'bookings',id));
+    if(b&&b.req_back)await bkBackEnd(id).catch(e=>console.warn('의뢰 정리 실패:',e&&e.message));   // 📥 되돌린 의뢰도 처리 끝으로 (2026-12-28)
     showToast(n?'✓ 삭제되었습니다 (캘린더 일정 '+n+'건 포함)':'✓ 삭제되었습니다');
   }
   catch(e){showModal('오류',e.message,false);}
@@ -5885,7 +6017,7 @@ async function bkDoDelete(id,b,lg){
 window.deleteBooking=function(id){
   const b=allBookings.find(x=>x.__id===id);
   const _slot=b&&(b.booking_date||(b.resched_from&&b.resched_from.date));
-  if(b&&_slot&&!isDoneBooking(b)&&(b.status==='waiting'||b.status==='booked'||b.status==='confirmed')){window.bkChgOpen(id,{del:true});return;}
+  if(b&&(_slot||bkHeld(b))&&!isDoneBooking(b)&&(b.status==='waiting'||b.status==='booked'||b.status==='confirmed')){window.bkChgOpen(id,{del:true});return;}
   // 🗂 날짜 고르기 안내 후 답이 없는 예약(고객 응답 대기 · 날짜 없음) → 접수 정리 안내 보내고 삭제 (2026-12-07)
   //    후보 일정이 모두 마감·지난 예약이면 「가능 일정 마감 안내」로 (2026-12-08)
   if(b&&!_slot&&(b.status==='waiting'||!b.status)&&HHCMsg.clsSheet){const C=bkCandState(b);bkClsOpen(b,C.ds.length>0&&!C.open);return;}
@@ -5895,6 +6027,7 @@ window.deleteBooking=function(id){
       const n=await removeBookingMirror(id,b);   // 삭제 전에 일정부터 정리 (예약 정보가 필요합니다)
       await bkLogClosed(b,{reason:'delete'});
       await deleteDoc(doc(db,'bookings',id));
+      if(b&&b.req_back)await bkBackEnd(id).catch(()=>{});   // 📥 (2026-12-28)
       showToast(n?'✓ 삭제되었습니다 (캘린더 일정 '+n+'건 포함)':'✓ 삭제되었습니다');
     }
     catch(e){showModal('오류',e.message,false);}

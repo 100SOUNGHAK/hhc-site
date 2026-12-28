@@ -72,6 +72,8 @@ export async function onRequestPost(context){
   try {
     const cur = await getDoc(env, 'bookings', id);
     if (!cur) return fail('not-found', 404);
+    // 회사 사정으로 의뢰접수로 되돌린 예약(req_back · 후보 날짜 없음) — 예전에 열어 둔 화면에서 취소된 날짜로 신청하는 것을 막음 (2026-12-28)
+    if (cur.status === 'waiting' && cur.req_back && cur.req_back.at && !cur.booking_date && !(parseJ(cur.schedule_dates, []) || []).length) return fail('slot-taken', 409);
     // 지난 일정은 저장하지 않음 (말레이시아 시간 기준)
     const nowM = new Date(Date.now()+8*3600e3), T0 = nowM.toISOString().slice(0,10);
     const pm = tMin(payload.booking_time);
