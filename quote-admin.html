@@ -108,6 +108,7 @@ input:focus,select:focus,textarea:focus{border-color:var(--indigo)}
 .badge.unp{background:#FEF3C7;color:#92400E;border:1px solid #FCD34D}
 .lcard .lt.unp{flex-wrap:wrap;row-gap:4px}
 .lb.pub{background:#047857;color:#fff}
+.lb.unpub{background:#F0F2F8;color:#475569}
 .qpub{display:none;align-items:center;gap:8px;flex-wrap:wrap;padding:9px 11px;border-radius:10px;margin-bottom:10px;background:#FFFBEB;border:1px solid #FCD34D;color:#92400E;font-size:13px;font-weight:800;line-height:1.4}
 .qpub.on{display:flex}
 .qpub .m{flex:1 1 150px;min-width:0;word-break:keep-all}
@@ -1758,6 +1759,7 @@ window.renderQuoteList=function(list){
         '<button class="lb" style="background:#e8f0fe;color:#1e40af" onclick="window.__editQuote(\''+q._id+'\')">✏️ 수정</button>'+
         '<button class="lb" style="background:#EEF2FF;color:#4338CA" onclick="qtOpenCustAdmin(\''+q._id+'\')">👤 고객상세</button>'+
         '<button class="lb" style="background:#FEE500;color:#3A1D1D" onclick="window.__sendQuoteFor(\''+q._id+'\')">📤 발송</button>'+
+        (qtHid(q)?'':'<button class="lb unpub" title="고객 마이페이지에서 숨기기" onclick="window.__unpubQuote(\''+q._id+'\',this)">↩ 확정 취소</button>')+
         '<button class="lb" style="background:var(--rbg);color:#c0392b" onclick="window.__delQuote(\''+q._id+'\')">삭제</button>'+
       '</div></div>';
   }).join('');
@@ -2400,6 +2402,25 @@ window.__pubQuote=async function(id,btn){
     return false;
   }
 };
+// ↩ 확정 취소 (2026-12-28) — 「확정 전」으로 되돌려 고객 마이페이지에서 숨김. 필드가 없는 예전 견적서도 됨 (고객관리 caUnpub 과 같은 저장 모양 · 두 필드만)
+window.__unpubQuote=async function(id,btn){
+  if(!id||!DB)return false;
+  if(!confirm('견적서를 확정 취소할까요?\n\n고객 마이페이지에서 숨겨집니다.\n이미 보낸 견적서 링크는 계속 열립니다.\n다시 「✅ 확정」하면 마이페이지에 보입니다.'))return false;
+  const lb=btn&&btn.innerHTML;
+  if(btn){btn.disabled=true;btn.textContent='취소 중…';}
+  try{
+    const v={cust_hidden:true,cust_pub_at:''};
+    await updateDoc(doc(DB,'quotes',id),v);
+    const q=quoteList.find(x=>x._id===id);
+    if(q){Object.assign(q,v);window.renderQuoteList(quoteList);}
+    toast('↩ 확정 취소 — 고객 마이페이지에서 숨겼습니다');
+    return true;
+  }catch(e){
+    toast('확정 취소 실패: '+e.message);
+    if(btn){btn.disabled=false;btn.innerHTML=lb;}
+    return false;
+  }
+};
 window.__delQuote=async function(id){
   if(!confirm('이 견적서를 삭제할까요?'))return;
   try{
@@ -2554,6 +2575,8 @@ window.__loadQuotes();
   .m26-ga button{border:0;font-family:inherit;background:var(--m-soft);border-radius:14px;padding:12px 2px 10px;font-size:12.5px;font-weight:700;color:var(--m-ink2);display:flex;flex-direction:column;align-items:center;gap:5px}
   .m26-ga button i{font-style:normal;font-size:20px;line-height:1}
   .m26-ls button{display:flex;align-items:center;gap:10px;width:100%;border:0;border-top:1px solid var(--m-line);background:none;font-family:inherit;text-align:left;padding:15px 4px;font-size:15.5px;font-weight:700;color:var(--m-red)}
+  .m26-ls button.up{color:var(--m-ink2);font-size:14px;gap:8px}
+  .m26-ls button.up small{font-size:12.5px;font-weight:600;color:var(--m-ink2)}
   .m26-ga button:active,.m26-ls button:active,.m26-pri:active{transform:scale(.97)}
 }
 @media (max-width:767px) and (prefers-reduced-motion:reduce){.m26-sh,.m26-dim,.m26-lc{transition:none}}
@@ -2670,13 +2693,13 @@ window.__loadQuotes();
         '<button type="button" data-a="edit"><i>✏️</i>수정</button>'+
         '<button type="button" data-a="cust"><i>👤</i>고객</button>'+
       '</div>'+
-      '<div class="m26-ls"><button type="button" data-a="del">🗑 삭제</button></div>';
+      '<div class="m26-ls">'+(qtHid(q)?'':'<button type="button" class="up" data-a="unpub">↩ 확정 취소<small>마이페이지에서 숨기기</small></button>')+'<button type="button" data-a="del">🗑 삭제</button></div>';
     document.body.classList.add('m26-shon');
   }
   sh.addEventListener('click',function(e){
     var b=e.target.closest('button[data-a]');if(!b||!curId)return;
     var id=curId,a=b.dataset.a;
-    if(a==='pub'){window.__pubQuote(id,b).then(function(ok){if(ok&&curId===id)openSh(id);});return;}   // 확정 뒤 창은 그대로 두고 띠만 내림 → 이어서 보내기
+    if(a==='pub'||a==='unpub'){(a==='pub'?window.__pubQuote:window.__unpubQuote)(id,b).then(function(ok){if(ok&&curId===id)openSh(id);});return;}   // 확정 · 확정 취소 뒤 창은 그대로 두고 표시만 바꿈 → 이어서 보내기
     closeSh();
     if(a==='send')window.__sendQuoteFor(id);
     else if(a==='view')viewQuote(id);

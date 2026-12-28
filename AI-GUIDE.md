@@ -195,7 +195,7 @@ QR이 미리 그려진 SVG(`qrKo`, `qrEn`)로 코드에 박혀 있다. 주소 �
 `promos`(문서ID=`YYYY-MM`, status: live/draft, from·to, emoji, title_ko/en·head·sub(비우면 자동 문구), items[]{it 품목, m 방식, q 최소수량, kind price특가/off할인액/pct할인율, val, best}, min_on·min_charge, notes[], **disp**{t_ko,t_en,c_ko,c_en} = 전자명함용 요약, 관리자 저장 시 자동 생성)
 
 - `requests/{id}.min_offer`(최저청구금액 안내, 2026-12-27) = {id, state: open/agreed/declined/edited/off, amt 실 서비스 이용금액, min 320, items(보낼 때의 `items` 사본), at, sent_at, sent_n, answered_at}. 고객이 답해도 의뢰의 `status` 는 그대로. `edited` = 고객이 고치기 모드(`/request?edit=`)에서 품목을 바꿈 — 이때만 서버가 `items`·`items_struct`·`prev_items`{items, at} 도 함께 저장. 관리자 화면은 고객 답을 덮지 않게 `min_offer.칸` 으로 그 칸만 고침
-- **공개 확정** (`invoices`·`inspections`·`quotes` 공통): 새 문서는 `cust_hidden:true`(확정 전 · 마이페이지에 안 나옴) → 「✅ 확정」 = `cust_hidden:false` + `cust_pub_at`. 필드가 없는 예전 문서는 그대로 보임. 수정 저장은 지금 상태를 이어받음. 결제완료 인보이스는 확정 전이어도 보임. 견적서 링크(`quote.html?id=`)는 확정과 상관없이 열림 (견적서는 2026-12-28 부터)
+- **공개 확정** (`invoices`·`inspections`·`quotes` 공통): 새 문서는 `cust_hidden:true`(확정 전 · 마이페이지에 안 나옴) → 「✅ 확정」 = `cust_hidden:false` + `cust_pub_at`. 필드가 없는 예전 문서는 그대로 보임. 수정 저장은 지금 상태를 이어받음. 「↩ 확정 취소」 = `cust_hidden:true` + `cust_pub_at:''` → 확정 전과 같은 상태(예전 문서도 됨, 결제완료 인보이스는 안내만). 결제완료 인보이스는 확정 전이어도 보임. 견적서 링크(`quote.html?id=`)는 확정과 상관없이 열림 (견적서는 2026-12-28 부터)
 - 고객 매칭 규칙: 이름 정규화(`공백 제거·소문자`) + 별칭(aliases) + 전화번호 뒷자리. 수동 연결은 `ca_link`/`ca_links` 필드.
 - 고객정보 통합(HHCC 엔진): 이름/전화 수정 시 9개 컬렉션에 전파. customer-admin이 원장.
 
@@ -354,6 +354,8 @@ QR이 미리 그려진 SVG(`qrKo`, `qrEn`)로 코드에 박혀 있다. 주소 �
 > 커밋 기록에 설명이 없다(10월 프로모션은 13장).
 
 ### 2026-12 (12/01~12/28)
+
+**확정 취소 (12/28)** — 견적서·인보이스·점검보고서를 마이페이지에서 다시 숨김(5장 공개 확정). 고객 상세 문서 행 ⋮ 메뉴(`caUnpub`), 견적서는 견적관리 목록 · 할 일 창에도(`__unpubQuote`). 이미 보낸 문서 링크는 계속 열림. 계약서에는 확정 기능 자체가 없음.
 
 **견적서도 「확정」 후 마이페이지 공개 (12/28)** — 새 견적서는 확정 전(`cust_hidden:true`)으로 저장되고, 견적관리(발송 창 · 목록 · 할 일 창)나 고객 상세의 「✅ 확정」을 눌러야 마이페이지에 나옴(5장 공개 확정). 거르는 곳은 `/api/my` 한 곳. 고객 상세 「견적서 발송」은 확정 전이면 견적서 링크를, 확정 후면 마이페이지 링크를 보냄(`link0`). 수정 저장(`__saveQuote`)은 문서를 통째로 덮으므로 확정 상태와 고객 연결 칸(`ca_link`·`ca_links`·`ca_off` 등)을 이어받음 — **견적서에 다른 화면이 쓰는 칸을 새로 만들면 여기에도 넣을 것.**
 
