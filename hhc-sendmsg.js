@@ -256,12 +256,12 @@ function vDT(dateStr,timeS){
 }
 // 🔔 방문 안내 — 메시지 관리실에서 고친 문구가 있으면 그것으로 (열쇠 'v:종류') (2026-12-05)
 function visitMsg(k,name,lang,dateStr,timeS,x){
-  var t=applyEdits('v:'+(k||'pre'),lang==='en',visitMsg0(k,name,lang,dateStr,timeS,x),name);
-  return RAWN>0?t:joinWrap(t);
+  return applyEdits('v:'+(k||'pre'),lang==='en',visitMsg0(k,name,lang,dateStr,timeS,x),name);
 }
 // ↩️ 빈칸으로 들여 쓴 이어지는 줄을 앞 줄에 붙임 (2026-12-28) — 휴대폰 폭에서 줄이 어색하게 끊기지 않게
-//    원본(visitMsg0)의 줄 나눔은 그대로 둡니다 : 메시지 관리실에서 고친 문구가 「원래 줄」로 찾아지기 때문입니다
-function joinWrap(t){return String(t==null?'':t).replace(/[ \t]*\n {3,}(?=\S)/g,' ');}
+//    원본 문구의 줄 나눔은 그대로 둡니다 : 메시지 관리실에서 고친 문구가 「원래 줄」로 찾아지기 때문입니다
+//    applyEdits 가 마지막에 부르므로 모든 안내에 적용됩니다. 글머리 기호(· • -)로 시작하는 목록 줄은 그대로 둡니다
+function joinWrap(t){return String(t==null?'':t).replace(/([^\s])[ \t]*\n {3,}(?=[^\s·•▪*-])/g,'$1 ').replace(/^ {3,}(?=[^\s·•▪*-])/gm,'');}
 function visitMsg0(k,name,lang,dateStr,timeS,x){
   var en=(lang==='en');x=x||{};
   var M=(x.mins!=null&&x.mins!=='')?x.mins:'00';
@@ -604,7 +604,7 @@ function nameTok(s,name){var nm=String(name||'').trim();return (nm.length>=2)?St
 function applyEdits(t,en,text,name){
   if(RAWN>0||text==null)return text;
   var k=editKey(t,en),rs=(DRAFT&&DRAFT.k===k)?DRAFT.rs:EDITS[k];
-  if(!rs||!rs.length)return text;
+  if(!rs||!rs.length)return joinWrap(text);
   var map={},nm=String(name||'').trim();
   rs.forEach(function(r){if(r&&typeof r.o==='string')map[r.o]=r.n;});
   var out=[];
@@ -613,7 +613,7 @@ function applyEdits(t,en,text,name){
     if(Object.prototype.hasOwnProperty.call(map,T)){var n=map[T];if(n==null)return;out.push(String(n).split('{이름}').join(nm));}
     else out.push(L);
   });
-  return out.join('\n');
+  return joinWrap(out.join('\n'));
 }
 // ══ 📆 일정 변경 안내 4종 (2026-12-21) — 예약관리(booking-admin)가 보내고, 메시지 관리실이 미리보기·문구 수정
 //  mv  = 일정 변경 동의 요청 · mva = 고객 동의 → 변경 완료 · mvk = 고객 「기존 일정 유지」 답장 · mvo = 거둔 변경 요청 안내
