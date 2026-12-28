@@ -12,6 +12,7 @@
 // 접근 방식은 지금과 같다: 문서ID 를 아는 사람(= 링크를 받은 고객)이 연다. 전체 목록은 어떤 경우에도 돌려주지 않는다.
 // ─────────────────────────────────────────────────────────────────────────────
 import { getDoc, queryEq, queryIn, listAll, json, fail, rateLimited, nn, pn } from './_lib/fs.js';
+import { dropCust } from './_lib/custline.js';
 
 const TYPES = {
   invoice:    { coll: 'invoices' },
@@ -113,6 +114,7 @@ export async function loadDoc(env, t, id){
   if (!d && t === 'invoice') { const rows = await queryEq(env, 'invoices', 'id', id, 1); d = rows[0] || null; }   // inv.html 은 id 필드로 찾았음
   if (!d) return { error: 'not-found', status: 404 };
   if (T.strip) for (const k of T.strip) delete d[k];
+  if (t === 'inspection') try { dropCust(d); } catch (e) {}   // 🔒 현장 메모의 고객 말 줄 제외 (2026-12-28)
   const out = { ok: true, doc: d };
   if (t === 'invoice') {
     // 인보이스 화면이 함께 쓰는 것들: 발행처·로고/서명 이미지·품목 카탈로그(공개 자료) + 이 인보이스에 연결된 점검보고서 목록
