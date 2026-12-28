@@ -2338,6 +2338,7 @@ function loadInvToForm(inv){
   renderLI();App.upPrev();
 }
 function _loadInvToForm(inv){
+  _pkBk.id='';
   setVal('inv-num',inv.id||'');setVal('inv-date',inv.date||'');setVal('inv-due',inv.due||'');
   setVal('inv-status',inv.status||'billing');setVal('inv-currency',inv.currency||'MYR');
   if($('inv-shareok'))$('inv-shareok').checked=inv.share_ok===true;
@@ -4090,7 +4091,7 @@ window.pkDcUndo=function(){
 // ── 💡 받을 수 있는 할인 자동 추천 (2026-11-24) — 추천만 하고, 「적용」을 눌러야 들어갑니다
 //    ① 회원 인건비 할인 : 연결된 계약서 혜택(repair 10% · repair20 20%) — 계약서가 없으면 회원구분 등급(골드·다이아 10% / 티타늄·스페셜 20%, 사업용 제외)
 //       대상 = 분류·이름에 「인건비」가 있는 품목
-//    ② 이번 달 프로모션 : promos/{YYYY-MM} 중 공개(live)이고 발행일이 기간 안인 것 · 품목(it)·방식(m)이 맞고 최소수량(q)을 채우면 추천
+//    ② 월 프로모션 : promos/{YYYY-MM} 중 공개(live)이고 예약 확정일(없으면 발행일)이 기간 안인 것 · 품목(it)·방식(m)이 맞고 최소수량(q)을 채우면 추천
 //       패키지 회원은 행사 할인의 50% (계약서가 연결돼 있으면 「할인행사 중복(promo)」 체크가 있어야 추천)
 //       수량이 모자라면 「○대 더 담으면」 안내만
 var _pkSg={all:null,loading:false};
@@ -4104,10 +4105,65 @@ function pkSgLoad(){
 }
 function pkSgRefresh(){try{App.upPrev();}catch(e){}   // 행사 자료가 늦게 와도 새 인보이스에 자동 적용되게 (2026-11-29)
   try{pkFoot();}catch(e){}var m=$('pkdc-modal');if(m&&!m.classList.contains('hidden'))pkDcDraw();}
-function pkSgPromo(){
-  var d=val('inv-date')||new Date().toISOString().slice(0,10);
+function pkSgPromo(d){
+  d=d||val('inv-date')||new Date().toISOString().slice(0,10);
   return (_pkSg.all||[]).filter(function(p){return p.status==='live'&&p.from&&p.to&&p.from<=d&&d<=p.to;})
     .sort(function(a,b){return String(b.from).localeCompare(String(a.from));})[0]||null;
+}
+// ── 🎁 월 프로모션 기준 = 예약을 확정한 날 (2026-12-28 대표님 지정) ─────────────
+//  · 행사 기간 안에 확정한 예약은 다음 달에 작업·발행해도 확정한 달의 행사를 적용 (작업일이 확정한 달의 다음 달 말일까지)
+//  · 확정한 달 행사에 없는 품목은 발행일 기준 행사 그대로 · 같은 품목에 두 달 행사를 겹쳐 넣지 않음
+//  · 예약 찾기 : 넘겨받은 예약ID → 같은 고객(전화·이름)의 확정 예약 중 발행일과 가장 가까운 것(14일 전~31일 뒤) → 캘린더 직접 일정(등록일)
+//  · 확정 시각 = bookings.confirmed_first_at. 기록이 없는 예약은 기록을 시작한 2026-12 까지 확정한 것으로 봄
+var PKBK_LEG='2026-12-31T15:59:59.000Z',_pkBk={id:'',day:{},one:{}};
+function pkBkDay(iso){var t=Date.parse(iso||'');return isNaN(t)?'':new Date(t+8*3600e3).toISOString().slice(0,10);}   // 말레이시아 날짜
+function pkBkAdd(d,n){var t=Date.parse(d+'T00:00:00Z');return isNaN(t)?'':new Date(t+n*864e5).toISOString().slice(0,10);}
+function pkBkLoad(d){
+  if(!DB||!/^\d{4}-\d\d-\d\d$/.test(d)||_pkBk.day[d])return;
+  var o=_pkBk.day[d]={ok:false,bk:[],sc:[]},a=pkBkAdd(d,-14),b=pkBkAdd(d,31);
+  var rd=function(sn){return sn.docs.map(function(x){return Object.assign({},x.data()||{},{__id:x.id});});};
+  Promise.all([
+    DB.collection('bookings').where('booking_date','>=',a).where('booking_date','<=',b).get().then(rd),
+    DB.collection('schedules').where('date','>=',a).where('date','<=',b).get().then(rd).catch(function(){return [];})
+  ]).then(function(r){
+    o.bk=r[0].filter(function(x){return x.status==='confirmed';});
+    o.sc=r[1].filter(function(x){return !x.booking_id&&x.created_at&&(x.customer_name||x.customer_phone);});
+    o.ok=true;pkSgRefresh();
+  }).catch(function(e){console.warn('pkBk',e);setTimeout(function(){delete _pkBk.day[d];},15000);});
+}
+function pkBkOne(id){
+  if(!DB||!id||_pkBk.one[id])return;
+  var o=_pkBk.one[id]={ok:false,b:null};
+  DB.collection('bookings').doc(id).get().then(function(x){if(x.exists)o.b=Object.assign({},x.data()||{},{__id:id});o.ok=true;pkSgRefresh();})
+    .catch(function(e){console.warn('pkBk',e);setTimeout(function(){delete _pkBk.one[id];},15000);});
+}
+function pkBkConf(b){   // 확정한 날
+  if(b.confirmed_first_at)return pkBkDay(b.confirmed_first_at);
+  var c=String(b.created_at||''),x=pkBkDay(c>PKBK_LEG?c:PKBK_LEG),w=String(b.booking_date||'');
+  return w&&w<x?w:x;
+}
+// 이 인보이스의 확정 예약 → {conf:확정한 날, work:작업일} 또는 null
+function pkBkHit(){
+  var d=val('inv-date')||today(),nm=val('c-name'),ph=val('c-phone');
+  if(!String(nm||'').trim()&&!_depPh8(ph))return null;
+  if(_pkBk.id){pkBkOne(_pkBk.id);var o=_pkBk.one[_pkBk.id];
+    if(o&&o.b&&o.b.status==='confirmed'&&_depMine(o.b,nm,ph))return {conf:pkBkConf(o.b),work:o.b.booking_date||d,est:!o.b.confirmed_first_at};}
+  pkBkLoad(d);var D=_pkBk.day[d];if(!D||!D.ok)return null;
+  var near=function(L,k){   // 발행일 당일·지난 작업 먼저, 그다음 앞으로 할 작업
+    return L.filter(function(x){return _depMine(x,nm,ph);}).sort(function(p,q){var A=String(p[k]),B=String(q[k]),fa=A>d,fb=B>d;
+      return fa!==fb?(fa?1:-1):(fa?A.localeCompare(B):B.localeCompare(A));})[0]||null;};
+  var b=near(D.bk,'booking_date');if(b)return {conf:pkBkConf(b),work:b.booking_date||d,est:!b.confirmed_first_at};
+  var s=near(D.sc,'date');return s?{conf:pkBkDay(s.created_at),work:s.date}:null;
+}
+// 적용할 행사 목록 — 확정한 달 행사가 먼저, 그다음 발행일 기준 행사
+function pkSgPromos(){
+  var P=pkSgPromo(),h=null;try{h=pkBkHit();}catch(e){}
+  if(!h||!h.conf)return P?[{p:P,by:''}]:[];
+  var m=String(h.conf).slice(0,7).split('-'),lim=new Date(Date.UTC(+m[0],+m[1]+1,0)).toISOString().slice(0,10);   // 확정한 달의 다음 달 말일
+  var C=h.work<=lim?pkSgPromo(h.conf):null;
+  if(!C||(P&&P._id===C._id))return P?[{p:P,by:''}]:[];
+  var r=[{p:C,by:h.est?(+h.conf.slice(5,7))+'월까지 확정한 예약':'예약 확정 '+(+h.conf.slice(5,7))+'/'+(+h.conf.slice(8,10))+' 기준'}];if(P)r.push({p:P,by:''});
+  return r;
 }
 // 저장 이름이 영문인 품목도 맞도록 화면의 한글 이름(pkLiKo)도 함께 봄 (2026-11-29)
 function pkSgTxt(l){var ko='';try{ko=pkLiKo(l);}catch(e){}return [l.cat,l.subcat,l.sub2,l.name,ko].map(function(x){return String(x||'');}).join(' ');}
@@ -4176,8 +4232,9 @@ function pkSgList(){
       why:'VVIP · 에어컨 세척 서비스 '+IV_VVIP.pct+'% (월 프로모션 제외)'});
   }
   // ② 이번 달 프로모션
-  var P=M.promoOk&&pkSgPromo();
-  if(P){
+  var _used={};   // 앞 행사(확정한 달)에 이미 들어간 품목 — 다음 행사에서 뺌
+  (M.promoOk?pkSgPromos():[]).forEach(function(_pp){
+    var P=_pp.p,_by=_pp.by?' · '+_pp.by:'',_now=[];
     var mon=parseInt(String(P._id||P.from||'').slice(5,7),10)||'',nm=mon+'월 프로모션 할인',half=M.pkg;
     // 품목 ↔ 행사 맞추기 (2026-11-29 대표님 지정)
     //  · 매장용 에어컨은 행사 품목이 「매장」을 말할 때만 (홈페이지 요금표 행사 = 가정용)
@@ -4190,7 +4247,7 @@ function pkSgList(){
     var _famPct=function(l,t,ad){for(var i=0;i<_PI.length;i++){var r=_PI[i];if(r.kind==='pct'&&(parseFloat(r.val)||0)>0&&_famOk(r,l,t,ad))return i;}return -1;};
     _PI.forEach(function(r,ri){
       var v=parseFloat(r.val)||0,q0=Math.max(1,parseInt(r.q,10)||1);if(!(v>0))return;
-      var hit=L.filter(function(l){var t=pkSgTxt(l),ad=/추가/.test(pkSgNm(l)),adOk=ad&&IV_ADD_OK.test(t);
+      var hit=L.filter(function(l){if(_used[l.id])return false;var t=pkSgTxt(l),ad=/추가/.test(pkSgNm(l)),adOk=ad&&IV_ADD_OK.test(t);
         if(ad&&!adOk)return false;
         if(!_famOk(r,l,t,ad))return false;
         if(!ad&&pkSgMeth(r.m,t))return true;
@@ -4200,7 +4257,7 @@ function pkSgList(){
       var q=hit.reduce(function(s,l){return s+(parseFloat(l.qty)||1);},0),_sv0=hit[0].svcId&&services.find(function(x){return x.id===hit[0].svcId;}),un=String((_sv0&&_sv0.unit)||'');
       var lbl=String(r.label_ko||'').trim()||(String(r.it||'').replace(/\s*[\(\[][^\)\]]*[\)\]]\s*/g,' ').trim()+(r.m&&r.m!=='기본가'?' '+r.m:''));
       var k=half?0.5:1,desc=r.kind==='pct'?v+'%':(r.kind==='off'?fmtAmt(v)+' 할인':fmtAmt(v)+' 특가');
-      if(q<q0){out.push({near:true,nm:nm,need:q0-q,why:lbl+' '+(q0-q)+un+' 더 담으면 '+desc+(half?' (회원 50%)':'')});return;}
+      if(q<q0){out.push({near:true,nm:nm,need:q0-q,why:lbl+' '+(q0-q)+un+' 더 담으면 '+desc+(half?' (회원 50%)':'')+_by});return;}
       var rows=hit.map(function(l){
         var b=pkDcBaseOf(l.id),qt=parseFloat(l.qty)||1,a;
         if(r.kind==='pct')a=b*Math.min(v,100)/100;
@@ -4209,10 +4266,12 @@ function pkSgList(){
         return {li:l.id,amt:_adjR2(Math.min(b,a*k))};
       }).filter(function(x){return x.amt>0.005;});
       if(!rows.length)return;
+      rows.forEach(function(x){_now.push(x.li);});
       out.push({nm:nm,u:r.kind==='pct'?'pct':'amt',v:r.kind==='pct'?v*k:0,rows:rows,
-        why:lbl+(q0>1?' '+q0+un+' 이상':'')+' '+desc+(half?' · 회원 중복 적용 50%':'')});
+        why:lbl+(q0>1?' '+q0+un+' 이상':'')+' '+desc+(half?' · 회원 중복 적용 50%':'')+_by});
     });
-  }
+    _now.forEach(function(id){_used[id]=1;});
+  });
   // ③ 상시 할인 (2026-11-29) — promos/_always 중 켜져 있고 계산기 할인(calc)이 있는 것 · 예: 커튼 현장스팀세탁 30%
   //    회원·VVIP 구분 없이 그대로 (이달 행사와 중복 가능 · 패키지 50% 규칙은 월 프로모션에만)
   var ALW=_pkSg.alw||(_pkSg.all?[{on:true,t_ko:'커튼 현장세탁 30% 할인',calc:{it:'커튼 (현장세탁, 1 SQ당)',m:'기본가',q:1,kind:'pct',val:30}}]:[]);
@@ -4321,7 +4380,7 @@ function ivVvipAuto(){
 }
 setTimeout(function(){   // App.upPrev 는 이 아래에서 정의되므로 모두 읽힌 뒤에 감쌈
   var up=App.upPrev;App.upPrev=function(){var r=up.apply(this,arguments);try{ivVvipAuto();}catch(e){}return r;};
-  var rf=App.resetForm;App.resetForm=function(){window._vvipOff=false;window._vvipLi={};window._sgOff={};window._sgLi={};return rf.apply(this,arguments);};
+  var rf=App.resetForm;App.resetForm=function(){window._vvipOff=false;window._vvipLi={};window._sgOff={};window._sgLi={};_pkBk={id:'',day:{},one:{}};return rf.apply(this,arguments);};
   var mc=App.onMemberChange;App.onMemberChange=function(){var r=mc.apply(this,arguments);window._vvipOff=false;window._sgOff={};try{App.upPrev();}catch(e){}try{pkFoot();}catch(e){}return r;};
 },0);
 window.pkDcSavePreset=function(){
@@ -9265,6 +9324,7 @@ function applyBookingTransfer(dIn){   // dIn : 「📅 오늘 작업」에서 �
   var d=dIn||null;
   if(!d)try{d=JSON.parse(localStorage.getItem('hhc_transfer_invoice')||'null');}catch(e){}
   if(!d||!d.name&&!d.phone&&!(d.items_struct&&d.items_struct.length)&&!d.items_text)return;
+  _pkBk.id=String(d.booking_id||'');   // 🎁 월 프로모션을 확정한 달 기준으로 (2026-12-28)
   var MAP=_BK_MAP,GRP2SUB=_BK_GRP2SUB,CATKO=_BK_CATKO;
   // 고객 정보 반영 — 기존 고객 DB와 중복 확인 후, 있으면 기존 정보(회원등급·이메일 포함)와 연결
   var exCust=_bkFindCust(d.name,d.phone);

@@ -356,6 +356,8 @@ QR이 미리 그려진 SVG(`qrKo`, `qrEn`)로 코드에 박혀 있다. 주소 �
 
 ### 2026-12 (12/01~12/28)
 
+**월 프로모션 기준 = 예약 확정일 (12/28 · 대표님 지정)** — 행사 기간 안에 확정한 예약은 다음 달에 작업·발행해도 확정한 달의 행사를 적용(매달 같은 방식, 작업일이 다음 달 말일까지). `hhc-invoice.html` `pkBkHit`·`pkSgPromos` · 확정 시각은 `bookings.confirmed_first_at`(`booking-admin.html` `bkConfAt`, 다시 확정해도 처음 값 유지). 예약을 `confirmed` 로 만드는 길을 새로 만들면 이 값도 넣을 것. 기록 없는 예약은 2026-12 까지 확정한 것으로 봄.
+
 **의뢰접수로 되돌리기 · 사과 안내 (12/28)** — 확정했지만 회사 사정으로 못 가고 새 날짜도 아직 모를 때. 예약관리 카드 ⋮ 「📥 의뢰접수로 되돌리기」(`bkToReq`, `?open=ID&act=back`) → 예약은 지우지 않고 일정·후보만 비움(보증금·품목·위치·보낸 링크 유지, 5장) → 사과 안내 창(`bkSrySend`, `act=backmsg`, 문구 `HHCMsg.sry`, 메시지 관리실 키 `sry`). 고객 화면은 `/change?…&k=h`.
 · 카드 그림은 사과 전용 `og-sorry.jpg`·`og-sorry-en.jpg`(빨강·취소 도장·연월 숫자 없음). 일반 취소(k=x)는 `og-cancel` 그대로. 그림을 정하는 곳 4곳(`bkSrySend` · 메시지 관리실 `showMove` · `functions/_middleware.js` · `functions/r.js`)을 같이 맞출 것.
 · 되돌린 예약 판별 함수가 화면마다 하나씩 있음(`bkHeld` 예약관리·신청서 · `caHeld` 고객관리 · `held` change·go · `_hd` my) — 기준을 바꾸면 모두 같이. 고를 날짜가 없으므로 「날짜 고르기」·「마감 안내」를 보이지 말 것.

@@ -3238,6 +3238,7 @@ document.getElementById('btn-save').addEventListener('click',async()=>{
       customer_loc:window._bkLoc||bkCustLocFor(phone,name)||null,   // 📍 방문 위치 (없으면 고객관리 고객 위치, 그것도 없으면 null)
     };
     if(!existing)data.created_at=new Date().toISOString();
+    if(instantConfirm)data.confirmed_first_at=bkConfAt(existing);   // 🎁 월 프로모션 기준일 (2026-12-28)
     // 의뢰요청서 품목을 예약신청 화면(고객용)의 피커에 그대로 반영 — 값이 있을 때만 실어서
     // 기존 예약을 수정 저장할 때 이전에 저장된 값을 실수로 비우지 않도록 함
     if(window._transferItemsStruct)data.prefill_items_struct=window._transferItemsStruct;
@@ -4705,6 +4706,9 @@ function bkAsk(title,msg){
   });
 }
 
+// 🎁 처음 확정한 시각 (2026-12-28) — 인보이스가 「확정한 달」의 월 프로모션을 적용하는 기준 (hhc-invoice.html pkBk*)
+//    날짜 변경·확정 취소 뒤 다시 확정해도 처음 값 유지. 이 기록이 없던 때 확정했다가 날짜만 옮기는 예약은 그 취소 시각(그때 이미 확정 상태)을 씀
+function bkConfAt(b){return (b&&(b.confirmed_first_at||(b.resched_from&&b.resched_from.at)))||new Date().toISOString();}
 window.confirmBooking=async function(id,force){
   const b=allBookings.find(x=>x.__id===id);
   if(!b)return;
@@ -4716,6 +4720,7 @@ window.confirmBooking=async function(id,force){
   try{
     // 📍 예약에 위치가 없으면 고객관리에 등록한 고객 위치를 함께 저장 (직원 길 안내 · 확정 메시지에 쓰임)
     if(!(b.customer_loc&&isFinite(b.customer_loc.lat))){const _cu=bkCustLocFor(b.customer_phone,b.customer_name);if(_cu)b.customer_loc=_cu;}
+    b.confirmed_first_at=bkConfAt(b);
     if(b.resched_from&&b.resched_from.date)b.prev_slot={date:b.resched_from.date,time:b.resched_from.time||'',at:new Date().toISOString()};   // 📨 변경 안내장 「기존 일정」 자동 (2026-11-28)
     b.resched_from=null;   // 🔁 취소·재안내 표시는 다시 확정하면 지움
     if(b.req_back){await bkBackEnd(id,{...b,status:'confirmed'});b.req_back=null;}   // 📥 되돌린 예약 → 의뢰도 다시 전환 완료로 (2026-12-28)
@@ -5975,7 +5980,7 @@ window.bkRevive=async function(logId){
   showLoading(true);
   try{
     const o=Object.assign({},l.snap);
-    ['booking_date','booking_time','resched_from','unconfirmed_at','booked_at','confirmed_at','edited_at','edit_count','bkq_first_at','bkq_sent_at','bkq_remind_at','bkq_remind_n','schedule_force','req_back'].forEach(k=>{delete o[k];});
+    ['booking_date','booking_time','resched_from','unconfirmed_at','booked_at','confirmed_at','confirmed_first_at','edited_at','edit_count','bkq_first_at','bkq_sent_at','bkq_remind_at','bkq_remind_n','schedule_force','req_back'].forEach(k=>{delete o[k];});
     Object.assign(o,{status:'waiting',booking_date:'',booking_time:'',schedule_dates:'[]',schedule_times:'{}',schedule_force:'{}',created_at:new Date().toISOString(),revived_from:logId});
     const r=await addDoc(collection(db,'bookings'),o);
     await updateDoc(doc(db,'closed_log',logId),{revived_id:r.id,revived_at:new Date().toISOString()});
