@@ -181,6 +181,7 @@ async function agree(env, b){
 //    → 받는 분은 자기 새 계약만, 양도인은 자기 원 계약 정리 결과만 볼 수 있습니다(다른 분 링크로 바꿔 열 수 없음).
 //  · w=in : 받는 분의 새 양도양수 계약(tin_ct[i]) — 계약번호 · 계약일 · 등급 · 부가혜택 키 · 사용 가능 잔액 · 계약서 보기 주소
 //  · w=out: 양도인의 원 계약(ct_id) — 계약번호 · 남은 잔액 · 종료 여부 · 받는 분별 양도 금액 · 작성 여부 · 계약서 보기 주소
+//         🔒 받는 분의 새 계약번호는 양도인에게 보내지 않음 — 이름 · 금액만 (2026-12-28, _lib/xfermask.js 와 같은 기준)
 // ─────────────────────────────────────────────────────────────────────────────
 async function doneSummary(env, u, k){
   const w = u.searchParams.get('w') === 'out' ? 'out' : 'in';
@@ -219,7 +220,7 @@ async function doneSummary(env, u, k){
     const news = ids.length ? await batchGet(env, 'contracts', ids) : [];
     const byId = {}; news.forEach(c => { byId[c.__id] = c; });
     const items = rc.map((x, j) => { const m = made[String(j)], c = m && m.id ? byId[m.id] : null;
-      return { name: String(x.name || ''), done: !!c, no: c ? String(c.contract_no || m.no || '') : '', amt: c ? (Number(c.transfer_amount) || 0) : (Number(x.amt) || 0) }; });
+      return { name: String(x.name || ''), done: !!c, amt: c ? (Number(c.transfer_amount) || 0) : (Number(x.amt) || 0) }; });
     if (!items.some(x => x.done)) return fail('not-ready', 409);
     // 📱 양도인 MY PAGE — 잔액이 남아 계속 이용하는 경우 안내장에서 바로 열 수 있게 (2026-12-10, 받는 분과 같은 찾기)
     let mypage = '';
