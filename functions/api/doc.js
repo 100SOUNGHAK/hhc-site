@@ -13,6 +13,7 @@
 // ─────────────────────────────────────────────────────────────────────────────
 import { getDoc, queryEq, queryIn, listAll, json, fail, rateLimited, nn, pn } from './_lib/fs.js';
 import { dropCust } from './_lib/custline.js';
+import { maskXfer } from './_lib/xfermask.js';
 
 const TYPES = {
   invoice:    { coll: 'invoices' },
@@ -220,6 +221,7 @@ export async function loadDoc(env, t, id){
       for (const x of rows) { const k = String(x.invoice_id || ''); (map[k] = map[k] || []).push({ id: x.__id, type: x.type || 'inspect', date: x.date || '' }); }
     } catch (e) {}
     out.inspMap = map;
+    out.doc = maskXfer(out.doc);   // 🔒 양도 줄의 새 계약번호·새 계약 ID 는 내보내지 않음 (2026-12-28)
   }
   return out;
 }
