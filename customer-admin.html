@@ -1747,6 +1747,8 @@ body{font-family:'Pretendard','Apple SD Gothic Neo','Noto Sans KR',-apple-system
 #drawer .ca-ab.back{grid-column:1/-1;min-height:34px;background:#fff;border:1px dashed #C9D3E3;color:var(--dz-ink2);font-size:12px}
 #drawer .ca-ab.mv{grid-column:1/-1;background:#ECFDF5;border-color:#99D9C6;color:#0F766E}
 #drawer .ca-ab.dp{background:#FFFBEB;border-color:#F5D08A;color:#92400E}
+#drawer .ca-ab.wd{grid-column:1/-1}
+#drawer .ca-k.dp{background:#FEF3C7;color:#92400E}
 #drawer .ca-ab.dpok{background:#0E9B63;border-color:#0E9B63;color:#fff}
 #drawer .ca-dp{margin:-2px 0 8px;padding:7px 10px;border-radius:10px;background:#FFFBEB;font-size:12px;font-weight:800;color:#92400E;line-height:1.5}
 #drawer .ca-dp.ok{background:#E9F7F0;color:#0B6B47}#drawer .ca-dp.gr{background:#F1F5F9;color:#475569}#drawer .ca-dp b.ov{color:#DC2626}
@@ -4198,7 +4200,8 @@ function renderList(){
     const idx=entries.indexOf(e);
     const init=(e.name||'?').trim().charAt(0).toUpperCase();
     // 문서 개수 — 색 배지 대신 조용한 숫자 줄 (상태는 위쪽 배지가 알려 줍니다)
-    const srcs=SRC_DEF.filter(s=>e.docs[s[0]].length).map(s=>'<span class="dc">'+s[1]+' <b>'+e.docs[s[0]].length+'</b></span>').join('');
+    const srcN=k=>k==='bookings'?e.docs.bookings.filter(x=>!caDepOnly(x)).length:e.docs[k].length;   // 💰 보증금만 기록은 예약 수에서 뺌 (2026-12-28)
+    const srcs=SRC_DEF.filter(s=>srcN(s[0])).map(s=>'<span class="dc">'+s[1]+' <b>'+srcN(s[0])+'</b></span>').join('');
     const _pt=ptCalc(e);   // 💎 포인트 잔액 배지
     // 아바타 색 = 회원 구분 (VVIP 금색 · 패키지 청록 · 등급 남색 · 일반 회색)
     const tier=e.inactive?'t0':(isVVIP(e)?'tv':(isPkg(e)?'tp':(e.member?'tm':'tn')));
@@ -4832,7 +4835,7 @@ window.openDrawer=function(idx){
   // 요약
   h+='<div class="mini">'+
     '<div class="mc"><b>'+e.docs.requests.length+'</b>📥 의뢰</div>'+
-    '<div class="mc"><b>'+e.docs.bookings.length+'</b>🗓️ 예약</div>'+
+    '<div class="mc"><b>'+e.docs.bookings.filter(x=>!caDepOnly(x)).length+'</b>🗓️ 예약</div>'+
     '<div class="mc"><b>'+e.docs.schedules.length+'</b>📅 스케줄</div>'+(caClosedFor(e).length?'<div class="mc"><b>'+caClosedFor(e).length+'</b>🗂 처리</div>':'')+'</div>';
   // 기타 기록 — 의뢰·예약·스케줄도 항목별 삭제 가능
   const etcRows=[];
@@ -4843,16 +4846,16 @@ window.openDrawer=function(idx){
   if(etcRows.length){
     h+='<div class="dcard'+(caFold('etc')?' fold':'')+'" data-fold="etc"><div class="dcard-h dch"><span class="chv">▾</span>📂 기타 기록 (의뢰·예약·스케줄)<span class="cnt">'+etcRows.length+'건</span></div>';
     const ETC_T={requests:'📥 의뢰',bookings:'🗓️ 예약',schedules:'📅 스케줄'},_et=caToday();
-    const _ek={requests:'rq',bookings:'bk',schedules:'sc',closed_log:'cl'};
+    const _ek={requests:'rq',bookings:'bk',schedules:'sc',closed_log:'cl'},_kd=r=>r.coll==='bookings'&&caDepOnly(r.x)?'dp':_ek[r.coll];   // dp = 💰 예약 없이 만든 보증금 기록 (2026-12-28)
     const _ed=r=>r.coll==='closed_log'?String(r.x.at||'').slice(0,10):r.coll==='requests'?String(r.x.created_at||'').slice(0,10):r.coll==='bookings'?String(r.x.booking_date||String(r.x.created_at||'').slice(0,10)):String(r.x.date||'');
     etcRows.sort((a,b)=>_ed(b).localeCompare(_ed(a)));
-    const _en=k=>etcRows.filter(r=>_ek[r.coll]===k).length;
-    h+='<div class="cx-tab">'+[['all','전체',etcRows.length],['rq','📥 의뢰',_en('rq')],['bk','🗓️ 예약',_en('bk')],['sc','📅 스케줄',_en('sc')],['cl','🗂 처리',_en('cl')]]
+    const _en=k=>etcRows.filter(r=>_kd(r)===k).length;
+    h+='<div class="cx-tab">'+[['all','전체',etcRows.length],['rq','📥 의뢰',_en('rq')],['bk','🗓️ 예약',_en('bk')],['dp','💰 보증금',_en('dp')],['sc','📅 스케줄',_en('sc')],['cl','🗂 처리',_en('cl')]]
       .filter(t=>t[0]==='all'||t[2]>0).map(t=>'<button type="button"'+(t[0]==='all'?' class="on"':'')+' onclick="cxEtab(this,\''+t[0]+'\')">'+t[1]+'<b>'+t[2]+'</b></button>').join('')+'</div>';
     h+=etcRows.map(r=>{
       if(r.coll==='closed_log')return cxClosedRow(r.x);
-      const x=r.x,k=_ek[r.coll],u=window.caEditUrl(r.coll,x);
-      const t=(ETC_T[r.coll]||'기록')+' 열기·수정 — '+docSummary(r.coll,x);
+      const x=r.x,k=_kd(r),u=window.caEditUrl(r.coll,x);
+      const t=(k==='dp'?'💰 보증금':ETC_T[r.coll]||'기록')+' 열기·수정 — '+docSummary(r.coll,x);
       let ic,kc,lab,no='',ttl,sub,st;
       if(k==='rq'){ic='📥';kc='k-rq';lab='<span class="t t-rq">서비스 의뢰</span>';no=String(x.created_at||'').slice(0,10)?'접수 '+String(x.created_at).slice(0,10):'';
         ttl=cxRqItems(x)||'의뢰 품목 없음';sub=(reqName(x)?'📍 '+reqName(x):'')+(x.remarks?(reqName(x)?' · ':'')+String(x.remarks).split('\n')[0]:'');st=cxRqState(x);}
@@ -4860,6 +4863,9 @@ window.openDrawer=function(idx){
         const tm=String(x.booking_time||'').split('|')[0].trim();ttl=(x.booking_date?cxKd(x.booking_date):'날짜 미정')+(tm?' · '+tm:' · 시간 미정');
         sub=String(x.booking_items||'').trim()||'품목 미입력';st=cxBkState(x,_et);
         if(!st.dim&&x.booking_date&&String(x.booking_date)>=_et)st.s='D-'+cxDays(x.booking_date,_et);}
+      else if(k==='dp'){ic='💰';kc='k-bk';lab='<span class="t t-bk">보증금</span>';const _d=x.deposit||{};
+        no=String(x.created_at||'').slice(0,10);ttl='RM '+(+(_d.paid_amt||_d.amt)||0).toLocaleString('en-US')+' · 예약 없음';
+        sub=(caDepLine(x,_et)||'✕ 안내 거둠').replace(/<[^>]+>/g,'').replace(/^💰 보증금 RM [\d.,]+ · /,'');st=cxBkState(x,_et);}
       else{ic='📅';kc='k-sc';lab='<span class="t t-sc">스케줄</span>';ttl=String(x.title||x.customer_name||'일정');
         const tm=x.time||x.start||'';sub=(x.date?cxKd(x.date):'')+(tm?' · '+tm:'')+(x.memo?' · '+String(x.memo).split('\n')[0]:'');
         const past=x.date&&String(x.date)<_et;st=past?{c:'s-off',t:'지난 일정',dim:1}:{c:'s-blue',t:x.date?'예정 · D-'+cxDays(x.date,_et):'예정'};}
@@ -8975,6 +8981,7 @@ function cxBkState(x,t){
   if(x.status==='confirmed')return {c:'s-ok',t:'✅ 확정'};
   if(x.status==='booked')return {c:'s-blue',t:'📝 신청완료'};
   if(x.status==='waiting'||!x.status)return {c:'s-soon',t:'⏳ 대기중'};
+  if(caDepOnly(x))return {c:caDepLive(x)?'s-soon':'s-off',t:'💰 보증금만',dim:1};   // 예약이 아님 — 진행 중 예약에 넣지 않음 (2026-12-28)
   return {c:'s-off',t:String(x.status),dim:1};
 }
 window.cxEtab=function(btn,k){const card=btn.closest('.dcard');card.querySelectorAll('.cx-tab button').forEach(b=>b.classList.toggle('on',b===btn));
@@ -8985,7 +8992,7 @@ function docSummary(coll,x){
   if(coll==='contracts')return (pkgLabel(x.package_id)||'패키지')+' · '+(x.contract_date||'')+' · 납입 '+fmtRM(x.amount_paid);
   if(coll==='coupons')return (x.code||'')+' · '+(x.value||'')+(x.expiry?' · ~'+x.expiry:'');
   if(coll==='requests')return (reqName(x)||'의뢰')+' · '+String(x.created_at||'').slice(0,10);
-  if(coll==='bookings')return (x.customer_name||'예약')+' · '+(x.booking_date||x.created_at&&String(x.created_at).slice(0,10)||'')+(x.status?' · '+x.status:'');
+  if(coll==='bookings')return (x.customer_name||'예약')+' · '+(x.booking_date||x.created_at&&String(x.created_at).slice(0,10)||'')+(x.status?' · '+(caDepOnly(x)?'💰 보증금만':x.status):'');
   if(coll==='quotes')return (x.qno||'견적')+' · '+(x.client||'')+' · '+(x.issueDate||'');
   if(coll==='memos')return (x.name||x.condo||'메모')+' · '+(x.req_date||'')+(x.symptom?' · '+String(x.symptom).split('\n')[0]:'');
   return (x.title||x.customer_name||'일정')+' · '+(x.date||'');
@@ -10064,7 +10071,7 @@ window.renderList=renderList;
 function caBkSrcs(e){
   if(!e)return [];
   const out=[];
-  (e.docs.bookings||[]).forEach(b=>out.push({
+  (e.docs.bookings||[]).filter(b=>!caDepOnly(b)).forEach(b=>out.push({
     kind:'예약',
     date:b.booking_date||String(b.created_at||'').slice(0,10),
     time:b.booking_time||'',
@@ -10309,6 +10316,15 @@ async function caDrwFill(e,idx,k){
     return '<a class="drwc-r" href="/draw?w='+encodeURIComponent(w.id)+'" target="_blank" rel="noopener"><span class="e">'+esc(z.e||'🎁')+'</span><span class="t"><b>'+esc(z.ko||'')+'</b><small>'+esc(w.code||'')+' · ~'+esc(w.exp||'')+(w.used&&w.used_inv?' · 인보이스 '+esc(w.used_inv):'')+'</small><small class="ev">'+esc(w.ev_ko||'')+'</small></span><span class="p '+S[0]+'">'+S[1]+'</span></a>';}).join('');
   b2.innerHTML=h;b2.hidden=false;
 }
+// 💰 예약 없이 만든 보증금 기록 (bookings · status 'deposit' · 2026-12-28) — 예약이 아님. 살아 있는 것 = 저장 · 미납 · 납부완료(상계 전)
+function caDepOnly(x){return !!x&&x.status==='deposit';}
+function caDepLive(x){return ['draft','sent','paid'].indexOf(x&&x.deposit&&x.deposit.state)>=0;}
+// 💰 예약보증금 안내 (예약 없이) — 고객정보를 넘겨 예약관리의 보증금 창을 엽니다 (저장을 눌러야 기록이 생김)
+window.caDepNew=function(idx){
+  const e=entries[idx];if(!e)return;
+  try{localStorage.setItem('hhc_transfer_deposit_c',JSON.stringify({name:e.name||'',phone:e.phone||'',addr:caAddrOf(e),lang:caLastLang(e),ts:Date.now()}));}catch(_){}
+  window.caView('booking-admin.html?from=deposit','💰 예약보증금 안내 — '+(e.name||''));
+};
 // 💰 예약보증금 상태 한 줄 (2026-12-15) — 예약관리 bkDepLine 과 같은 값 (bookings.deposit)
 function caDepLine(x,T){
   const d=x&&x.deposit;if(!d||!d.state||d.state==='off')return '';
@@ -10327,8 +10343,14 @@ function caActPanel(e,idx){
   const bks=(D.bookings||[]).filter(function(x){return !cxBkState(x,T).dim&&!(x.status==='confirmed'&&x.booking_date&&caJbWorked(D,String(x.booking_date)));})
     .sort(function(a,b){return String(a.booking_date||'9').localeCompare(String(b.booking_date||'9'));});
   const rqs=(D.requests||[]).filter(function(x){return !cxRqState(x).dim;});
+  const dps=(D.bookings||[]).filter(function(x){return caDepOnly(x)&&caDepLive(x);});   // 💰 예약 없이 만든 보증금 (2026-12-28)
   const lk=function(u,t,lb,cls){return '<a class="ca-ab'+(cls?' '+cls:'')+'" target="_blank" rel="noopener" data-t="'+esc(t)+'" href="'+u+'" onclick="return caView(this.href,this.dataset.t,event)">'+lb+'</a>';};
   const bt=function(on,lb,cls){return '<button type="button" class="ca-ab'+(cls?' '+cls:'')+'" onclick="'+on+'">'+lb+'</button>';};
+  // 💰 예약보증금 안내 · 납부 확인 (2026-12-15) — 예약관리 bkDepOpen · bkDepPaid 로 열림
+  const dpBt=function(x,u,nm){const d=x.deposit,on=d&&d.state&&d.state!=='off';
+    if(!on)return lk(u+'&act=dep','💰 예약보증금 안내 — '+nm,'💰 예약보증금 안내','dp');
+    return (d.state==='sent'?lk(u+'&act=deppaid','✅ 보증금 납부 확인 — '+nm,'✅ 보증금 납부 확인','dpok'):'')+
+      lk(u+'&act=dep','💰 예약보증금 — '+nm,d.state==='draft'?'💰 보증금 안내 📤 보내기 · 고치기':'💰 보증금 상태 · 다시 보내기','dp'+(caDepOnly(x)&&d.state!=='sent'?' wd':''));};
   let h='';
   bks.forEach(function(x){
     const u=window.caEditUrl('bookings',x),st=cxBkState(x,T),cf=x.status==='confirmed',nm=docSummary('bookings',x);
@@ -10352,13 +10374,13 @@ function caActPanel(e,idx){
       (cf&&x.booking_date?(x.move_offer&&x.move_offer.state==='open'
         ?lk(u+'&act=move','📆 일정 변경 동의 — '+nm,x.move_offer.sent_at?'📆 변경 동의 요청 중 · 다시 보내기 · 고치기':'📝 변경 동의서 저장됨 · 📤 보내기 · 고치기','mv')
         :lk(u+'&act=move','📆 일정 변경 동의 요청 — '+nm,'📆 일정 변경 동의 요청','mv')):'')+
-      // 💰 예약보증금 안내 · 납부 확인 (2026-12-15) — 예약관리 bkDepOpen · bkDepPaid 로 열림
-      (function(){const d=x.deposit,on=d&&d.state&&d.state!=='off';
-        if(!on)return lk(u+'&act=dep','💰 예약보증금 안내 — '+nm,'💰 예약보증금 안내','dp');
-        return (d.state==='sent'?lk(u+'&act=deppaid','✅ 보증금 납부 확인 — '+nm,'✅ 보증금 납부 확인','dpok'):'')+
-          lk(u+'&act=dep','💰 예약보증금 — '+nm,d.state==='draft'?'💰 보증금 안내 📤 보내기 · 고치기':'💰 보증금 상태 · 다시 보내기','dp');})()+
+      dpBt(x,u,nm)+
       (cf?lk(u+'&act=unconfirm','↩ 확정 전으로 되돌리기 — '+nm,'↩ 확정 전으로 되돌리기','back'):'')+
       '</div></div>';
+  });
+  dps.forEach(function(x){
+    h+='<div class="ca-it"><div class="ca-h"><span class="ca-k dp">💰 보증금만</span><b>예약 없이 만든 안내</b></div><div style="height:9px"></div>'+caDepLine(x,T)+
+      '<div class="ca-g">'+dpBt(x,window.caEditUrl('bookings',x),docSummary('bookings',x))+'</div></div>';
   });
   rqs.forEach(function(x){
     const u=window.caEditUrl('requests',x),st=cxRqState(x),nm=docSummary('requests',x);
@@ -10371,11 +10393,13 @@ function caActPanel(e,idx){
       lk(u+'&act=del','✕ 의뢰 취소 · 정리 — '+nm,'✕ 취소 · 정리','del')+
       '</div></div>';
   });
-  const n=bks.length+rqs.length;
+  const n=bks.length+dps.length+rqs.length;
+  // 예약이 없으면 보증금만 따로 안내 — 예약이 있으면 그 예약 칸의 단추로, 이미 만든 안내가 있으면 위 칸에서 (2026-12-28)
+  const dpNew=bks.length||dps.length?'':'<div class="ca-g" style="padding-bottom:12px">'+bt('caDepNew('+idx+')','💰 예약보증금 안내 (예약 없이)','dp wd')+'</div>';
   return '<div class="ca-act" id="ca-act"><div class="ca-top"><b>📅 의뢰 · 예약</b>'+(n?'<span class="ca-n">진행 중 '+n+'건</span>':'')+
     '<button type="button" class="ca-new" onclick="caMakeBooking('+idx+')">＋ 예약 등록</button></div>'+
     (h||'<div class="ca-emp">진행 중인 의뢰·예약이 없습니다. 전화로 받은 일정은 「＋ 예약 등록」, 고객이 직접 적게 하려면 '+
-      '<button type="button" class="ca-lnk" onclick="caSendModal('+idx+',{tpl:\'rqf\'})">📨 의뢰서 보내기</button></div>')+'</div>';
+      '<button type="button" class="ca-lnk" onclick="caSendModal('+idx+',{tpl:\'rqf\'})">📨 의뢰서 보내기</button></div>')+dpNew+'</div>';
 }
 // 📤 안내 보내기 — 상황에 맞는 안내만 골라 보여 주고, 고르면 발송 창을 그 안내로 엽니다
 window.caActSend=function(ev,btn,idx,kind,id,cf){
@@ -10440,12 +10464,15 @@ function caJourney(e,idx){
     '<div class="jb-lk"><span>🔗 고객 진행 안내장</span><button type="button" class="btn" onclick="caJobCopy('+idx+')">주소 복사</button><a class="btn" href="'+esc(caJobUrl(idx))+'" target="_blank" rel="noopener" data-t="📍 진행 안내장 (고객 화면)" onclick="return caView(this.href,this.dataset.t,event)">고객 화면 보기</a></div></div></div>';   // .jb-more · .jb
   return h;
 }
+// 마지막 예약 · 의뢰의 언어 (보증금만 기록은 예약이 아니므로 뺌 · 2026-12-28)
+function caLastLang(e){
+  const last=(e.docs.bookings||[]).filter(b=>!caDepOnly(b)).concat(e.docs.requests||[])
+    .slice().sort((a,b)=>String(b.created_at||b.submitted_at||'').localeCompare(String(a.created_at||a.submitted_at||'')))[0]||null;
+  return last&&(last.customer_lang||last.lang)==='en'?'en':'ko';
+}
 window.caMakeBooking=function(idx){
   const e=entries[idx];if(!e)return;
-  const last=(e.docs.bookings||[]).concat(e.docs.requests||[])
-    .slice().sort((a,b)=>String(b.created_at||b.submitted_at||'').localeCompare(String(a.created_at||a.submitted_at||'')))[0]||null;
-  const lang=last?((last.customer_lang||last.lang)==='en'?'en':'ko'):'ko';
-  const t={name:e.name||'',phone:e.phone||'',addr:caAddrOf(e),lang:lang,ts:Date.now()};
+  const t={name:e.name||'',phone:e.phone||'',addr:caAddrOf(e),lang:caLastLang(e),ts:Date.now()};
   try{localStorage.setItem('hhc_transfer_booking_c',JSON.stringify(t));}catch(_){}
   window.open('booking-admin.html?from=customer','_blank');
   toast('🗓️ 예약 등록으로 이동 · 고객정보 반영');
