@@ -99,7 +99,7 @@ body{font-family:'Apple SD Gothic Neo','Noto Sans KR',-apple-system,sans-serif;b
 .cx-tab button.on{background:#0F1C3F;border-color:#0F1C3F;color:#fff}.cx-tab button.on b{color:#C9A24B}
 .drow .id{font-weight:800}
 .drow .m{color:var(--ink3);font-size:11px}
-.drow.unpub{background:#FFFBEB}
+.drow.unpub,.cxr.unpub{background:#FFFBEB}
 .pill.unp{background:#FEF3C7;color:#92400E;border:1px solid #FCD34D}
 .rb.pub{background:#047857;color:#fff;font-size:11px;padding:4px 11px;border-radius:7px;box-shadow:0 2px 0 #065F46}
 .rb.pub:active{transform:translateY(1px);box-shadow:none}
@@ -3365,17 +3365,18 @@ window.caCareLog=async function(idx,k,ch){
   }catch(err){toast('발송 이력 저장 실패: '+err.message);}
 };
 // ═══ 🔒 고객 공개 확정 (2026-11-23) ═══
-//  새로 저장한 인보이스·점검보고서는 cust_hidden:true (확정 전) → 이 화면에만 보이고 고객 마이페이지에는 안 보임.
+//  새로 저장한 인보이스·점검보고서·견적서(2026-12-28)는 cust_hidden:true (확정 전) → 이 화면에만 보이고 고객 마이페이지에는 안 보임.
 //  「✅ 확정」을 누르면 cust_hidden:false + cust_pub_at 저장 → 그때부터 마이페이지에 보임. 예전 문서(필드 없음)는 그대로 보임.
 // 결제완료 인보이스는 「확정 전」이어도 고객에게 보임 (2026-12-14 대표님 지정 — 옛 인보이스를 다시 저장해 숨겨진 경우 등) · /api/my 와 같은 규칙
 function ivHid(x){return !!x&&x.cust_hidden===true&&x.status!=='paid';}
+function caPubNm(coll){return coll==='invoices'?'인보이스':coll==='quotes'?'견적서':'점검보고서';}
 window.caPubTag=function(coll,x){
   if(!x||!ivHid(x))return '';
   return '<span class="pill unp">🔒 확정 전 · 고객 미공개</span><button class="rb pub" onclick="caPub(event,\''+coll+'\',\''+x.__id+'\')">✅ 확정</button>';
 };
 window.caPub=async function(ev,coll,id){
   if(ev){ev.preventDefault();ev.stopPropagation();}
-  const nm=coll==='invoices'?'인보이스':'점검보고서';
+  const nm=caPubNm(coll);
   if(!confirm(nm+'를 확정할까요?\n\n확정하면 고객 마이페이지에서 바로 볼 수 있습니다.'))return;
   const b=ev&&ev.currentTarget;if(b){b.disabled=true;b.textContent='확정 중…';}
   try{
@@ -4805,13 +4806,13 @@ window.openDrawer=function(idx){
   h+='<div class="dcard'+(caFold('quotes')?' fold':'')+'" data-fold="quotes"><div class="dcard-h dch"><span class="chv">▾</span>🧾 견적서<span class="cnt">'+e.docs.quotes.length+'건 · '+fmtRM(e.docs.quotes.reduce((a,x)=>a+qtTotal(x),0))+'</span>'+hdrLink('quotes')+'</div>';
   h+=e.docs.quotes.length?e.docs.quotes.slice().sort((a,b)=>String(b.issueDate||'').localeCompare(String(a.issueDate||''))).map(x=>{
     const st=cxQtState(x,_qtToday),its=cxQtItems(x),ttl=String(x.subject||'').trim()||its||'견적서';
-    return '<div class="cxr'+(st.dim?' dim':'')+'"><div class="cxi k-qt">🧾</div>'+
+    return '<div class="cxr'+(st.dim?' dim':'')+(caPubHid('quotes',x)?' unpub':'')+'"><div class="cxi k-qt">🧾</div>'+
       '<div class="cxk"><span class="t t-qt">견적서</span><span class="no">'+esc(x.qno||'')+'</span></div>'+
       '<div class="cxt">'+esc(ttl)+'</div>'+
       '<div class="cxs">'+(x.subject&&its?esc(its)+' · ':'')+(x.issueDate?'발행 '+esc(x.issueDate):'')+(x.validUntil?' · 유효 ~'+esc(x.validUntil):'')+
         (x.customerChoice?'<br><span class="cd" style="background:#F5F3FF;color:#6D28D9">고객 선택: '+esc(x.customerChoice.label||'')+(parseFloat(x.customerChoice.price)?' (+'+fmtRM(x.customerChoice.price)+')':'')+'</span>':'')+'</div>'+
       '<div class="cxrt"><span class="cxv">'+fmtRM(qtTotal(x))+'</span><span class="cxst '+st.c+'">'+st.t+'</span></div>'+
-      '<div class="cxa"><a class="open-btn" target="_blank" rel="noopener" data-t="✏️ 견적서 수정 — '+esc(x.qno||'')+'" href="'+window.caEditUrl('quotes',x)+'" onclick="return caView(this.href,this.dataset.t,event)">✏️ 열기·수정</a>'+rowBtns('quotes',x.__id)+'</div></div>';
+      '<div class="cxa">'+caPubTag('quotes',x)+'<a class="open-btn" target="_blank" rel="noopener" data-t="✏️ 견적서 수정 — '+esc(x.qno||'')+'"'+caPubAttr('quotes',x)+' href="'+window.caEditUrl('quotes',x)+'" onclick="return caView(this.href,this.dataset.t,event,this.dataset.pub)">✏️ 열기·수정</a>'+rowBtns('quotes',x.__id)+'</div></div>';
   }).join(''):'<div class="dnone">견적서 없음</div>';
   h+='</div>';
   // 요약
@@ -4951,7 +4952,7 @@ function dvPubPaint(){
       '<span class="dp-b"><button type="button" class="dp-go" onclick="dvPubCommit()"'+(P.busy?' disabled':'')+'>'+(P.busy?'확정 중…':'✅ 이대로 확정')+'</button></span>';
   }else{
     const last=P.i===N-1;
-    el.innerHTML='<span class="dp-m">🔒 확정 전 '+N+'건 · <b>'+(P.i+1)+'/'+N+'</b> '+esc(it.coll==='invoices'?'인보이스':'점검보고서')+
+    el.innerHTML='<span class="dp-m">🔒 확정 전 '+N+'건 · <b>'+(P.i+1)+'/'+N+'</b> '+esc(caPubNm(it.coll))+
       '<small>'+(last?'다 보셨으면 한 번에 확정 · 닫으면 확정 안 됨':'차례로 확인 · 닫으면 확정 안 됨')+'</small></span>'+
       '<span class="dp-b"><button type="button" onclick="dvPubNav(-1)"'+(P.i===0||P.busy?' disabled':'')+'>◀ 이전</button>'+
       (last?'<button type="button" class="dp-go" onclick="dvPubCommit()"'+(P.busy?' disabled':'')+'>'+(P.busy?'확정 중…':'✅ 모두 확정 ('+N+'건)')+'</button>'
@@ -7107,6 +7108,8 @@ window.caSendModal=async function(idx,opt){   // opt = {tpl:'cmp',amt,memo} — 
     // 📍 의뢰 접수 · 예약 신청 · 예약 확정 → 고객 진행 안내장(/go) 하나로 (2026-11-25)
     if(state.tpl==='rq'||state.tpl==='bk'||state.tpl==='bkc'){const g=goLink(state.tpl);if(g)return g;}
     // 📑 계약서 발송 → 💌 패키지 가입 감사 안내장(/welcome) — 안내장 맨 아래 「계약서 보기」가 계약서 · 이용내역을 엽니다 (2026-11-24)
+    // 🧾 확정 전 견적서 → 마이페이지에는 아직 안 보이므로 견적서 화면을 바로 보냅니다. 확정한 견적서는 지금처럼 마이페이지 (2026-12-28)
+    if(state.tpl==='qt'){const _q=curCoupon();if(_q&&_q.__id&&caPubHid('quotes',_q))return BASE+'/quote.html?id='+encodeURIComponent(_q.__id)+'&lang='+(state.en?'en':'ko');}
     if(state.tpl==='ct'){const _x=curCoupon();if(_x&&_x.__id)return BASE+'/welcome?k='+encodeURIComponent(_x.__id)+'&lang='+(state.en?'en':'ko')+(mid?'&c='+encodeURIComponent(mid):'');}   // c= 안내장의 🏠 MY PAGE 버튼
     if(state.tpl==='mem'){const nq=e.name?'name='+wpEnc(e.name):'';return BASE+(state.en?'/membership-en.html?lang=en'+(nq?'&'+nq:''):'/membership'+(nq?'?'+nq:''));}
     // 🎁 전자상품권 · 💎 적립포인트 안내장 — 마이페이지가 아니라 안내장 주소를 보냅니다
@@ -7298,7 +7301,7 @@ window.caSendModal=async function(idx,opt){   // opt = {tpl:'cmp',amt,memo} — 
     if(state.tpl==='ins')return inspLabel(x.type,x)+' · '+(x.date||'')+(x.addr?' · '+x.addr:'');
     if(state.tpl==='tk')return (x.id||x.__id)+' · '+(x.date||'')+' · '+(tkCr(x)>0.005?'적립금 차감 '+fmtRM(tkCr(x)):fmtRM(invTotal(x)))+(invItemLine(x)?' · '+invItemLine(x):'')+(ivHid(x)?' · 🔒 확정 전':'');
     if(state.tpl==='ct'||state.tpl==='aw')return (pkgLabel(x.package_id)||'패키지')+' · '+(x.contract_date||'')+' · 납입 '+fmtRM(x.amount_paid);
-    if(state.tpl==='qt')return (x.qno||'견적')+' · '+(x.issueDate||'')+' · '+fmtRM(qtTotal(x))+(x.subject?' · '+x.subject:'');
+    if(state.tpl==='qt')return (x.qno||'견적')+' · '+(x.issueDate||'')+' · '+fmtRM(qtTotal(x))+(x.subject?' · '+x.subject:'')+(caPubHid('quotes',x)?' · 🔒 확정 전':'');
     return (x.code||'')+' · '+(x.value||'')+(x.expiry?' · ~'+x.expiry:'');
   }
   function pickLbTitle(){
