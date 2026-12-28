@@ -12,6 +12,7 @@ import { getDoc, listAll, batchGet, queryEq, json, fail, rateLimited, nn, pn } f
 import { refCfg, ensureRefCode, maskName } from './_lib/ref.js';
 import { gateMy, makeHk } from './_lib/myauth.js';
 import { maskXfer } from './_lib/xfermask.js';
+import { evNow } from './_lib/evnow.js';   // 🌅 룰렛 이벤트 예약 전환 (2026-12-28)
 
 const PICK = {   // 각 문서에서 고객명·전화를 읽는 자리
   invoices:    x => [x.customer && x.customer.name, x.customer && x.customer.phone],
@@ -200,7 +201,7 @@ async function drawsFor(env, CID, mp){
   }
   wins.sort((x, y) => String(y.at).localeCompare(String(x.at)));
   // 마이페이지에서 참여할 수 있는 공개 이벤트 (가장 최근 시작) + 남은 기회
-  const live = evs.filter(e => e.status === 'live' && (e.mode || 'both') !== 'link' && (!e.from || e.from <= today) && (!e.to || e.to >= today))
+  const live = evs.map(e => evNow(e, today)).filter(e => e.status === 'live' && (e.mode || 'both') !== 'link' && (!e.from || e.from <= today) && (!e.to || e.to >= today))
                   .sort((x, y) => String(y.from || '').localeCompare(String(x.from || '')))[0];
   let ev = null;
   if (live){

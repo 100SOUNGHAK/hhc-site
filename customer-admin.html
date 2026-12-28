@@ -2342,13 +2342,24 @@ async function kkShareMsg(name,message,url,en,title,img){
   if(!ok&&_nmC){try{await navigator.clipboard.writeText(await hhcShortLinks(kkPlain(waText(message))));toast('✓ 메시지 복사됨 · 카카오톡에 붙여넣기 하세요');}catch(_){}}
   return ok;
 }
+// 🌅 예약 전환 (2026-12-28) — next{from,to,title_ko,title_en,theme} 가 있으면 그 날(말레이시아 0시)부터 그 값으로 봄.
+//    서버 functions/api/_lib/evnow.js · draw-admin.html 과 같은 규칙 — 고칠 땐 함께
+function caEvNow(ev,td){
+  // 📌 2026 연말 이벤트는 기본 예약(1/1 전환 · 1/31까지)이 있음 — next 칸이 아예 없을 때만 (취소하면 null)
+  const x=ev.next===undefined&&ev.id==='7XkEyV3ZIOS9zu33o1ph'&&ev.theme==='xmas'&&ev.to==='2026-12-31'?{from:'2027-01-01',to:'2027-01-31',title_ko:'2027 새해맞이 행운의 룰렛 이벤트',title_en:'2027 NEW YEAR LUCKY SPIN',theme:'newyear'}:ev.next;
+  const b=Object.assign({},ev);delete b.next;
+  const day=s=>{if(typeof s!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(s))return false;const t=new Date(s+'T00:00:00Z');return !isNaN(t)&&t.toISOString().slice(0,10)===s;};
+  if(!x||typeof x!=='object'||!day(x.from)||!day(x.to)||x.from>x.to||td<x.from)return b;
+  const ko=String(x.title_ko||'').trim(),en=String(x.title_en||'').trim();
+  return Object.assign(b,{from:x.from,to:x.to,theme:['','xmas','newyear'].includes(x.theme)?x.theme:b.theme,title_ko:ko||b.title_ko,title_en:en||ko||b.title_en});
+}
 // 🎯 진행 중 룰렛 이벤트 (draw_events) — 1분 동안 기억 (발송 창을 열 때마다 읽지 않게)
 let _caDrw={at:0,v:null};
 async function caDrawLive(){
   if(Date.now()-_caDrw.at<60e3)return _caDrw.v;
   const td=new Date(Date.now()+8*3600e3).toISOString().slice(0,10);
   const s=await getDocs(collection(db,'draw_events'));
-  const ev=s.docs.map(d=>Object.assign({id:d.id},d.data()||{}))
+  const ev=s.docs.map(d=>caEvNow(Object.assign({id:d.id},d.data()||{}),td))
     .filter(x=>x.status==='live'&&(!x.from||x.from<=td)&&(!x.to||x.to>=td))
     .sort((a,b)=>String(b.from||'').localeCompare(String(a.from||'')))[0]||null;
   if(ev){const u=ev.used||{},hl=p=>{const q=p.q===null||p.q===undefined||p.q===''?null:(parseInt(p.q,10)||0);return q===null||q>(parseInt(u[p.id],10)||0);},ps=ev.prizes||[],tp=ps.find(p=>p.top===true&&hl(p))||ps.find(hl);
@@ -2380,7 +2391,7 @@ function caKkAuto(m){
 // 영어 발송은 영어 그림 — og-*-en.jpg (안내장 그림 멤버십·공동계약·이사 안내도 영어판 있음) (2026-11-21)
 // 💎 적립 안내는 적립 이름(문구)에 따라 — 불편 보상 · 지인 추천 보상 · 리뷰 감사 (2026-11-21)
 function caPtKind(m){const s=String(m||'');return /사과|불편|apolog/i.test(s)?'sorry':/추천|referr/i.test(s)?'referral':/리뷰|review/i.test(s)?'review':'';}
-const CA_KK_EN=/^og-(pt-sorry|pt-referral|pt-review|quote|invoice|contract|booking|my|voucher|pay|permit|visitfee|points|svcreport|received|paid|care|app|repair|reqform|confirmed|moveout|joint|membership|mem|move|fees|aftwork|received-repair|thanks|change|cancel|pickup|pickup-mv|items|acset|acdone|draw|draw-xmas)\.(jpg|png)$/;
+const CA_KK_EN=/^og-(pt-sorry|pt-referral|pt-review|quote|invoice|contract|booking|my|voucher|pay|permit|visitfee|points|svcreport|received|paid|care|app|repair|reqform|confirmed|moveout|joint|membership|mem|move|fees|aftwork|received-repair|thanks|change|cancel|pickup|pickup-mv|items|acset|acdone|draw|draw-xmas|draw-ny)\.(jpg|png)$/;
 function caKkImg(tpl,m,en,hint){   // hint = 적립 안내의 적립 이름 (그림 고르기에만 씀)
   let f=CA_KK_IMG[tpl]||((typeof GDS!=='undefined'&&GDS[tpl])?(/^og-/.test(GDS[tpl].img||'')?GDS[tpl].img+(en?'-en':'')+'.jpg':'og-ac-guides.jpg'):'');   // 🖼 새 3D 안내장은 그 안내장 그림 (2026-12-02)
   const pk=tpl==='cmp'?caPtKind(m+' '+String(hint||'')):'';
@@ -6742,7 +6753,7 @@ window.caSendModal=async function(idx,opt){   // opt = {tpl:'cmp',amt,memo} — 
   //  0건이면 흐리게 표시하고 선택을 막습니다.
   // 🎯 진행 중인 룰렛 추첨 이벤트 (2026-12-13) — 「룰렛 이벤트 초대」 안내용. 공개(live) + 오늘이 기간 안인 것 중 가장 최근 시작
   const DRW=await caDrawLive().catch(()=>null);
-  CA_KK_IMG.drw=DRW&&DRW.theme==='xmas'?'og-draw-xmas.jpg':'og-draw.jpg';   // 🎄 연말 테마면 빨강 카드 그림
+  CA_KK_IMG.drw=DRW&&DRW.theme==='xmas'?'og-draw-xmas.jpg':DRW&&DRW.theme==='newyear'?'og-draw-ny.jpg':'og-draw.jpg';   // 🎄 연말 테마면 빨강 카드 그림 · 🌅 새해 테마면 해돋이 그림
   const TPLS=[
     // 📅 예약 신청 : 작성 대기중인 신청서가 없어도 고를 수 있습니다.
     //    (없으면 고를 때 「지금 하나 만들까요?」 하고 물어본 뒤 만들어 줍니다)

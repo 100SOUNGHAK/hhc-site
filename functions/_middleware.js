@@ -56,6 +56,7 @@ export const EN = {
   // 나머지 안내 화면 (2026-12-26) — 할인율·금액은 관리자 화면에서 바뀔 수 있어 되도록 적지 않음
   'draw':      ['og-draw-en.jpg', '🎯 Happy Home Care Lucky Wheel — every slot wins!', 'Spin the wheel for service discounts and free services. Use your prize coupon when you book.'],   // e= 가 있으면 위의 drawMeta 가 먼저
   'xmas-event': ['og-draw-xmas-en.jpg', '🎄 Happy Home Care Year-End Lucky Spin — every spin wins', 'Our year-end & Christmas thank-you event. Once your service payment is completed, we send your Lucky Spin link by WhatsApp. See the prizes and how to join.'],
+  'newyear-event': ['og-draw-ny-en.jpg', '🌅 Happy Home Care 2027 New Year Lucky Spin — every spin wins', 'Our New Year thank-you event. Once your service payment is completed, we send your Lucky Spin link by WhatsApp. See the prizes and how to join.'],
   'curtain':   ['og-curtain-en.jpg', 'More than just a steam spray — 3-step on-site curtain wash | Happy Home Care', 'Hot-steam pre-treatment, special detergent, then a wet main wash with hot water and steam. Your curtains stay up and we finish the same day.'],
   'group':     ['og-group-en.jpg', 'Book with your neighbours, save more | Happy Home Care', 'One person books for everyone and each household pays separately. Can be combined with this month’s discount.'],
   'rental':    ['og-rental-en.jpg', 'Washer & Dryer Rental — for Gold-tier package members and above | Happy Home Care', 'Start with a deep-cleaned machine, with a free deep clean every 6 months. Monthly rent is deducted from your package balance.'],

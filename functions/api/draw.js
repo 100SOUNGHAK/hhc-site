@@ -12,8 +12,9 @@
 //    동시에 여러 명이 눌러도 수량을 넘겨 당첨되거나 같은 사람이 두 번 참여할 수 없다.
 //
 // 컬렉션 (관리자 화면 draw-admin.html 이 만들고 고친다 · 보안 규칙은 기본값 「관리자만」 그대로)
-//   draw_events/{id}   title_ko·title_en·from·to(YYYY-MM-DD)·status(live/draft)·mode(my/link/both)·theme(''/xmas)·per·valid_days
+//   draw_events/{id}   title_ko·title_en·from·to(YYYY-MM-DD)·status(live/draft)·mode(my/link/both)·theme(''/xmas/newyear)·per·valid_days
 //                      notes_ko[]·notes_en[]·prizes[]{id,e,ko,en,sk,se,sn,sne,w,q,bk,be,ck[],ce[],nk[],ne[]}
+//                      next{from,to,title_ko,title_en,theme}  ← 그 날(말레이시아 0시)부터 바뀔 이름·기간·꾸미기 예약 (_lib/evnow.js)
 //                      used{상품ID: 당첨 수}  ← 이 서버만 고친다 (관리자는 q=총수량만 정함)
 //   draw_entries/{이벤트ID}_{p전화|c고객ID|k고객ID|d기기ID}  n(참여 횟수)·wins[]  ← 같은 사람 중복 참여 막기
 //                      (전화·고객·기기 중 하나라도 횟수를 다 쓰면 참여 불가 — 2026-12-16)
@@ -23,6 +24,7 @@
 import { getDoc, listAll, getToken, fsBase, toFs, docToObj, json, fail, rateLimited, originAllowed, pn } from './_lib/fs.js';
 import { gateMy, maskPin } from './_lib/myauth.js';
 import { sendAdminPush } from './_lib/push.js';
+import { evNow } from './_lib/evnow.js';   // 🌅 예약 전환 — draw_events 를 읽으면 반드시 거침 (2026-12-28)
 
 const DOC_PREFIX = 'projects/happywork-packageplan/databases/(default)/documents';
 const SITE = 'https://happyhomecare.com.my';
@@ -92,7 +94,7 @@ async function drawOnce(env, eid, who){
     const b = await fsCall(env, 'POST', fsBase(env) + ':beginTransaction', { options: { readWrite: {} } });
     if (!b.ok || !b.json || !b.json.transaction) throw new Error('tx-begin');
     const tx = b.json.transaction;
-    const ev = await txGet(env, tx, 'draw_events', eid);
+    const ev = evNow(await txGet(env, tx, 'draw_events', eid));
     if (!ev) return { err: 'no-event' };
     if (!isLive(ev)) return { err: ev.to && ev.to < myToday() ? 'ended' : 'not-live' };
     const mode = ev.mode || 'both';
@@ -145,7 +147,7 @@ async function drawOnce(env, eid, who){
 }
 
 async function currentEvent(env){
-  const all = await listAll(env, 'draw_events');
+  const all = (await listAll(env, 'draw_events')).map(e => evNow(e));
   const live = all.filter(isLive).sort((a, b) => String(b.from || '').localeCompare(String(a.from || '')));
   return live[0] || null;
 }
@@ -164,7 +166,7 @@ export async function onRequestGet(context){
       return json({ ok: true, win: pubWin(w) });
     }
     const E = (u.searchParams.get('e') || '').trim();
-    const ev = E ? await getDoc(env, 'draw_events', E) : await currentEvent(env);
+    const ev = E ? evNow(await getDoc(env, 'draw_events', E)) : await currentEvent(env);
     if (!ev || ev.status === 'draft') return json({ ok: true, event: null });
     const out = { ok: true, event: pubEvent(ev) };
 

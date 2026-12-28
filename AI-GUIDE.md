@@ -188,6 +188,7 @@ QR이 미리 그려진 SVG(`qrKo`, `qrEn`)로 코드에 박혀 있다. 주소 �
 `inspections`(client, phone, type: inspect/dispatch/install/washer, results[], coolUnits[], workVideos[], pastFix[{d,l,loc,s,w,*_en}](dispatch 에서 켰을 때만). measurements[]: hp·lp·current·insulation·fix + 선택 comp·press2·plate·photoSet(11장 12/26). install: products[]·coolTests[]·refrigTests[]·installLeaks[] 의 줄은 `loc`(위치 이름)이 같으면 한 에어컨 · testPower/testNoise ok/bad/na · refrigTests[].photoSet{nameplate,pressure,current,vacuum,leakIn,leakOut}(에어컨별 이름 붙은 사진 1장씩) · testNote_en·addr_en·products[].loc_en/cap_en·materials[].name_en/qty_en·installLeaks[].label_en/loc_en·coolTests/refrigTests[].loc_en(저장할 때 번역). washer: checklist[{key,result ok/bad/na}](na=확인 안 함, 주방후드는 ok/bad 만)·eval(빈칸=점검표대로)·wProblems[]) ·
 `contracts`(name, package_id, amount_paid, usage_history JSON) · `coupons`(name 구매자, receiver, code, type: gift/discount, status) ·
 `bookings`(customer_name, booking_date/time, status: waiting/booked/confirmed · **deposit**=예약 없이 보낸 보증금 기록(예약 아님, booking_date 빈칸, deposit{}·dep_state 만 씀 — 예약 수·일정·「예약 아닌 나머지」 묶음에 넣지 말 것, 2026-12-28)) · `quotes` · `memos`(수리요청: name, req_date, visit_date, status: pending/contacted/done) ·
+`draw_events`(룰렛 이벤트 · 필드는 `functions/api/draw.js` 머리말. **읽을 때 반드시 `evNow` 를 거칠 것** — 예약 칸 `next`, 11장 2027 새해맞이) ·
 `schedules` · `settings/{points,kakao,insp_phrases}` ·
 `insp_follow`(출장점검·수리 처리 기록, 문서ID=보고서ID, fu{st: sent/skip, ch: W/K, lang, at, by}, rv{bk 예약ID, at, by}, updated_at. 관리자만 — 고객 창구 `functions/api` 에서 읽지 말 것, 2026-12-25) ·
 `floorplans`(집 배치도 보관함, 문서ID=콘도키(영문·숫자·한글만 대문자), name, plans{pid:{name, sqft, rooms[], off, pins?, outs?}}, units{동호수키:{pid, flip, pins, outs?}}. 네모가 아닌 방은 rooms 에 모양 글자 `s`(11장 「방 다각형」). 직접 넣은 벽·문·창문과 지운 벽은 글자 칸 `b`(11장 「벽·문·창문」·「벽 지우기·긴 문」). 방과 핀의 `f` = 층(없으면 1층, 0 지하, 2, 3, 9 다락 — `HHCFloor.FK/FE`). 핀의 `k` = 에어컨 종류(`wall` 벽걸이형·`duct` 매립천정형·`cas` 천정형, `HHCFloor.KIND`), 직원이 정한 핀에만 있고 없으면 벽걸이형. `outs` = 실외기 `[{x, y, f?, m? 멀티면 true, ac? 연결된 에어컨의 설치 위치 이름[], up? 앞 칸 위에 쌓였으면 true}]`(있을 때만, 11장 「실외기 놓기」). 관리자 화면만 읽고 씀.
@@ -356,6 +357,11 @@ QR이 미리 그려진 SVG(`qrKo`, `qrEn`)로 코드에 박혀 있다. 주소 �
 
 ### 2026-12 (12/01~12/28)
 
+**2027 새해맞이 룰렛 (12/28)** — 연말 룰렛과 **같은 `draw_events` 문서**가 2027-01-01 0시(말레이시아)에 새해 이름·그림·기간(~1/31)으로 자동 전환. 남은 수량(`used`)·1인 횟수·보낸 링크는 이어짐. 꾸미기 값 `theme:'newyear'`.
+· 예약 칸 `draw_events.next{from,to,title_ko,title_en,theme}` — 날짜가 되면 덮어쓴 것처럼 봄. 규칙은 `functions/api/_lib/evnow.js`(서버) · `draw-admin.html` `evNow` · `customer-admin.html` `caEvNow` **3곳을 같이** 고칠 것. `next:null` = 취소.
+· 2026 연말 이벤트 하나는 `next` 칸이 아예 없어도 바뀌게 기본 예약이 코드에 있음(`PRE` · 문서ID 고정). 관리자 「당첨 내역」 맨 위 카드에서 수정·취소. 2월 이후 지워도 됨.
+· 고객 화면(home·namecard·draw·my)은 `/api/draw`·`/api/my` 의 `theme` 만 봄. 그림 `newyear-3d.svg`(양) · `newyear-sky.svg`(해돋이) · `og-draw-ny.jpg`/`-en`. 안내 페이지 `/newyear-event`(새해 전환 뒤 `/xmas-event` 는 여기로 넘김).
+
 **의뢰접수로 되돌리기 · 사과 안내 (12/28)** — 확정했지만 회사 사정으로 못 가고 새 날짜도 아직 모를 때. 예약관리 카드 ⋮ 「📥 의뢰접수로 되돌리기」(`bkToReq`, `?open=ID&act=back`) → 예약은 지우지 않고 일정·후보만 비움(보증금·품목·위치·보낸 링크 유지, 5장) → 사과 안내 창(`bkSrySend`, `act=backmsg`, 문구 `HHCMsg.sry`, 메시지 관리실 키 `sry`). 고객 화면은 `/change?…&k=h`.
 · 카드 그림은 사과 전용 `og-sorry.jpg`·`og-sorry-en.jpg`(빨강·취소 도장·연월 숫자 없음). 일반 취소(k=x)는 `og-cancel` 그대로. 그림을 정하는 곳 4곳(`bkSrySend` · 메시지 관리실 `showMove` · `functions/_middleware.js` · `functions/r.js`)을 같이 맞출 것.
 · 되돌린 예약 판별 함수가 화면마다 하나씩 있음(`bkHeld` 예약관리·신청서 · `caHeld` 고객관리 · `held` change·go · `_hd` my) — 기준을 바꾸면 모두 같이. 고를 날짜가 없으므로 「날짜 고르기」·「마감 안내」를 보이지 말 것.
@@ -519,7 +525,7 @@ QR이 미리 그려진 SVG(`qrKo`, `qrEn`)로 코드에 박혀 있다. 주소 �
 최고 경품 직접 지정(⭐)·상품 ▲▼ 순서·🧪 시험 돌리기·당첨 삭제(당첨 수·참여 횟수 되돌림)·
 당첨 내역 🔗 고객 연결(전화번호 끝 8자리로 찾기) · 회전은 자바스크립트로 항상 5초(폰 「애니메이션 줄이기」 대응) ·
 안내 페이지 `/xmas-event` · 홈 첫 화면 배너(#3 하얀 화면 사고로 되돌린 뒤 안전장치 넣어 #5 재반영) ·
-전자명함 이벤트 카드(12/31 지나면 자동 숨김) · 마이페이지 연말 카드(3D 산타) ·
+전자명함 이벤트 카드(이벤트 종료일이 지나면 자동 숨김) · 마이페이지 연말 카드(3D 산타) ·
 고객관리 🎯 이벤트 당첨 칸·「초대 보내기」 발송 · 링크 미리보기(`og-draw-xmas.jpg`) ·
 인보이스에서 당첨 쿠폰 사용(저장 시 `draw_wins` 사용 완료, 빼면 되돌림)
 
