@@ -2723,12 +2723,12 @@ function _cpnState(x){
 function _cpnNum(v){var m=String(v||'').replace(/,/g,'').match(/[0-9]+(\.[0-9]+)?/);return m?parseFloat(m[0]):0;}
 function _vpBase(){var t=calcTotals();return Math.max(0,_adjR2(t.sub+(t.tax||0)+t.adj));}     // 할인권 % 기준 = 할인·조정 반영 금액
 function _cpnAmt(x){
-  if(x._draw){if(x.type==='discount')return _adjR2(_vpBase()*Math.min(100,x._pct||0)/100);return x._free?_vpBase():Math.min(x._rm,_vpBase());}   // 🎯 이벤트 당첨 (무료·선물은 최대 = 청구 금액)
+  if(x._draw){if(x.type==='discount')return _dwLimit(_adjR2(_vpBase()*Math.min(100,x._pct||0)/100),x._cap);return x._free?_vpBase():Math.min(x._rm,_vpBase());}   // 🎯 이벤트 당첨 (무료·선물은 최대 = 청구 금액)
   if(x.type==='discount')return _adjR2(_vpBase()*Math.min(100,_cpnNum(x.value))/100);
   return _cpnRemain(x);
 }
 function _vpFromCpn(x){
-  if(x._draw){var d={id:x._id,code:x.code||'',type:x.type,value:x.value||'',draw:1};if(x.type==='discount')d.pct=Math.min(100,x._pct||0);d.amt=x._free?0:_cpnAmt(x);return d;}
+  if(x._draw){var d={id:x._id,code:x.code||'',type:x.type,value:x.value||'',draw:1};if(x.type==='discount'){d.pct=Math.min(100,x._pct||0);if(x._cap>0)d.cap=x._cap;}d.amt=x._free?0:_cpnAmt(x);return d;}
   var o={id:x._id,code:x.code||'',type:x.type==='discount'?'discount':'gift',value:x.value||''};
   if(o.type==='discount')o.pct=Math.min(100,_cpnNum(x.value));
   o.amt=_cpnAmt(x);return o;
@@ -2737,11 +2737,34 @@ function _vpFromCpn(x){
 //    · 「RM 30」처럼 금액이 있으면 그 금액, 「10%」면 할인권처럼 % 계산, 그 밖(무료 서비스·선물)은 사용 금액을 직접 넣습니다
 //    · 고른 당첨은 vouchers 에 id 'dw:당첨ID' 로 저장 → 인보이스 저장 시 draw_wins 「사용 완료」(used_inv = 인보이스번호), 빼면 되돌림
 function _dwPn(p){p=String(p||'').replace(/[^0-9]/g,'');if(p.indexOf('60')===0)p=p.slice(2);return p.replace(/^0+/,'');}   // 서버 pn() 과 같은 규칙
+//    · % 당첨은 상품의 「할인 한도」(당첨 문서 prize.ck, 없으면 ce)를 넘지 않게 자동 제한 — 한도는 vouchers[].cap 에 저장해 품목이 바뀌어도 유지 (2026-12-28)
+//      cap 이 없는 예전 인보이스는 저장된 금액을 그대로 두고, 쿠폰 창에서 금액을 고치거나 다시 고를 때부터 한도를 적용합니다
+function _dwLimit(a,cap){return cap>0?Math.min(a,cap):a;}
+function _dwCap(pz){
+  var N='(?:RM|MYR)\\s*([0-9][0-9,]*(?:\\.[0-9]+)?)';
+  // 「RM300 이상 이용 시」 같은 최소 금액 조건은 먼저 지우고 읽습니다
+  var minK=new RegExp(N+'\\s*(?:이상|초과|부터|or\\s+(?:more|above|over)|and\\s+(?:above|over|up)|\\+)','ig'),
+      minE=new RegExp('(?:최소|minimum|min\\b\\.?|at\\s+least|over|above|from)(?:(?!최대|한도|상한|\\bcap|up\\s+to|\\bmax)[^0-9]){0,25}?'+N,'ig');
+  var key=new RegExp('(?:한도|상한|\\bcap(?:s|ped)?\\b|\\blimit\\b)[^]*?'+N,'i'),
+      top=new RegExp('(?:최대|\\bup\\s+to|\\bmax(?:imum|\\.)?)\\s*(?:할인\\s*(?:금액|액)?|discount)?\\s*[:：]?\\s*(?:of\\s+)?'+N,'i'),
+      pre=new RegExp(N+'\\s*(?:까지|한도|상한|\\bcap\\b|\\bmax)','i');
+  function read(a){
+    for(var i=0;i<a.length;i++){
+      var l=String(a[i]||'').replace(/([0-9][0-9,]*(?:\.[0-9]+)?)\s*링깃/g,'RM$1').replace(minK,' ').replace(minE,' ');
+      var m=l.match(key)||((/할인|discount|\boff\b/i.test(l)||!/이용|결제|주문|구매|상당|spend|bill|order|purchase|worth/i.test(l))&&(l.match(top)||l.match(pre)));
+      var n=m?parseFloat(m[1].replace(/,/g,'')):0;
+      if(n>0)return n;
+    }
+    return 0;
+  }
+  return read([].concat(pz.ck||[]))||read([].concat(pz.ce||[]));   // 한글이 기준 (영문 금액이 다르면 한글을 따름)
+}
+function _dwOver(v,x){return !!(v&&x&&x._cap>0&&!(v.cap>0)&&(parseFloat(v.amt)||0)>x._cap+0.005);}   // 한도 없이 저장된 예전 금액이 한도를 넘는 경우
 function _dwToCpn(w){
   var pz=w.prize||{},nm=String(pz.ko||pz.en||''),pct=nm.match(/([0-9]+(?:\.[0-9]+)?)\s*%/),rm=nm.match(/RM\s*([0-9][0-9,]*(?:\.[0-9]+)?)/i);
   var x={_id:'dw:'+w._id,_draw:w,code:w.code||'',expiry:w.exp||'',cond:(w.ev_ko||''),
     status:w.used?'used':'active',used_inv:w.used_inv||'',usedAt:w.used_at?String(w.used_at).slice(0,10):''};
-  if(pct){x.type='discount';x.value=(pz.e?pz.e+' ':'')+nm;x._pct=parseFloat(pct[1]);}
+  if(pct){x.type='discount';x.value=(pz.e?pz.e+' ':'')+nm;x._pct=parseFloat(pct[1]);x._cap=_dwCap(pz);}
   else{x.type='gift';x.value=(pz.e?pz.e+' ':'')+nm;x._rm=rm?parseFloat(rm[1].replace(/,/g,'')):0;x._free=!rm;}
   return x;
 }
@@ -2770,6 +2793,7 @@ window.vpkOpen=function(){
     _vpList=(c.name?all.filter(function(x){return _cpnMine(x,c);}):[]).concat(r[1]||[]);
     var rank={ok:0,used:1,exp:2};
     _vpList.sort(function(a,b){return (rank[_cpnState(a)]-rank[_cpnState(b)])||String(a.expiry||'9').localeCompare(String(b.expiry||'9'));});
+    _vpSel.forEach(function(v){var x=v.draw&&_vpList.find(function(y){return y._id===v.id;});if(x&&x._cap>0&&!(v.cap>0)&&!_dwOver(v,x))v.cap=x._cap;});   // 예전 저장분 : 금액이 한도 안이면 한도만 기억
     vpkDraw();
   });
 };
@@ -2779,13 +2803,16 @@ function vpkDraw(){
   var h=_vpList.map(function(x,i){
     var st=_cpnState(x),on=_vpSel.some(function(v){return v.id===x._id;});
     var dc=x.type==='discount',a=_cpnAmt(x);
+    var sv=on?_vpSel.find(function(v){return v.id===x._id;}):null,ov=_dwOver(sv,x);
+    var hit=dc&&x._cap>0&&!ov&&_vpBase()*Math.min(100,x._pct||0)/100>x._cap+0.005;   // 할인 한도에 걸림
     var stx=st==='used'?('사용완료 '+(x.usedAt||'')):st==='exp'?('기간만료 '+(x.expiry||'')):(x.expiry?x.expiry+'까지':'기한 없음');
     if(!dc&&_cpnUses(x,_vpCurInvId()).length)stx='잔액 '+fmtAmt(_cpnRemain(x))+' · '+stx;
     return '<div class="vpk-c'+(on?' on':'')+(st!=='ok'?' off':'')+'"'+(st==='ok'?' onclick="vpkToggle('+i+')"':'')+'>'+
       '<span class="ck">'+(on?'✓':'')+'</span>'+
       '<div class="tx"><b>'+ivxEsc(x.code||'')+'</b><span>'+ivxEsc(x.value||'')+' · '+stx+(x.cond?' · '+ivxEsc(x.cond):'')+'</span></div>'+
       (x._draw?'<span class="tg dwv">🎯 이벤트</span>':'<span class="tg'+(dc?' dc':'')+'">'+(dc?'할인권':'상품권')+'</span>')+
-      '<div class="am">'+(st==='ok'?(x._free?'금액 입력':'−'+fmtAmt(a)):'—')+(dc&&st==='ok'?'<small>'+fmtAmt(_vpBase())+'의 '+(x._draw?x._pct:_cpnNum(x.value))+'%</small>':'')+'</div></div>'+
+      '<div class="am">'+(st==='ok'?(x._free?'금액 입력':'−'+fmtAmt(ov?sv.amt:a)):'—')+(dc&&st==='ok'?'<small>'+fmtAmt(_vpBase())+'의 '+(x._draw?x._pct:_cpnNum(x.value))+'%'+(hit?'<br>최대 RM '+String(x._cap).replace(/\B(?=(\d{3})+(?!\d))/g,','):'')+'</small>':'')+'</div></div>'+
+      (ov?'<div class="vpk-dwh">할인 한도(최대 '+fmtAmt(x._cap)+') 적용 전에 저장된 금액입니다 — 「전액」을 누르면 한도에 맞춰집니다</div>':'')+
       (on?vpkAmtHtml(_vpSel.findIndex(function(v){return v.id===x._id;}),a):'');
   }).join('');
   var man=_vpSel.filter(function(v){return !v.id;});
@@ -2807,6 +2834,7 @@ window.vpkAmt=function(k,v,max,el){
   var x=_vpSel[k];if(!x)return;
   var n=Math.abs(parseFloat(v)||0);
   if(n>max+0.001){n=max;if(el){el.value=max;showToast('최대 '+fmtAmt(max)+'까지 사용할 수 있습니다');}}
+  if(x.draw&&x.type==='discount'){var lc=_vpList.find(function(y){return y._id===x.id;});if(lc&&lc._cap>0)x.cap=lc._cap;}
   x.amt=_adjR2(n);x.max=max;x.manual=Math.abs(n-max)>0.005;
   vpkTot();
 };
@@ -4470,7 +4498,8 @@ function calcTotals(inv){
   var adjSum=adjRows.reduce(function(a,x){return a+x.val;},0);
   if(!inv&&vouchers.some(function(v){return v.type==='discount';})){
     var _vb=Math.max(0,_adjR2(sub+taxRate/100*sub+adjSum));
-    vouchers.forEach(function(v){if(v.type!=='discount')return;var mx=_adjR2(_vb*(parseFloat(v.pct)||0)/100);v.max=mx;v.amt=v.manual?Math.min(parseFloat(v.amt)||0,mx):mx;});
+    // 🎯 당첨 할인권은 cap(할인 한도)까지만 · 불러오는 중(품목이 아직 없음)에는 계산하지 않음 → 직접 넣은 금액이 0 이 되지 않게
+    vouchers.forEach(function(v){if(v.type!=='discount'||(_ivLoading&&v.draw))return;var mx=_dwLimit(_adjR2(_vb*(parseFloat(v.pct)||0)/100),v.cap);v.max=mx;v.amt=v.manual?Math.min(parseFloat(v.amt)||0,mx):mx;});
     vpSync();
   }
   var voucher=parseFloat(inv?inv.voucherAmt:val('voucher-amt'))||0;
