@@ -697,7 +697,7 @@ body{padding-left:env(safe-area-inset-left);padding-right:env(safe-area-inset-ri
 /* ══ 점검보고서 연동 ══ */
 .inv-inspbox{margin-top:12px}
 .vpk-c .tg.dwv{background:#FEF2F2;color:#8E1420}
-.vpk-dwh{font-size:12px;font-weight:700;color:#8E1420;background:#FEF2F2;border-radius:10px;padding:8px 10px;margin:6px 0 0}
+.vpk-dwh{font-size:12px;font-weight:700;color:#8E1420;background:#FEF2F2;border-radius:10px;padding:8px 10px;margin:6px 0 0}.vpk-dwh+.vpk-ed{margin-top:6px}
 /* 🎁 패키지 부가혜택 판 (2026-11-20) */
 .pkf{border-radius:14px;padding:12px;margin:12px 0 4px;background:linear-gradient(160deg,#0F1C3F,#1A2F5E);color:#fff;box-shadow:0 6px 18px rgba(15,28,63,.18)}
 .pkf-h{display:flex;align-items:center;gap:8px;font-weight:800;font-size:13px}
@@ -2795,6 +2795,26 @@ function _tgLine(l,tg){
     &&(!l.cat||l.cat==='청소'||l.cat==='기타');
 }
 function _tgNone(v){return !!(v&&v.tg&&!(v.max>0.005)&&!((parseFloat(v.amt)||0)>0.005));}   // 적용할 품목이 없어 할인 0
+//    · 「커튼서비스 단독 의뢰시 사용 불가」 문구가 있는 당첨 : 그 품목만 있는 인보이스면 쿠폰 창에 안내만 (막지 않음 · 금액·저장 그대로)
+function _dwSolo(pz){
+  var A=function(a){return [].concat(a||[]).map(String);},no='(?:불가|없|못|않|안\\s*(?:됩|되|돼)|제외)';
+  var ko=new RegExp('(?:단독|만\\s*(?:의뢰|예약|신청|이용))(?:(?!가능)[^.,\\n]){0,30}?'+no),neg="(?:cannot|can\\s?not|can't|not|invalid)";
+  var en=[new RegExp('\\b'+neg+'\\b[^.;]*\\bstand-?\\s?alone\\b|\\bstand-?\\s?alone\\b[^.;]*\\b'+neg+'\\b','i'),
+          new RegExp('\\b'+neg+'\\b(?=[^.;,]*\\b(?:book|order|request|service|clean))[^.;,]*\\bonly\\b','i'),
+          new RegExp('\\b(?:if|when)\\b[^.;]*\\bonly\\b[^.;]*\\b'+neg+'\\b','i')];
+  var hit=function(l){return ko.test(l)||en.some(function(e){return e.test(l);});};
+  return A(pz.nk).concat(A(pz.ck)).some(hit)||A(pz.ne).concat(A(pz.ce)).some(hit);
+}
+//   적용 품목(tg) 말고 다른 서비스가 없는지 : 출장비·주차비·추가 비용 같은 부가 항목은 서비스로 보지 않음
+function _tgAlone(tg){
+  var L=(lineItems||[]).filter(function(l){return String(l.name||'').trim()||(parseFloat(l.price)||0)>0;});
+  return L.some(function(l){return _tgLine(l,tg);})&&L.every(function(l){
+    var nm=String(l.name||'');try{nm+=' '+pkLiKo(l);}catch(e){}
+    var k=_tgGuess(l.subcat)||_tgGuess(nm);if(k)return k===tg;
+    return /출장|주차|추가\s*(?:비|요금|방문)|교통|운송|배송|통행료|톨비|할증|수당|위험|call-?\s?out|on-?\s?si[dt]e service charge|parking|transport|\btoll\b|surcharge|(?:additional|extra)\s*(?:cost|charge|fee)/i.test(nm)
+      &&!/세척|청소|세탁|살균|수리|설치|교체|구매|clean|laundr|repair|install/i.test(nm);
+  });
+}
 // 새 기준(한도·적용 품목) 없이 저장된 예전 금액이 지금 기준 최대(a)를 넘는 경우 — 금액을 몰래 바꾸지 않고 안내만
 function _dwOld(v,x){return !!(v&&x&&v.draw&&((x._cap>0&&!(v.cap>0))||(x._tg&&!v.tg)));}
 function _dwOver(v,x,a){return _dwOld(v,x)&&(parseFloat(v.amt)||0)>a+0.005;}
@@ -2803,7 +2823,7 @@ function _dwToCpn(w){
   var pz=w.prize||{},nm=String(pz.ko||pz.en||''),pct=nm.match(/([0-9]+(?:\.[0-9]+)?)\s*%/),rm=nm.match(/RM\s*([0-9][0-9,]*(?:\.[0-9]+)?)/i);
   var x={_id:'dw:'+w._id,_draw:w,code:w.code||'',expiry:w.exp||'',cond:(w.ev_ko||''),
     status:w.used?'used':'active',used_inv:w.used_inv||'',usedAt:w.used_at?String(w.used_at).slice(0,10):''};
-  if(pct){x.type='discount';x.value=(pz.e?pz.e+' ':'')+nm;x._pct=parseFloat(pct[1]);x._cap=_dwCap(pz);x._tg=_dwTg(pz);}
+  if(pct){x.type='discount';x.value=(pz.e?pz.e+' ':'')+nm;x._pct=parseFloat(pct[1]);x._cap=_dwCap(pz);x._tg=_dwTg(pz);x._solo=!!x._tg&&_dwSolo(pz);}
   else{x.type='gift';x.value=(pz.e?pz.e+' ':'')+nm;x._rm=rm?parseFloat(rm[1].replace(/,/g,'')):0;x._free=!rm;}
   return x;
 }
@@ -2852,6 +2872,7 @@ function vpkDraw(){
       '<div class="tx"><b>'+ivxEsc(x.code||'')+'</b><span>'+ivxEsc(x.value||'')+' · '+stx+(x.cond?' · '+ivxEsc(x.cond):'')+'</span></div>'+
       (x._draw?'<span class="tg dwv">🎯 이벤트</span>':'<span class="tg'+(dc?' dc':'')+'">'+(dc?'할인권':'상품권')+'</span>')+
       '<div class="am">'+(no?'해당 없음<small>'+tk+' 품목 없음</small>':(st==='ok'?(x._free?'금액 입력':'−'+fmtAmt(ov?sv.amt:a)):'—')+(dc&&st==='ok'?'<small'+(tk&&!ov?' style="max-width:108px">'+tk+' ':'>')+fmtAmt(bs)+'의'+(tk&&hit?'<br>':' ')+(x._draw?x._pct:_cpnNum(x.value))+'%'+(hit?(tk?' · ':'<br>')+'최대 RM '+String(x._cap).replace(/\B(?=(\d{3})+(?!\d))/g,','):'')+'</small>':''))+'</div></div>'+
+      (on&&!no&&x._solo&&_tgAlone(x._tg)?'<div class="vpk-dwh">'+tk+' 단독 의뢰에는 쓸 수 없는 쿠폰입니다 — 예외로 쓰실 때만 적용해 주세요</div>':'')+
       (ov?'<div class="vpk-dwh">'+(tk?tk+' 품목에만 적용':'할인 한도 적용')+'하기 전에 저장된 금액입니다 — 「전액」을 누르면 지금 기준('+fmtAmt(a)+')으로 맞춰집니다</div>':'')+
       (on&&no?'<div class="vpk-dwh">'+tk+' 품목이 없어 할인되지 않습니다 — '+tk+' 품목을 담으면 다시 계산되고, 저장해도 사용 처리되지 않습니다</div>':'')+
       (on&&!no?vpkAmtHtml(_vpSel.findIndex(function(v){return v.id===x._id;}),a):'');
