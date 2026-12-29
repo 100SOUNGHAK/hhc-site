@@ -9405,21 +9405,45 @@ async function caMemoSaveDoc(idx,mid,d,lb){
     if(typeof openDrawer==='function')openDrawer(idx);
   }catch(err){toast('저장 실패: '+err.message);}
 };
+// 이 메모의 자동 일정 번호들 — 누른 시점에 서버에서 memo_id 로 찾습니다 (memo-admin 의 memoScheds 와 같은 기준 · booking_id 있는 것 제외)
+//  서버에서 확인하지 못하면 메모에 적힌 schedule_id 한 건만
+async function caMemoSchedIds(mid,sid){
+  try{
+    const q=await getDocs(query(collection(db,'schedules'),where('memo_id','==',mid)));
+    if(q.metadata&&q.metadata.fromCache)return sid?[sid]:[];
+    const ids=q.docs.filter(x=>{const v=x.data();return v.memo_id===mid&&!v.booking_id;}).map(x=>x.id);
+    if(sid&&ids.indexOf(sid)<0){                                // memo_id 칸이 없는 옛 일정 — 메모에 적힌 번호일 때만
+      const o=await getDoc(doc(db,'schedules',sid)),v=o.exists()?o.data():null;
+      if(v&&!v.memo_id&&!v.booking_id)ids.push(sid);
+    }
+    return ids;
+  }catch(e){console.warn('일정 조회 실패',e);return sid?[sid]:[];}
+}
+let _memoDel=false;   // 조회하는 동안 🗑 를 또 눌러 확인 창이 두 번 뜨지 않게
 window.caMemoDel=async function(idx,mid){
+  if(_memoDel)return;
+  _memoDel=true;
+  try{await caMemoDelRun(idx,mid);}finally{_memoDel=false;}
+};
+async function caMemoDelRun(idx,mid){
   if(!db){toast('Firebase 연결 중입니다');return;}
   const e=entries[idx]||{docs:{}};
   const _m=((e.docs&&e.docs.memos)||[]).filter(x=>x.__id===mid)[0]||{};
-  const sid=_m.schedule_id||'';
-  if(!confirm('이 메모를 삭제할까요?\n\n· 메모장(memo-admin) 목록에서도 삭제됩니다.\n· 고객 마이페이지의 수리요청 처리내역에서도 사라집니다.'+(sid?'\n· 연결된 캘린더 일정도 함께 삭제됩니다.':'')))return;
+  const del=await caMemoSchedIds(mid,_m.schedule_id||'');
+  if(!confirm('이 메모를 삭제할까요?\n\n· 메모장(memo-admin) 목록에서도 삭제됩니다.\n· 고객 마이페이지의 수리요청 처리내역에서도 사라집니다.'+(del.length?'\n· 연결된 캘린더 일정'+(del.length>1?' '+del.length+'건':'')+'도 함께 삭제됩니다.':'')))return;
   try{
     await deleteDoc(doc(db,'memos',mid));
-    if(sid){try{await deleteDoc(doc(db,'schedules',sid));}catch(_){}}
+    let bad=0;
+    for(const k of del){try{await deleteDoc(doc(db,'schedules',k));}catch(_){bad++;}}
     const mk=document.getElementById('ca-doc-mask');if(mk)mk.remove();
-    toast(sid?'삭제되었습니다 (캘린더 일정 포함)':'삭제되었습니다');
+    const msg=bad?'⚠ 메모는 삭제했지만 캘린더 일정 '+bad+'건을 지우지 못했습니다 — 스케줄에서 지워 주세요'
+      :(del.length?'삭제되었습니다 (캘린더 일정 포함)':'삭제되었습니다');
+    toast(msg);
     await loadAll(true);
     if(typeof openDrawer==='function')openDrawer(idx);
+    if(bad)toast(msg);                                          // 새로고침 안내에 가려지지 않게 한 번 더
   }catch(err){toast('삭제 실패: '+err.message);}
-};
+}
 
 // ═══════════════════════════════════════════════════════════════════════
 // 💰 결제 대기 — 결제 확인 후 인보이스 「결제완료」 빠른 처리 (2026-12-05)
