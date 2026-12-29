@@ -2695,7 +2695,7 @@ function renumberUnits(){
 }
 window.renumberUnits=renumberUnits;
 
-function addCoolUnit(label,a,b,loc,result,fix){
+function addCoolUnit(label,a,b,loc,result,fix,state){
   coolCount++;
   var lbl=label||'A'+coolCount;
   var id='cu'+coolCount;
@@ -2848,9 +2848,12 @@ function addCoolUnit(label,a,b,loc,result,fix){
   refreshAcPickers();coolFillSync();
 
   // 저장용 getter
+  /* 2026-12-29 고객에게 보일 상태를 직접 고른 값 — ok 정상 · done 조치 완료 · care 관리 권장 · bad 정비 필요. '' = 자동이면 저장 칸 자체를 만들지 않음.
+     카드에 붙어 있으므로 번호가 밀리거나 지워도 그 에어컨을 따라감. 고르는 곳은 새 작성 화면(m58) 에어컨 창 */
+  div._state=/^(ok|done|care|bad)$/.test(state)?state:'';
   div._getCuData=function(){
     var ta=div.querySelector('.cu-ta');var tb=div.querySelector('.cu-tb');
-    return {
+    var o={
       label:lbl,
       a:ta?ta.value:'',
       b:tb?tb.value:'',
@@ -2859,6 +2862,8 @@ function addCoolUnit(label,a,b,loc,result,fix){
       photoKey:'cool-'+id,
       fix:cuFix.get()
     };
+    if(div._state)o.state=div._state;
+    return o;
   };
 
   if(a&&b)calcCuDiff(id);
@@ -7804,7 +7809,7 @@ window.loadIntoForm=function(data){
   sortResultRows(true); // 기본적으로 구분별 정렬된 상태로 표시
   // 냉방검사
   coolCount=0;document.getElementById('cool-units').innerHTML='';
-  (data.coolUnits||[]).forEach(function(u){addCoolUnit(u.label,u.a,u.b,u.loc,u.result,u.fix);});
+  (data.coolUnits||[]).forEach(function(u){addCoolUnit(u.label,u.a,u.b,u.loc,u.result,u.fix,u.state);});
   // 실외기 측정
   msrCount=0;document.getElementById('msr-rows').innerHTML='';
   (data.measurements||[]).forEach(function(m){
@@ -8214,7 +8219,7 @@ window.__cloneReport=function(id){
   switchView('form');switchReportType(rt);
   setTimeout(function(){
     window.__edOpen=0;
-    if(rt==='install')loadIntoInstallForm(r);else if(isWFam(rt))loadIntoWasherForm(r);else if(rt==='fabric')loadIntoFabricForm(Object.assign({},r,{_id:null,fbPhotos:[]}));else loadIntoForm(Object.assign({},r,{verdict:'',pastFix:null,ca_link:'',ca_off:null}));   // 한 줄 설명은 그 점검에만 맞는 말이라 옮기지 않음 (m58)
+    if(rt==='install')loadIntoInstallForm(r);else if(isWFam(rt))loadIntoWasherForm(r);else if(rt==='fabric')loadIntoFabricForm(Object.assign({},r,{_id:null,fbPhotos:[]}));else loadIntoForm(Object.assign({},r,{verdict:'',pastFix:null,ca_link:'',ca_off:null,coolUnits:(r.coolUnits||[]).map(function(c){var o=Object.assign({},c);delete o.state;return o;})}));   // 한 줄 설명 · 직접 고른 에어컨 상태(state)는 그 점검에만 맞는 말이라 옮기지 않음 (m58)
     currentEditId=null; // 새 보고서로 저장
     updateEditTag();
     var dt=document.getElementById(rt==='install'?'if-date':(isWFam(rt)?'w-date':(rt==='fabric'?'fb-date':'f-date')));if(dt)dt.value=new Date().toISOString().split('T')[0];
@@ -10202,6 +10207,7 @@ body .ph-chip.ph-chip-delb.on,#view-form .ph-chip.ph-chip-delb.on{border-color:#
       (d.measurements||[]).forEach(function(m){var s=CP9.state(m);if(s&&s!=='ok'&&has(m))up(s==='bad'?2:1,s==='bad'?'컴프레서 전기 이상':s==='check'?'컴프레서 추가 확인':'컴프레서 교체·수리 (조치 완료)');});
       (d.leakUnits||[]).forEach(function(l){if(l.label===c.label&&l.status==='bad')up(2,'냉매 누설');});
       ents.forEach(function(e){if(!mine(e,c)||!PT.test(e.t))return;var K=window.__m58;if(K&&K.fixedS&&K.fixedS(e.t)){up(1,tx(e.t)+' (조치 완료)');return;}var s=K&&K.sevN?(K.sevN(e.t)==='ok'?0:SV(e.t)||1):SV(e.t);if(s)up(s,tx(e.t));});
+      var pk={ok:['정상',0],done:['조치 완료',1],care:['관리 권장',1],bad:['정비 필요',2]}[c.state];if(pk){lv=pk[1];why.unshift('기사가 직접 고른 상태 「'+pk[0]+'」(이 판단을 따를 것)');}   /* 2026-12-29 */
       out.push({label:c.label||'',name:tx(c.loc)||c.label||'에어컨',lv:lv,why:why});});
     return out;}
   window.__acStat=function(){try{return acStat(collectData());}catch(e){return [];}};
@@ -17769,6 +17775,8 @@ body.m58 #hhcAuthChip{display:none!important}
 .m58-df{display:flex;align-items:baseline;gap:8px;margin-top:12px;font-size:15px;line-height:22px;color:var(--ink2)}
 .m58-df b{flex:none;white-space:nowrap;font-size:24px;line-height:28px;font-weight:800;letter-spacing:-.03em;color:var(--ink)}
 .m58-df.low b,.m58-df.low span{color:var(--red)}
+.m58-us{margin-top:20px;padding-top:18px;border-top:1px solid var(--line)}.m58-us>.m58-l{margin:0 0 8px}.m58-us p{margin:8px 0 0;font-size:14px;line-height:20px;color:var(--ink2);text-wrap:pretty}.m58-us p b{font-weight:700;color:var(--ink)}
+.m58-sh .m58-us .m58-c button{display:inline-flex;align-items:center;gap:7px}.m58-us .m58-c .m58-d.done{background:#0F766E}.m58-us .m58-c .on .m58-d{box-shadow:0 0 0 2px #fff}
 .m58-cd{padding:14px;border-radius:14px;background:#fff;box-shadow:inset 0 0 0 1px var(--line);margin-bottom:10px}
 .m58-cd .m58-l:first-child{margin-top:0}
 .m58-ms4{display:grid;grid-template-columns:1fr 1fr;gap:10px}
@@ -18206,6 +18214,7 @@ return {p:partsOf,s:sevN,f:fixedS,j:joinM,l:plainL};})(),partsOf=P9.p,sevN=P9.s,
       if(fixedS(e.t)){u.done.push({defect:e.t,defect_en:'',status:'done',units:[u.label],_memo:true});u.lv=Math.max(u.lv,1);return;}   /* 2026-12-28 고쳤고 정상까지 확인했다는 메모 = 조치 완료 (inspect.html memoIss 와 같은 규칙) */
       u.iss.push({defect:e.t,risk:s==='bad'?'h':'m',status:s==='bad'?'':'watch',_memo:true});u.lv=Math.max(u.lv,s==='bad'?2:1);});});
   }
+  var PKL={ok:0,done:1,care:1,bad:2};
   function build(d){
     var cu=arr(d.coolUnits);
     if(!cu.length)arr(d.equipments).forEach(function(e){arr(e.acs).forEach(function(a){if(a&&a.label)cu=cu.concat([{label:a.label,loc:a.loc}]);});});
@@ -18220,9 +18229,10 @@ return {p:partsOf,s:sevN,f:fixedS,j:joinM,l:plainL};})(),partsOf=P9.p,sevN=P9.s,
       u.leakBad=arr(d.leakUnits).some(function(l,k){return (l.label||(cu[k]||{}).label)===c.label&&l.status==='bad';});if(u.leakBad)u.lv=2;
       u.nok=u.chk.filter(function(r){return stOf(r.status)!=='ok';});CP9.put(u,msrOf(d,u,cu));return u;});
     if(String(d.createdAt||'9')>='2026-12-03T15:25:00.000Z')memoAdd(d,U,cu);
-    U.forEach(function(u){u.s=u.lv===2?'bad':u.na?'na':u.lv===1?((u.iss.length||u.nok.length)?'care':'done'):'ok';});
+    U.forEach(function(u){u.s=u.lv===2?'bad':u.na?'na':u.lv===1?((u.iss.length||u.nok.length)?'care':'done'):'ok';
+      u.s0=u.s;var k=u.c.state;if(Object.prototype.hasOwnProperty.call(PKL,k)){u.pk=u.s=k;u.lv=PKL[k];if(k==='ok'||k==='done')u.na=false;}});   /* 2026-12-29 직접 고른 상태가 자동 판정(s0)보다 먼저 — inspect.html pkSet 과 같은 규칙 */
     if(isD(d))U.forEach(function(u){var L=function(l,k){return (l.label||(cu[k]||{}).label)===u.label;};   /* 자료가 하나도 없는 에어컨 — 고객 화면 has6 와 같은 규칙 */
-      u.no=!(u.dt!=null||u.dt0!=null||u.na||u.iss.length||u.done.length||u.chk.length||msrOf(d,u,cu).length||arr(d.problemPhotos).some(function(p){return arr(p.units).indexOf(u.label)>=0;})||arr(d.leakUnits).some(function(l,k){return L(l,k)&&(l.status==='bad'||arr(l.photos).length||arr(l.photoKeys).some(function(x){return photoData[x];}));}));});
+      u.no=!(u.pk||u.dt!=null||u.dt0!=null||u.na||u.iss.length||u.done.length||u.chk.length||msrOf(d,u,cu).length||arr(d.problemPhotos).some(function(p){return arr(p.units).indexOf(u.label)>=0;})||arr(d.leakUnits).some(function(l,k){return L(l,k)&&(l.status==='bad'||arr(l.photos).length||arr(l.photoKeys).some(function(x){return photoData[x];}));}));});
     return U;
   }
   /* 어느 에어컨에도 안 들어가는 확인할 것: 양호가 아닌 점검 항목 + 공용 결함(끝나지 않은 것) + 공용 누설 */
@@ -18231,7 +18241,7 @@ return {p:partsOf,s:sevN,f:fixedS,j:joinM,l:plainL};})(),partsOf=P9.p,sevN=P9.s,
     return arr(d.results).filter(function(r){return stOf(r.status)!=='ok';}).length+arr(d.defects).filter(function(x){return x.status!=='done'&&!arr(x.units).some(un);}).length+arr(d.leakUnits).filter(function(l,k){return l.status==='bad'&&!un(l.label||(cu[k]||{}).label);}).length+
       function(){var C=U.map(function(u){return u.c;});return arr(d.measurements).filter(function(m){return CP9.open(m)&&!U.some(function(u){return msrOf(d,u,C).indexOf(m)>=0;});}).length;}();   /* 에어컨에 안 묶인 컴프레서 불량 · 추가 확인 */
   }
-  function evalOf(d,U){if(d.eval&&EV[d.eval])return d.eval;var L=arr(d.results).map(function(r){return stOf(r.status);});
+  function evalOf(d,U){if(d.eval&&EV[d.eval])return d.eval;var L=arr(d.results).filter(function(r){var a=arr(r.units);return !(a.length&&a.every(function(l){return U.some(function(u){return u.label===l&&u.pk;});}));}).map(function(r){return stOf(r.status);});   /* 상태를 직접 고른 에어컨의 항목은 고른 상태로 */
     return L.indexOf('bad')>=0||U.some(function(u){return u.lv===2;})?'repair':L.indexOf('wn')>=0||U.some(function(u){return u.lv===1;})?'preventive':'normal';}
   function headline(d,U){
     var n=U.length,c=function(s){return U.filter(function(u){return u.s===s;}).length;},b=c('bad'),na=c('na'),A='에어컨 '+n+'대';
@@ -18241,7 +18251,7 @@ return {p:partsOf,s:sevN,f:fixedS,j:joinM,l:plainL};})(),partsOf=P9.p,sevN=P9.s,
     if(na)return n===1?'에어컨 작동 점검이 필요합니다':na===n?A+' 모두 작동 점검이 필요합니다':A+' 중 '+na+'대는 작동 점검이 필요합니다';
     var x=extra(d,U);
     if(!c('care')&&!x)return n===1?'에어컨이 정상입니다':A+' 모두 정상입니다';
-    if(U.some(function(u){return u.dt==null;}))return '급하게 정비할 에어컨은 없습니다';
+    if(U.some(function(u){return u.dt==null||(u.pk&&u.low);}))return '급하게 정비할 에어컨은 없습니다';
     if(!c('care'))return '냉방은 정상이고 확인할 항목이 '+x+'개 있습니다';
     return n===1?'에어컨 냉방은 정상입니다':A+' 모두 냉방은 정상입니다';
   }
@@ -18262,7 +18272,8 @@ return {p:partsOf,s:sevN,f:fixedS,j:joinM,l:plainL};})(),partsOf=P9.p,sevN=P9.s,
     var bad=U.filter(function(u){return u.s==='bad';}),na=U.filter(function(u){return u.s==='na';}),care=U.filter(function(u){return u.s==='care';}),out=[];
     var names=function(L){return L.length<=2?L.map(function(u){return u.name;}).join(' · '):L[0].name+' 외 '+(L.length-1)+'대';},tail=function(L){return L.length>1&&L.length<=2?' '+L.length+'대':'';};
     if(!bad.length&&!na.length&&!care.length&&extra(d,U))return '에어컨은 정상이며, 확인할 항목은 아래에 정리했습니다.';
-    if(!bad.length&&!na.length)out.push(care.length?(n===1?'냉방은 정상입니다.':'냉방은 모두 정상입니다.'):(n===1?'에어컨이 정상이라 안심하고 사용하셔도 됩니다.':'모든 에어컨이 정상이라 안심하고 사용하셔도 됩니다.'));
+    if(care.length&&!bad.length&&!na.length&&U.some(function(u){return u.pk&&(u.low||u.dt==null);}));   /* 온도가 낮거나 없는 에어컨의 상태를 직접 골랐으면 냉방이 정상이라고 하지 않음 */
+    else if(!bad.length&&!na.length)out.push(care.length?(n===1?'냉방은 정상입니다.':'냉방은 모두 정상입니다.'):(n===1?'에어컨이 정상이라 안심하고 사용하셔도 됩니다.':'모든 에어컨이 정상이라 안심하고 사용하셔도 됩니다.'));
     else if(bad.length+na.length<=n/2)out.push('냉방은 전반적으로 정상입니다.');
     if(bad.length===1){var u=bad[0],w=why(u),r=recFor(d,u.label),k=r?workOf(r,u):'';if(k&&same(k,w))k='점검';
       out.push((n>1?u.name+' 에어컨은 ':'')+(w?ga(w)+' 확인되어 ':'')+(k?ga(k):'정비가')+' 필요합니다.');}
@@ -18288,12 +18299,12 @@ return {p:partsOf,s:sevN,f:fixedS,j:joinM,l:plainL};})(),partsOf=P9.p,sevN=P9.s,
     if(d.dispatchResult==='revisit'){var L=b.concat(na);if(!L.length&&n===1)L=U;return {k:'rv',L:L,h:!L.length?S6.rv:L.length===1?F(S6.rvU,{u:ac(L[0])}):F(S6.rvN,{k:L.length}),sub:S.rv};}
     if(b.length||na.length)return {k:'left',L:b.concat(na),h:b.length&&na.length?one('mix',b.concat(na)):b.length?one('bad',b):one('na',na),sub:S.left};
     if(ex==='repair'||ex==='urgent')return {k:'left',L:[],h:k==='repair'?H.left:H.bad1,sub:EVS[ex]};
-    var open=x||care,G=U.filter(function(u){return u.fx||u.done.length;}),okU=function(z){return G.length===1?F(H[z+'U'],{u:ac(G[0])}):G.length?F(H[z+'N'],{k:G.length}):'';};
+    var open=x||care,G=U.filter(function(u){return u.fx||u.done.length||u.pk==='done';}),okU=function(z){return G.length===1?F(H[z+'U'],{u:ac(G[0])}):G.length?F(H[z+'N'],{k:G.length}):'';};
     if(k==='repair')return {k:'ok',L:G,open:open,h:okU('ok')||(n===1?F(H.okU,{u:ac(U[0])}):H.ok),sub:open?S.x:ex?EVS[ex]:S.repair};
     if(open)return {k:'open',L:[],h:x?F(H.item,{k:x}):F(H.care,{k:care}),sub:ex==='preventive'?EVS.preventive:S.x};
     if(ex==='preventive')return {k:'open',L:[],h:H.prev,sub:EVS.preventive};
     if(G.length)return {k:'ok',L:G,h:okU('fix'),sub:ex?EVS[ex]:S.check};
-    if(n&&ex!=='repaired'&&(ex==='normal'||U.every(function(u){return u.dt!=null;})))return {k:'norm',L:[],h:n===1?H.norm1:F(H.normN,{n:n}),sub:EVS.normal};
+    if(n&&ex!=='repaired'&&(ex==='normal'||U.every(function(u){return u.dt!=null||u.pk==='ok';})))return {k:'norm',L:[],h:n===1?H.norm1:F(H.normN,{n:n}),sub:EVS.normal};
     return {k:'done',L:[],h:H.ok,sub:ex?EVS[ex]:S.check};
   }
   /* 한 줄 설명 제안 — 입력한 문제 · 값에 있는 말만. 결론과 같은 말이 되면 제안하지 않음 */
@@ -18346,7 +18357,7 @@ return {p:partsOf,s:sevN,f:fixedS,j:joinM,l:plainL};})(),partsOf=P9.p,sevN=P9.s,
     var U=build(D),by={};U.forEach(function(u){by[u.label]=u;});
     var W=window.__m42;
     var L=units().map(function(x){var u=by[x.label],w=cuOf(x.label);return {label:x.label,loc:x.loc&&x.loc!==x.label?x.loc:'',name:(x.loc||x.label),u:u,w:w,conf:!!(W&&W.isConf?W.isConf(x.label):true)};});
-    L.forEach(function(x){if(x.u&&x.u.s!=='ok')x.conf=true;});
+    L.forEach(function(x){if(x.u&&(x.u.s!=='ok'||x.u.pk))x.conf=true;});
     var items=q('#result-rows .rcard').filter(function(c){return c._nameInp&&c._nameInp.value.trim();}).map(function(c){return {el:c,name:c._nameInp.value.trim(),cat:c._getCatSel().value||'기타',st:c._statusSel.value==='bad'?'bad':c._statusSel.value==='warn'?'warn':'ok',note:c._getNoteInp().value,units:c._acPick?c._acPick.get():[]};});
     return {D:D,U:U,by:by,L:L,items:items,rec:rows('#rec-rows .unit-item','_getRecData'),prob:rows('#problem-rows .unit-item','_getProblemData'),def:m30('defect','_getDefectData'),leak:m30('leak','_getLeakData'),msr:rows('#msr-rows .unit-item','_getMsrData'),
       S:window.__m38site&&window.__m38site.grpState?window.__m38site.grpState():{st:'off'}};
@@ -18360,7 +18371,8 @@ return {p:partsOf,s:sevN,f:fixedS,j:joinM,l:plainL};})(),partsOf=P9.p,sevN=P9.s,
 
   /* 「드레인 주의」 하나뿐이면 판정은 정상 그대로 (빠른 보고서와 같은 기준) — 추천 · 자동 작성이 예방 정비로 올리지 않음 */
   function recEv2(m){if(isD(m.D)){var z=state6(m.D,m.U),r=recEv();return z.k==='rv'||z.k==='left'?(r==='urgent'?r:'repair'):z.k==='ok'&&!z.open?'repaired':z.k==='norm'||z.k==='done'?'normal':r==='normal'?'normal':'preventive';}   /* 2026-12-25 출장 · 수리는 결론과 맞춤 */
-    var k=recEv();if(k!=='preventive')return k;
+    var k=recEv();if(m.U.some(function(u){return u.pk;})){var e0=evalOf(Object.assign({},m.D,{eval:''}),m.U);k=e0==='repair'&&k==='urgent'?k:e0;}   /* 상태를 직접 골랐으면 고객 화면의 대수 세기와 맞춤 */
+    if(k!=='preventive')return k;
     return m.items.some(function(x){return x.st!=='ok'&&x.name!=='드레인 배수 및 배관 상태';})||m.def.some(function(x){return x.d.defect;})||m.U.some(function(u){return u.na||u.lv;})?k:'normal';}
 
   /* 실외기 값이 「/기준」을 벗어났는지 — 고객 화면 게이지와 같은 규칙. 판정은 추천만 하고 바꾸지 않음 */
@@ -18476,7 +18488,7 @@ return {p:partsOf,s:sevN,f:fixedS,j:joinM,l:plainL};})(),partsOf=P9.p,sevN=P9.s,
       '<textarea id="m58-v" rows="3" data-in="'+id($('f-verdict'))+'" placeholder="비워 두면 판정에 맞는 기본 문장이 나갑니다">'+esc($('f-verdict').value)+'</textarea>'+(SR?'<div class="m58-bs" style="margin-top:8px">'+mic(id($('f-verdict')))+'</div>':'')+
       (sg&&sg!==v?'<div class="m58-pf"><div><b>제안</b>'+esc(sg)+'</div>'+b('vsug','이 문장 쓰기')+'</div>':'')+
       '<span class="m58-l">종합 판정</span>'+seg('ev',L.map(function(k){return [k,EVB[k],!ev&&k===rc];}),ev,{urgent:'bad'})+
-      (rc&&rc!==ev&&(DD?!!ev:ev!=='repaired'&&m.L.length)?'<div class="m58-al"><div>입력한 내용으로는 <b>「'+EV[rc]+'」</b>'+(rc==='repaired'&&onDk()?'를':'을')+' 추천합니다'+(DD?'':function(){var w=document.querySelector('#m28-evs .why'),t=w?w.textContent.split(' — ').slice(1).join(' — '):'';return t?'<br>'+esc(t):'';}())+'</div>'+b('ev|'+rc,'적용')+'</div>':''));
+      (rc&&rc!==ev&&(DD?!!ev:ev!=='repaired'&&m.L.length)?'<div class="m58-al"><div>입력한 내용으로는 <b>「'+EV[rc]+'」</b>'+(rc==='repaired'&&onDk()?'를':'을')+' 추천합니다'+(DD?'':function(){var w=document.querySelector('#m28-evs .why'),t=w&&rc===recEv()?w.textContent.split(' — ').slice(1).join(' — '):'';return t?'<br>'+esc(t):'';}())+'</div>'+b('ev|'+rc,'적용')+'</div>':''));
   }
   /* ══ 출장점검 · 수리에만 있는 구역 (2026-12-25) — 값은 모두 예전 입력 칸(d-* · 수리 전/후 사진 · 에어컨 「수리 후」)을 그대로 읽고 씀. 새 저장 칸 없음 ══ */
   function kindSeg(m){return '<span class="m58-l" style="margin-top:0">보고서 구분</span>'+seg('kind',[['check','출장점검'],['repair','수리']],kind6(m.D));}
@@ -18500,7 +18512,7 @@ return {p:partsOf,s:sevN,f:fixedS,j:joinM,l:plainL};})(),partsOf=P9.p,sevN=P9.s,
   function bas(m,mi){
     var G=m.S,ok=G.st==='ok',n=function(s){return q('#'+s+' .ph-item').length;},nb=n('clean-before-photos'),na=n('clean-after-photos'),L=m.L.filter(function(x){return x.u&&x.w&&(x.u.s!=='ok'||x.u.fx||m.L.length===1);}),V=[['lp','저압','PSI'],['hp','고압','PSI'],['current','전류','A']];
     var ms=function(l){var t='';m.msr.forEach(function(z){var f=z.d.fix;if(t||!f||!f.on||(l===''?arr(z.d.units).length:arr(z.d.units).indexOf(l)<0))return;V.forEach(function(v){if(!t&&f[v[0]])t=v[1]+' '+(z.d[v[0]]?String(z.d[v[0]]).split('/')[0].trim()+' → ':'')+String(f[v[0]]).split('/')[0].trim()+' '+v[2];});});return t;};
-    var h=L.map(function(x){var u=x.u,p=ms(x.label);return '<button type="button" class="m58-r" data-k="'+esc(x.label)+'" data-m58="ufix|'+esc(x.label)+'"><div><b>'+esc(x.name)+'</b><small>'+(u.fx?'':'수리 후 온도 넣기')+(p?(u.fx?'':' · ')+esc(p):'')+'</small></div><span class="dt m58-n'+(u.fx?(u.low?' low':''):' no')+'">'+(u.fx?(u.dt0!=null?u.dt0.toFixed(1)+'° → ':'')+u.dt.toFixed(1)+'°':u.dt0!=null?u.dt0.toFixed(1)+'°':'온도 없음')+'</span>'+ic('go',20)+'</button>';}).join(''),c=ms('');
+    var h=L.map(function(x){var u=x.u,p=ms(x.label);return '<button type="button" class="m58-r" data-k="'+esc(x.label)+'" data-m58="ufix|'+esc(x.label)+'"><div><b>'+esc(x.name)+'</b><small>'+(u.fx?'':'수리 후 온도 넣기')+(p?(u.fx?'':' · ')+esc(p):'')+'</small></div><span class="dt m58-n'+(u.fx?(lowR(u)?' low':''):' no')+'">'+(u.fx?(u.dt0!=null?u.dt0.toFixed(1)+'° → ':'')+u.dt.toFixed(1)+'°':u.dt0!=null?u.dt0.toFixed(1)+'°':'온도 없음')+'</span>'+ic('go',20)+'</button>';}).join(''),c=ms('');
     if(c)h+='<button type="button" class="m58-r" data-k="*" data-m58="unit|*"><div><b>실외기</b><small>'+esc(c)+'</small></div>'+ic('go',20)+'</button>';
     return sec('ba','수리 전 · 후',mi,(h?'<div class="m58-li">'+h+'</div>':'')+phLn('ba','수리 전 · 후 사진','전 '+nb+'장 · 후 '+na+'장',strip('#clean-before-photos img,#clean-after-photos img'),ok?G.ba.n:0,b('host|clean',nb+na?'정리':'넣기')));
   }
@@ -18526,13 +18538,21 @@ return {p:partsOf,s:sevN,f:fixedS,j:joinM,l:plainL};})(),partsOf=P9.p,sevN=P9.s,
     if(G.length)h+='<div class="m58-al" style="display:block"><b>할 일로 만들면 좋은 문제</b>'+G.map(function(x){return '<div class="m58-sg"><div>'+esc(x.name)+(x.u&&why(x.u)?' · '+esc(why(x.u)):x.u.s==='na'?' · 작동 점검':'')+'<small>'+ST[x.u.s]+'</small></div>'+b('radd|'+x.label,'할 일로 추가')+'</div>';}).join('')+'</div>';
     return sec('todo','할 일',mi,h+'<div class="m58-bs">'+b('radd|',ic('plus',18)+'할 일 직접 추가')+'</div>');
   }
-  function acSub(m,x){var u=x.u;if(!u)return '측정 칸 없음';var w=[u.iss.length||u.low||u.leakBad||u.nok.length?why(u):u.done.length?short(u.done[0].defect):''].filter(Boolean)[0];return ST[u.s]+(w?' · '+w:'');}
+  function lowR(u){return u.low&&!(u.pk&&u.pk!=='bad');}   /* 직접 고른 상태가 정비 필요가 아니면 빨강으로 보이지 않음 */
+  /* 고객에게 보일 상태 (2026-12-29 대표님 지시 「정비필요, 정상 등 상태를 직접 선택할 수 있게」) — 기본은 자동. 고르면 이 에어컨의 목록 · 배치도 · 결론 · 대수 · 할 일 · 부위 색이 모두 이 상태로 나감 */
+  function stPick(m,x){
+    var u=x.u,k=x.w&&x.w._state||'';if(!x.w||!u)return '';
+    var W=[],R={ok:0,done:1,care:1,bad:2};if(k&&k!=='bad'){if(u.low)W.push('온도차 '+u.dt.toFixed(1)+'°(기준 12°)');if(u.leakBad)W.push('누설 감지');if(u.chk.some(function(r){return stOf(r.status)==='bad';}))W.push('정비로 표시한 점검 항목');if(u.iss.some(function(z){return !z._memo&&(z.risk==='h'||z.risk==='vh')&&z.status!=='watch';}))W.push('위험도 중 이상인 문제');}
+    return '<div class="m58-us" data-k="ust"><span class="m58-l">고객에게 보일 상태 <small>'+(k?'직접 고름':'자동')+'</small></span><div class="m58-c">'+[['','자동'],['ok',ST.ok],['done',ST.done],['care',ST.care],['bad',ST.bad]].map(function(z){var on=z[0]===k;return '<button type="button" data-m58="ust|'+z[0]+'" aria-pressed="'+on+'" class="'+(on?'on':'')+'">'+(z[0]?'<i class="m58-d '+z[0]+'"></i>':'')+z[1]+'</button>';}).join('')+'</div>'+
+      '<p>'+(k?(u.s0===k?'자동 판정도 같습니다.':'자동이면 「'+ST[u.s0]+'」입니다.')+' 적은 메모와 사진은 그대로 보입니다.':'지금 자동 판정은 <b>「'+ST[u.s0]+'」</b>입니다. 다르게 보이려면 직접 고르세요.')+'</p>'+
+      (W.length?'<div class="m58-al"><div>'+esc(W.join(', '))+'도 보고서에 그대로 보입니다. 고른 상태와 맞는지 확인해 주세요</div></div>':'')+'</div>';}
+  function acSub(m,x){var u=x.u;if(!u)return '측정 칸 없음';var w=[u.iss.length||u.low||u.leakBad||u.nok.length?why(u):u.done.length?short(u.done[0].defect):''].filter(Boolean)[0];return ST[u.s]+(u.pk?' (직접 고름)':'')+(w?' · '+w:'');}
   function ac(m,mi){
     if(!m.L.length)return sec('ac','에어컨별',mi,'<p class="m58-p">몇 대를 점검했나요? 누르면 바로 줄이 생깁니다. 형식은 나중에 고칠 수 있습니다.</p><div class="m58-c">'+[1,2,3,4,5,6,7,8].map(function(n){return '<button type="button" data-m58="mk|'+n+'">'+n+'대</button>';}).join('')+'</div><div class="m58-bs">'+b('host|equip','설비를 자세히 입력')+'</div>');
     var com=m.items.filter(function(x){return x.st!=='ok'&&!x.units.length;}).length+m.def.filter(function(x){return x.d.defect&&arr(x.d.units).length!==1;}).length+m.msr.filter(function(x){return !arr(x.d.units).length;}).length+m.prob.filter(function(x){return !arr(x.d.units).length;}).length;
     var Q=m.L.filter(function(x){return !x.conf;});
     var h='<div class="m58-li">'+m.L.map(function(x){var u=x.u,t=u&&u.dt!=null?u.dt.toFixed(1)+'°':u&&u.na?'측정 불가':'온도 없음';
-      return '<div class="m58-r" data-k="'+esc(x.label)+'"><button type="button" class="m58-tap" data-m58="unit|'+esc(x.label)+'"><i class="m58-d '+(x.conf?(u?u.s:'q'):'q')+'"></i><div><b>'+esc(x.name)+(x.loc?'<em>'+esc(x.label)+'</em>':'')+'</b><small class="'+(u&&u.s==='bad'?'bad':'')+'">'+(x.conf?'':'확인 전 · ')+esc(acSub(m,x))+'</small></div><span class="dt m58-n'+(u&&u.dt!=null?(u.low?' low':''):' no')+'">'+t+'</span>'+(x.conf?ic('go',20):'')+'</button>'+(x.conf?'':b('conf|'+x.label,'이상 없음'))+'</div>';}).join('')+
+      return '<div class="m58-r" data-k="'+esc(x.label)+'"><button type="button" class="m58-tap" data-m58="unit|'+esc(x.label)+'"><i class="m58-d '+(x.conf?(u?u.s:'q'):'q')+'"></i><div><b>'+esc(x.name)+(x.loc?'<em>'+esc(x.label)+'</em>':'')+'</b><small class="'+(u&&u.s==='bad'?'bad':'')+'">'+(x.conf?'':'확인 전 · ')+esc(acSub(m,x))+'</small></div><span class="dt m58-n'+(u&&u.dt!=null?(lowR(u)?' low':''):' no')+'">'+t+'</span>'+(x.conf?ic('go',20):'')+'</button>'+(x.conf?'':b('conf|'+x.label,'이상 없음'))+'</div>';}).join('')+
       '<button type="button" class="m58-r" data-k="*" data-m58="unit|*"><i class="m58-d q" style="visibility:hidden"></i><div><b>공통 · 실외기</b><small>'+(com?com+'건 있음':'배관 · 전원처럼 집 전체에 걸친 문제')+'</small></div>'+ic('go',20)+'</button>'+
       (window.__m59fp&&window.__m59fp.on()?'<button type="button" class="m58-r" data-k="fpl" data-m58="host|plan"><i class="m58-d q" style="visibility:hidden"></i><div><b>집 배치도</b><small>'+esc(window.__m59fp.line(m.U))+'</small></div>'+ic('go',20)+'</button>':'')+'</div>';   /* 집 배치도 = 2026-12-24 m59 · 2026-12-27 출장점검 · 수리도 */
     h+='<div class="m58-bs">'+(Q.length>1?b('confall','확인 전 '+Q.length+'대 모두 이상 없음','pr'):'')+b('addac',ic('plus',18)+'에어컨 추가')+b('loc',ic('pin',18)+'위치 한 번에')+'</div>';
@@ -18727,12 +18747,12 @@ return {p:partsOf,s:sevN,f:fixedS,j:joinM,l:plainL};})(),partsOf=P9.p,sevN=P9.s,
     var ti=com?'<b>공통 · 실외기</b><small>에어컨 하나로 나눌 수 없는 문제와 측정</small>':'<b>'+esc(x.name)+'</b><small><i class="m58-d '+(u?u.s:'q')+'"></i><span class="'+(u&&u.s==='bad'?'bad':'')+'">'+esc(acSub(m,x))+'</span></small>';
     if(!com){
       if(w){var d=w._getCuData(),a=w.querySelector('.cu-ta'),c=w.querySelector('.cu-tb'),na=d.result==='na',cks=phKeys(w),im=cks[0];
-        h+='<div data-k="tmp">'+(na?'<div class="m58-al"><div><b>측정 불가</b>로 나갑니다. 다시 재면 아래 단추를 누르세요.</div>'+b('na','다시 재기')+'</div>'
+        h+='<div data-k="tmp">'+(na?'<div class="m58-al"><div>'+(u&&u.pk?'온도는 ':'')+'<b>측정 불가</b>로 나갑니다. 다시 재면 아래 단추를 누르세요.</div>'+b('na','다시 재기')+'</div>'
           :'<div class="m58-tp">'+step('흡입 온도',a,'28.0','a')+step('토출 온도',c,'9.5','b')+'</div>'+
-          (u&&u.dt0!=null?'<div class="m58-df m58-n'+(u.dt0<12?' low':'')+'"><b>'+u.dt0.toFixed(1)+'°</b><span>온도차 · '+(u.dt0<12?'12° 미만이라 「정비 필요」로 나갑니다':u.dt0>=15?'냉방 양호':'정상 범위')+'</span></div>':'<div class="m58-df"><span>두 온도를 넣으면 온도차가 나옵니다</span></div>'))+
+          (u&&u.dt0!=null?'<div class="m58-df m58-n'+(u.dt0<12&&!(u.pk&&u.pk!=='bad')?' low':'')+'"><b>'+u.dt0.toFixed(1)+'°</b><span>온도차 · '+(u.dt0<12?(u.pk?'정상 기준 12°보다 낮습니다':'12° 미만이라 「정비 필요」로 나갑니다'):u.dt0>=15?'냉방 양호':'정상 범위')+'</span></div>':'<div class="m58-df"><span>두 온도를 넣으면 온도차가 나옵니다</span></div>'))+
           (u&&u.fx?'<p class="m58-p" style="margin:6px 0 0">수리 후 온도차 '+u.dt.toFixed(1)+'° — 고객 화면은 이 값으로 나갑니다</p>':'')+
           (im?'<div class="m58-ph has">'+capCard(im)+'<div><span>고객에게 이 제목으로 보입니다</span><div class="m58-bs">'+b('tph|cam',ic('cam',18)+'다시')+b('tph|alb','앨범')+'</div></div></div>'+capPick(cks)
-            :'<div class="m58-ph"><div>사진을 찍으면<br>숫자를 읽어 줍니다</div>'+b('tph|cam',ic('cam',18)+'찍기')+b('tph|alb','앨범')+'</div>')+'</div>';
+            :'<div class="m58-ph"><div>사진을 찍으면<br>숫자를 읽어 줍니다</div>'+b('tph|cam',ic('cam',18)+'찍기')+b('tph|alb','앨범')+'</div>')+'</div>'+stPick(m,x);
         h+='<div class="m58-bx'+(SH.fix?' op':'')+'" data-k="fix"><button type="button" class="m58-fold" style="margin:-14px 0" data-m58="fix"><span>'+(d.fix&&d.fix.on&&(d.fix.a||d.fix.b||d.fix.note)?'수리 후 측정 기록 있음':'현장에서 수리했나요? 수리 후 온도 넣기')+'</span>'+ic(SH.fix?'up':'dn',20)+'</button><div data-hold="1" class="m58-host" id="m58-fix"></div>'+(d.fix&&d.fix.on?fixPh(w):'')+'</div>';
       }else h+='<div class="m58-al"><div>이 에어컨은 온도 측정 칸이 아직 없습니다</div>'+b('fill','만들기')+'</div>';
     }
@@ -18957,6 +18977,7 @@ return {p:partsOf,s:sevN,f:fixedS,j:joinM,l:plainL};})(),partsOf=P9.p,sevN=P9.s,
       case 'confall':window.__m42.allOk();poke();say('남은 에어컨을 모두 이상 없음으로 확인했습니다');break;
       case 'tmp':x=cu.querySelector(p[1]==='a'?'.cu-ta':'.cu-tb');step05(x,p[2]==='+'?1:-1,p[1]==='a'?28:9.5);break;
       case 'na':x=cu.querySelector(cu._cuNa&&cu._cuNa()?'.rsel-ok-btn':'.rsel-na-btn');if(x)x.click();poke();break;
+      case 'ust':if(!cu)return;cu._state=p[1]||'';poke();break;   /* 고객에게 보일 상태 직접 고르기 */
       case 'tph':x=cu.querySelector('.photo-row[id^="cu-photos-"] input[type=file]');if(!x){say('온도 사진 칸을 찾지 못했습니다');return;}
         pickFile(p[1]==='cam',false,function(f){if(feed(x,f[0])){say('사진에서 온도를 읽는 중입니다');setTimeout(later,1500);setTimeout(later,5000);}});return;
       case 'cap':SH.capt=false;SH.cap=SH.cap===p[1]?'':p[1];break;

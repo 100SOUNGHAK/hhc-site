@@ -2,7 +2,7 @@
 
 > 이 문서를 ChatGPT 등 다른 AI에게 그대로 붙여넣으면, 이 프로젝트의 구조와 규칙을
 > 이해한 상태에서 작업을 시작할 수 있습니다. **여기 적힌 규칙을 어기는 수정은
-> 실서비스 화면을 깨뜨립니다.** 마지막 갱신: 2026-12-28
+> 실서비스 화면을 깨뜨립니다.** 마지막 갱신: 2026-12-29
 
 ---
 
@@ -192,7 +192,7 @@ QR이 미리 그려진 SVG(`qrKo`, `qrEn`)로 코드에 박혀 있다. 주소 �
 `schedules` · `settings/{points,kakao,insp_phrases}` ·
 `insp_follow`(출장점검·수리 처리 기록, 문서ID=보고서ID, fu{st: sent/skip, ch: W/K, lang, at, by}, rv{bk 예약ID, at, by}, updated_at. 관리자만 — 고객 창구 `functions/api` 에서 읽지 말 것, 2026-12-25) ·
 `floorplans`(집 배치도 보관함, 문서ID=콘도키(영문·숫자·한글만 대문자), name, plans{pid:{name, sqft, rooms[], off, pins?, outs?}}, units{동호수키:{pid, flip, pins, outs?}}. 네모가 아닌 방은 rooms 에 모양 글자 `s`(11장 「방 다각형」). 직접 넣은 벽·문·창문과 지운 벽은 글자 칸 `b`(11장 「벽·문·창문」·「벽 지우기·긴 문」). 방과 핀의 `f` = 층(없으면 1층, 0 지하, 2, 3, 9 다락 — `HHCFloor.FK/FE`). 핀의 `k` = 에어컨 종류(`wall` 벽걸이형·`duct` 매립천정형·`cas` 천정형, `HHCFloor.KIND`), 직원이 정한 핀에만 있고 없으면 벽걸이형. `outs` = 실외기 `[{x, y, f?, m? 멀티면 true, ac? 연결된 에어컨의 설치 위치 이름[], up? 앞 칸 위에 쌓였으면 true}]`(있을 때만, 11장 「실외기 놓기」). 관리자 화면만 읽고 씀.
-  점검보고서의 에어컨별 종류는 `inspections.equipments[].acs[].type`(글자, 고른 경우에만) 한 곳 — 없으면 묶음 `equipments[].type`. `inspections.floorplan.pins` 에는 종류를 넣지 않음. 보고서의 실외기는 `inspections.floorplan.outs` — 모양은 같고 `ac` 만 번호 `A1`…. 설치보고서의 번호는 저장된 이름표가 아니라 `IW7.inst` 의 차례, 11장 「설치보고서에도 집 배치도」) ·
+  점검보고서의 에어컨별 종류는 `inspections.equipments[].acs[].type`(글자, 고른 경우에만) 한 곳 — 없으면 묶음 `equipments[].type`. `inspections.floorplan.pins` 에는 종류를 넣지 않음. 직원이 직접 고른 에어컨 상태는 `inspections.coolUnits[].state`(`ok` 정상 · `done` 조치 완료 · `care` 관리 권장 · `bad` 정비 필요, 고른 경우에만 — 자동이면 칸이 없음). 보고서의 실외기는 `inspections.floorplan.outs` — 모양은 같고 `ac` 만 번호 `A1`…. 설치보고서의 번호는 저장된 이름표가 아니라 `IW7.inst` 의 차례, 11장 「설치보고서에도 집 배치도」) ·
 `promos`(문서ID=`YYYY-MM`, status: live/draft, from·to, emoji, title_ko/en·head·sub(비우면 자동 문구), items[]{it 품목, m 방식, q 최소수량, kind price특가/off할인액/pct할인율, val, best}, min_on·min_charge, notes[], **disp**{t_ko,t_en,c_ko,c_en} = 전자명함용 요약, 관리자 저장 시 자동 생성)
 
 - `requests/{id}.min_offer`(최저청구금액 안내, 2026-12-27) = {id, state: open/agreed/declined/edited/off, amt 실 서비스 이용금액, min 320, items(보낼 때의 `items` 사본), at, sent_at, sent_n, answered_at}. 고객이 답해도 의뢰의 `status` 는 그대로. `edited` = 고객이 고치기 모드(`/request?edit=`)에서 품목을 바꿈 — 이때만 서버가 `items`·`items_struct`·`prev_items`{items, at} 도 함께 저장. 관리자 화면은 고객 답을 덮지 않게 `min_offer.칸` 으로 그 칸만 고침
@@ -355,7 +355,11 @@ QR이 미리 그려진 SVG(`qrKo`, `qrEn`)로 코드에 박혀 있다. 주소 �
 > 위에서부터 최신순. 자세한 내용은 `git log` 를 볼 것. 8~10월 작업은 대부분 파일 업로드로 올라가
 > 커밋 기록에 설명이 없다(10월 프로모션은 13장).
 
-### 2026-12 (12/01~12/28)
+### 2026-12 (12/01~12/29)
+
+**에어컨 상태를 직접 고르기 (12/29)** — 점검보고서·출장점검/수리의 에어컨 창에 「고객에게 보일 상태」(자동·정상·조치 완료·관리 권장·정비 필요). 고르면 `coolUnits[].state` 에 저장되고 자동 판정(온도차·점검 항목·결함·누설·메모)보다 먼저 쓰임 — 목록·배치도 핀·결론·대수·할 일·3D 번호 색·PDF 까지. 종합 판정을 직접 골랐으면 그것이 그대로 우선.
+· 규칙은 `inspect.html` `pkSet`·`pkParts`·`pkRecs`·`pkMild` 와 `inspect-admin.html` m58 `build`(+`headline`·`evalOf`·`state6`·`acStat`) 두 곳 — **한쪽을 고치면 양쪽**. 색은 낮추기만 하고, 「정비 필요」를 골라도 없는 문제 부위를 만들지 않음. 적은 글·사진·값은 지우지 않음.
+· 그 점검에만 맞는 값이라 복제·지난 설비 불러오기에는 따라가지 않음. 자동 판정 규칙(`sevOf`)은 바꾸지 않았음.
 
 **인보이스 당첨 쿠폰 할인 한도 (12/28)** — 룰렛 % 당첨은 상품 「사용 조건」의 할인 한도(예: 「할인 한도: 최대 RM200」)까지만 빠짐. `hhc-invoice.html` `_dwCap` 이 당첨 문서 `prize.ck`(한글 먼저, 없으면 `ce`)에서 금액을 읽어 `invoices.vouchers[].cap` 에 저장 — **조건 문구가 곧 계산값**이니 형식을 지킬 것. `cap` 없는 예전 인보이스의 저장된 금액은 바꾸지 않음.
 · 커튼용처럼 한 가지 서비스용 당첨은 그 품목 금액에만 적용(`_dwTg` 가 상품 이름·「적용 대상」으로 판정 → `vouchers[].tg`, 품목 판정 `_tgLine`). 전 서비스·판정이 애매하면 인보이스 전체 기준. 할인권 금액 계산은 `_dcMax`·`_dcBase` 한 곳만 쓸 것. 불러오는 중(`_ivLoading`)에는 할인권을 다시 계산하지 않음(다시 열 때 금액이 바뀌던 오류).
