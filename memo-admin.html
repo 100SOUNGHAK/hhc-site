@@ -61,6 +61,7 @@ body{font-family:-apple-system,BlinkMacSystemFont,"Pretendard",'Noto Sans KR',sa
 .cust-go:active{opacity:.55}
 .modal-f{padding:12px 16px;border-top:1px solid var(--bdr);display:flex;gap:8px;flex-shrink:0}
 .modal-f .btn{flex:1;padding:11px}
+.modal-f .btn:disabled{opacity:.55;cursor:default}
 .fl{font-size:11px;font-weight:800;color:var(--ink2);margin:11px 0 5px}
 .fl:first-child{margin-top:0}
 .fi{width:100%;border:1.5px solid var(--bdr);border-radius:9px;padding:10px 12px;font-size:13px;font-family:inherit;background:#fff;color:var(--ink)}
@@ -409,7 +410,7 @@ html.emb #sd-who{pointer-events:none}
 
 <script type="module">
 import { initializeApp } from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-app.js';
-import { getFirestore, collection, doc, addDoc, updateDoc, deleteDoc, getDocs, onSnapshot, initializeFirestore, persistentLocalCache, persistentMultipleTabManager, query, where } from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js';
+import { getFirestore, collection, doc, addDoc, updateDoc, deleteDoc, getDocs, onSnapshot, initializeFirestore, persistentLocalCache, persistentMultipleTabManager, query, where, writeBatch } from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js';
 import { getStorage, ref as sref, uploadBytes, getDownloadURL } from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-storage.js';
 // ⚡ 빠른 열기 : 데이터베이스 내용을 이 기기 안에 저장해 둡니다(IndexedDB).
 //    다음부터는 저장된 내용으로 화면을 먼저 그리고, 서버에서는 바뀐 부분만 받아 옵니다.
@@ -1422,12 +1423,14 @@ async function setStatus(id,st){
 async function delMemo(id){
   const m=MEMOS.find(x=>x.__id===id);
   const sid=(m&&m.schedule_id)||'';
-  if(!confirm('「'+((m&&(m.condo||m.name))||'')+'」 요청을 삭제할까요?'+(sid?'\n연결된 캘린더 일정도 함께 삭제됩니다.':'')))return;
+  if(!confirm('「'+((m&&(m.condo||m.name))||'')+'」 요청을 삭제할까요?'+(sid||(m&&m.visit_date)?'\n연결된 캘린더 일정도 함께 삭제됩니다.':'')))return;
   try{
+    const mine=await memoScheds(id);                            // 이 메모가 만든 자동 일정 전부 (조회 실패면 null)
+    const del=mine?mine.map(x=>x.__id):(sid?[sid]:[]);
     await deleteDoc(doc(db,'memos',id));
-    if(sid){try{await deleteDoc(doc(db,'schedules',sid));}catch(e){}}
+    for(const k of del){try{await deleteDoc(doc(db,'schedules',k));}catch(e){}}
     MEMOS=MEMOS.filter(x=>x.__id!==id);renderList();
-    toast(sid?'✓ 삭제되었습니다 (캘린더 일정 포함)':'✓ 삭제되었습니다');
+    toast(del.length?'✓ 삭제되었습니다 (캘린더 일정 포함)':'✓ 삭제되었습니다');
   }catch(e){toast('삭제 실패: '+e.message);}
 }
 
@@ -1464,6 +1467,7 @@ window.vdClear=function(){var v=document.getElementById('mm-vd'),t=document.getE
 document.addEventListener('DOMContentLoaded',function(){var v=document.getElementById('mm-vd');if(v){v.addEventListener('input',vdSync);v.addEventListener('change',vdSync);}vdSync();});
 window.openMemo=function(id,kind){
   editId=id||null;
+  _saving=null;saveBtns(false);   // 앞 건이 아직 저장 중이어도 새로 연 창의 버튼은 쓸 수 있게
   const m=id?(MEMOS.find(x=>x.__id===id)||{}):{};
   curKind=(id?(m.kind==='curtain'?'curtain':'repair'):(kind==='curtain'?'curtain':'repair'));
   document.getElementById('mm-title').textContent=id?L('ttlEdit'):L('ttlNew');
@@ -1639,7 +1643,10 @@ function ctFill(d){
 // ═══ 스케줄 캘린더 자동 반영 ═══════════════════════════════════
 // 방문 예정일이 입력된 수리요청은 schedules 컬렉션에 type:'repair'(🛠 수리)로
 // 자동 등록됩니다. 예정일을 지우면 캘린더에서도 자동으로 사라집니다.
-// 메모 문서에 schedule_id 를 저장해 두고 1:1로 관리합니다.
+// 메모 1건 = 일정 1건. 일정의 memo_id 가 기준이고, 메모의 schedule_id 는 바로 찾기용입니다.
+//  · 일정 만들기와 schedule_id 기록은 한 묶음(writeBatch)으로 저장 — 따로 저장하면 중간에 창이 닫혔을 때
+//    일정만 남고 번호가 빠져, 다음 수정 때 일정이 하나 더 생깁니다 (2026-12-29)
+//  · 같은 memo_id 일정이 둘 이상이면 저장할 때 하나만 남기고 정리합니다.
 function schedTitle(m){
   const who=(m.condo||'').trim(), nm=(m.name||'').trim();
   const ct=(m.kind==='curtain');
@@ -1661,17 +1668,34 @@ function schedMemo(m){
        :'※ 메모장(수리요청)에서 자동 등록된 일정입니다.'
   ].filter(Boolean).join('\n');
 }
-async function syncSchedule(memoId,d,prevSchedId){
-  if(!db||!memoId)return prevSchedId||'';
-  const sid=prevSchedId||'';
+// 이 메모가 만든 자동 일정 전부. 서버에서 확인하지 못하면 null (= 아무것도 지우지 않음)
+async function memoScheds(memoId){
   try{
+    const q=await getDocs(query(collection(db,'schedules'),where('memo_id','==',memoId)));
+    if(q.metadata&&q.metadata.fromCache)return null;            // 인터넷이 끊겨 기기 저장본만 읽은 경우
+    return q.docs.map(x=>Object.assign({},x.data(),{__id:x.id})).filter(x=>x.memo_id===memoId&&!x.booking_id);
+  }catch(e){console.warn('일정 조회 실패',e);return null;}
+}
+// 연달아 저장해도 앞의 일정 반영이 끝난 뒤 차례로 처리합니다. 실패하면 null 을 돌려줍니다.
+let _syncQ=Promise.resolve();
+function syncSchedule(memoId,d,prevSchedId,isNew){
+  return _syncQ=_syncQ.then(()=>syncScheduleRun(memoId,d,prevSchedId,isNew));
+}
+async function syncScheduleRun(memoId,d,prevSchedId,isNew){
+  if(!db||!memoId)return prevSchedId||'';
+  const memo=()=>MEMOS.find(x=>x.__id===memoId)||{};              // 기다리는 동안 목록이 새로 그려질 수 있어 매번 다시 찾습니다
+  const sid=memo().schedule_id||prevSchedId||'';
+  try{
+    const mine=isNew?[]:await memoScheds(memoId);                // 방금 등록한 메모에는 일정이 있을 수 없음
+    const batch=writeBatch(db),mref=doc(db,'memos',memoId),sdoc=k=>doc(db,'schedules',k);
     // 방문 예정일이 없어짐 → 캘린더에서 제거
     if(!d.visit_date){
-      if(sid){
-        try{await deleteDoc(doc(db,'schedules',sid));}catch(e){}
-        await updateDoc(doc(db,'memos',memoId),{schedule_id:''});
-        const mm=MEMOS.find(x=>x.__id===memoId);if(mm)mm.schedule_id='';
-      }
+      const del=mine?mine.map(x=>x.__id):(sid?[sid]:[]);
+      if(!del.length&&!sid)return '';
+      del.forEach(k=>batch.delete(sdoc(k)));
+      batch.update(mref,{schedule_id:''});
+      await batch.commit();
+      memo().schedule_id='';
       return '';
     }
     const fields={
@@ -1686,33 +1710,54 @@ async function syncSchedule(memoId,d,prevSchedId){
       customer_phone:hccPhoneOk(d.phone)?d.phone:'',   // 「+60」처럼 불완전한 번호는 일정에 싣지 않습니다
       updated_at:nowIso()
     };
-    if(sid){
-      try{
-        await updateDoc(doc(db,'schedules',sid),fields);
-        return sid;
-      }catch(e){/* 캘린더에서 이미 삭제된 경우 → 아래에서 새로 만듭니다 */}
+    // 남길 일정 고르기 : 메모에 적힌 번호 → (없으면) 채워진 칸이 많은 것 → 먼저 만든 것
+    const cnt=x=>Object.keys(x).filter(k=>x[k]!==''&&x[k]!=null).length;
+    const hit=(mine||[]).find(x=>x.__id===sid);
+    let keep=hit?sid:'',done=false;
+    if(!keep&&sid){
+      try{await updateDoc(sdoc(sid),fields);keep=sid;done=true;}
+      catch(e){if(e&&e.code&&e.code!=='not-found')throw e;/* 캘린더에서 이미 삭제된 경우 → 아래로 */}
     }
-    fields.created_at=nowIso();
-    const r=await addDoc(collection(db,'schedules'),fields);
-    await updateDoc(doc(db,'memos',memoId),{schedule_id:r.id});
-    const mm=MEMOS.find(x=>x.__id===memoId);if(mm)mm.schedule_id=r.id;
-    return r.id;
+    if(!keep&&mine&&mine.length)
+      keep=mine.slice().sort((a,b)=>(cnt(b)-cnt(a))||String(a.created_at||'').localeCompare(String(b.created_at||'')))[0].__id;
+    if(keep){if(!done)batch.update(sdoc(keep),fields);}          // 고친 칸만 바꿈 — 시간대 칸·위치 등 다른 칸은 그대로
+    else{
+      const nref=doc(collection(db,'schedules'));keep=nref.id;
+      batch.set(nref,Object.assign({created_at:nowIso()},fields));
+    }
+    (mine||[]).forEach(x=>{if(x.__id!==keep)batch.delete(sdoc(x.__id));});
+    if(keep!==(memo().schedule_id||''))batch.update(mref,{schedule_id:keep});
+    await batch.commit();
+    memo().schedule_id=keep;
+    return keep;
   }catch(e){
     toast('⚠ 캘린더 반영 실패: '+e.message);
-    return sid;
+    return null;
   }
 }
 
+// 💾 저장이 끝날 때까지 저장 버튼을 잠급니다 — 두 번 눌러 같은 메모가 두 건 생기는 것을 막습니다
+let _saving=null;
+function saveBtns(busy,thenSend){
+  [['mm-save','bSave',false],['mm-save-send','bSaveSend',true]].forEach(a=>{
+    const b=document.getElementById(a[0]);if(!b)return;
+    b.disabled=!!busy;b.textContent=(busy&&a[2]===!!thenSend)?'⏳ …':L(a[1]);
+  });
+}
 async function saveMemo(thenSend){
+  if(_saving)return null;
   if(PHS.res.arr.some(p=>p._up)||PHS.sym.arr.some(p=>p._up)){toast('📷 사진을 올리는 중입니다 — 잠시 후 다시 저장해 주세요');return null;}
   const d=ctFill(collect());
   if(!d.condo&&!d.name){toast('콘도명 또는 고객명을 입력해 주세요');return null;}
+  const tk=_saving={};saveBtns(true,thenSend);
+  try{return await saveMemoRun(d,editId,thenSend,tk);}
+  finally{if(_saving===tk){_saving=null;saveBtns(false);}}
+}
+// id 는 저장을 누른 순간의 값 — 저장 중에 창을 닫으면 editId 가 비워지므로 여기서 다시 읽지 않습니다
+async function saveMemoRun(d,id,thenSend,tk){
   // 🇬🇧 영문 고객용 — 비어 있는 영문칸·사진 설명은 저장할 때 자동 번역해 함께 저장합니다
   if(d.kind!=='curtain'){
-    const _sv=document.getElementById('mm-save'),_ss=document.getElementById('mm-save-send');
-    [_sv,_ss].forEach(b=>{if(b)b.disabled=true;});
-    try{await fillEnAll(d,editId?(MEMOS.find(x=>x.__id===editId)||{}):{});}catch(_e){}
-    [_sv,_ss].forEach(b=>{if(b)b.disabled=false;});
+    try{await fillEnAll(d,id?(MEMOS.find(x=>x.__id===id)||{}):{});}catch(_e){}
   }
   const custName=(d.name||d.condo||'').trim();
   // 연락처가 비어 있으면 고객 마스터에서 자동으로 가져옵니다
@@ -1728,7 +1773,7 @@ async function saveMemo(thenSend){
     }catch(_e){}
   }
   try{
-    let id=editId;const isNew=!id;
+    const isNew=!id;
     const prev=id?(MEMOS.find(x=>x.__id===id)||{}):{};
     // 고객정보를 고쳤다면 다른 프로그램에도 반영할지 확인합니다
     if(id&&window.HHCC_sync){
@@ -1746,16 +1791,24 @@ async function saveMemo(thenSend){
       d.created_at=nowIso();d.sent_log=[];
       const r=await addDoc(collection(db,'memos'),d);
       id=r.id;upsert(MEMOS,id,d);
+      if(_saving===tk&&document.getElementById('mm-mask').classList.contains('open'))editId=id;   // 뒤에서 실패해 다시 저장해도 새로 만들지 않고 이 건을 고칩니다
     }
     // 고객 마스터에 등록 — 총괄 고객관리에서 바로 찾을 수 있게 합니다
     if(window.HHCC_upsert)HHCC_upsert(custName,d.phone||'',{addr:d.condo||''});
-    closeMemo();renderList();
+    // 고객관리 안(embed)에서는 창을 닫는 순간 이 화면이 사라지므로, 일정까지 반영한 뒤에 닫습니다
+    const _close=()=>{if(_saving===tk)closeMemo();};             // 그사이 다른 건을 열었으면 그 창은 그대로 둡니다
+    if(!HHC_EMB)_close();
+    renderList();
     // 방문 예정일 → 스케줄 캘린더(🛠 수리) 자동 반영
-    await syncSchedule(id,d,prevSchedId);
-    const _ctLb=(d.kind==='curtain')?'🧺 커튼 재설치':'🛠 수리';
-    toast(d.visit_date
-      ? (hadDate&&prevSchedId?'✓ 저장 — 캘린더 일정도 수정되었습니다':'✓ 저장 — 캘린더에 '+_ctLb+' 일정으로 등록했습니다')
-      : (prevSchedId?'✓ 저장 — 방문 예정일이 없어 캘린더에서 제거했습니다':'✓ 저장되었습니다'));
+    const _sid=await syncSchedule(id,d,prevSchedId,isNew);
+    if(_sid===null&&HHC_EMB&&!thenSend)return id;                 // 일정 반영 실패 → 창을 남겨 다시 저장할 수 있게
+    if(HHC_EMB)_close();
+    if(_sid!==null){
+      const _ctLb=(d.kind==='curtain')?'🧺 커튼 재설치':'🛠 수리';
+      toast(d.visit_date
+        ? (hadDate&&prevSchedId?'✓ 저장 — 캘린더 일정도 수정되었습니다':'✓ 저장 — 캘린더에 '+_ctLb+' 일정으로 등록했습니다')
+        : (prevSchedId?'✓ 저장 — 방문 예정일이 없어 캘린더에서 제거했습니다':'✓ 저장되었습니다'));
+    }
     if(thenSend)openSend(id,isNew?(d.kind==='curtain'?1:7):undefined);   // 새로 등록한 건은 📥 접수 안내 (진행 안내장 포함)
     return id;
   }catch(e){toast('저장 실패: '+e.message);return null;}
@@ -2074,8 +2127,9 @@ const HHC_EMB=HHC_QP.get('embed')==='1';
 let _embHold=false;
 function hhcEmbDone(){
   if(!HHC_EMB)return;
-  let n=0;
+  let n=0,w=0;
   (function chk(){
+    if(_saving&&w++<75){setTimeout(chk,200);return;}  // 저장 중 → 일정 반영이 끝날 때까지 최대 15초 대기
     const open=document.querySelector('#mm-mask.open,#sd-mask.open');
     if(open&&_embHold&&document.getElementById('mm-mask').classList.contains('open'))_embHold=false;   // 저장 실패 → 창이 그대로 남음
     if(open)return;                                   // 다른 창(발송)이 열렸으면 기다리지 않고 끝
