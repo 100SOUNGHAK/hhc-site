@@ -3196,7 +3196,7 @@ function _adjNorm(src,base){
   var live=src===undefined;
   var a=(src&&src.length)?src:(live?adjusts:[]);
   if(base==null&&live)base=_adjSubOf(lineItems);
-  return (a||[]).map(function(x){
+  var rows=(a||[]).map(function(x){
     var sign=(parseFloat(x&&x.sign)||1)<0?-1:1;
     var isP=_adjIsPct(x),pct=Math.abs(parseFloat(x&&x.pct)||0);
     var amt=Math.abs(parseFloat(x&&x.amt)||0);
@@ -3210,6 +3210,22 @@ function _adjNorm(src,base){
     if(x&&x.pkgFree){o.pkgFree=x.pkgFree;o.fq=parseFloat(x.fq)||0;}
     return o;
   });
+  return live?_adjCap(rows):rows;   // 저장된 문서(src)는 저장된 금액 그대로 — 한도를 다시 계산하지 않음
+}
+// 한 품목의 할인 합계는 그 품목 금액을 넘지 않게 (2026-12-30) — 🎁 패키지 무상 줄을 먼저 빼고, 남은 금액 안에서 나머지 할인을 순서대로
+//   작성 중인 화면에서만 · 줄 순서·개수와 adjusts 의 원래 값은 그대로 · 잘린 금액은 cut 에 (안내용, 저장 안 함)
+function _adjCap(rows){
+  var left={},dc=rows.filter(function(x){return x.li&&x.sign<0;});
+  dc.forEach(function(x){
+    if(left[x.li]===undefined){var b=_adjLiAmt(x.li);left[x.li]=b==null?null:_adjR2(b);}
+    if(x.pkgFree&&left[x.li]!=null)left[x.li]=Math.max(0,_adjR2(left[x.li]-x.amt));
+  });
+  dc.forEach(function(x){
+    var m=left[x.li];if(x.pkgFree||m==null)return;
+    if(x.amt>m+0.0001){x.cut=_adjR2(x.amt-m);x.amt=m;x.val=-m;}
+    left[x.li]=Math.max(0,_adjR2(m-x.amt));
+  });
+  return rows;
 }
 // 같은 할인명(같은 + / −)은 합계 표시에서 한 줄로 합칩니다 — % 가 모두 같으면 % 표시 유지, 다르면 금액만
 function _adjGroup(rows){
@@ -3238,7 +3254,7 @@ function renderAdjusts(){
         '<input type="number" value="'+(isP?(Math.abs(parseFloat(a.pct)||0)||''):(Math.abs(parseFloat(a.amt)||0)))+'" min="0" step="'+(isP?'1':'0.5')+'" placeholder="'+(isP?'%':'금액')+'" oninput="onAdjAmt('+i+',this.value)"></div>'+
       '<button type="button" class="adjp-st'+(_adjpHas(a.name)?' on':'')+'" onclick="adjpStar('+i+')" title="'+(_adjpHas(a.name)?'자주 쓰는 항목에 저장됨 (눌러서 수정)':'자주 쓰는 항목으로 저장')+'">'+(_adjpHas(a.name)?'★':'☆')+'</button>'+
       '<button type="button" class="ld" onclick="rmAdjust('+i+')" title="삭제">×</button>'+
-    '</div>'+adjTargetHtml(a,i)+(isP?'<div class="adj-ph" id="adj-ph-'+i+'"></div>':'');
+    '</div>'+adjTargetHtml(a,i)+'<div class="adj-ph" id="adj-ph-'+i+'"'+(isP?'':' style="display:none"')+'></div>';
   }).join(''):'<div style="font-size:11.5px;color:var(--gray);padding:2px 0 8px">추가·차감할 항목이 있으면 아래 버튼으로 추가하세요</div>';
   adjCalcRefresh();
   renderAdjPresets();
@@ -3248,8 +3264,10 @@ function adjCalcRefresh(){
   var base=_adjSubOf(lineItems),rows=_adjNorm(undefined,base);
   rows.forEach(function(r,i){
     var h=$('adj-ph-'+i);if(!h)return;
+    var ct=r.cut>0.005?'⚠ 품목 금액을 넘는 <b>'+fmtAmt(r.cut)+'</b> 은 빼지 않았습니다':'';
+    if(r.unit!=='pct'){h.innerHTML=ct;h.style.display=ct?'':'none';return;}   // RM 줄은 잘렸을 때만 안내
     var bb=r.li?_adjBaseOf(r):base;
-    h.innerHTML='= '+(r.sign<0?'− ':'+ ')+'<b>'+fmtAmt(r.amt)+'</b> <span>· '+(r.li?('「'+ivxEsc(r.liName||'품목')+'」 '):'서비스 소계 ')+fmtAmt(bb)+'의 '+(Math.round((r.pct||0)*100)/100)+'%</span>';
+    h.innerHTML='= '+(r.sign<0?'− ':'+ ')+'<b>'+fmtAmt(r.amt)+'</b> <span>· '+(r.li?('「'+ivxEsc(r.liName||'품목')+'」 '):'서비스 소계 ')+fmtAmt(bb)+'의 '+(Math.round((r.pct||0)*100)/100)+'%</span>'+(ct?'<br>'+ct:'');
   });
   var s=$('adj-sum-lbl'),tv=rows.filter(function(x){return x.amt>0.005;}).reduce(function(a,x){return a+x.val;},0);
   if(s)s.textContent=Math.abs(tv)>0.005?((tv<0?'합계 -':'합계 +')+fmtAmt(Math.abs(tv))):'';
@@ -4537,7 +4555,7 @@ function calcTotals(inv){
       if(l.discType==='pct'){r.unit='pct';r.pct=Math.min(100,dv);r.amt=0;}else r.amt=dv;
       l.discVal=0;l.disc=0;l.discType='pct';adjusts.push(r);_mv=true;
     });
-    if(_mv){try{renderAdjusts();}catch(e){}}
+    if(_mv){try{renderAdjusts();pkfRender();}catch(e){}}
   }
   var items=inv?inv.items:lineItems;
   var cur=inv?inv.currency:getCur();
@@ -6872,6 +6890,13 @@ function pkfSync(){
   }finally{_pkfSyncing=false;}
   pkfRender();
 }
+// 무상으로 이미 빠진 품목에 걸린 다른 할인 중 빼지 않은 금액 안내 (같은 할인명은 한 줄)
+function pkfCutHtml(k){
+  var R=_adjNorm(undefined),fr={},g={},o=[];
+  R.forEach(function(x){if(x.pkgFree===k)fr[x.li]=1;});
+  R.forEach(function(x){if(!(x.cut>0.005)||!fr[x.li])return;var n=x.name||'할인';if(!g[n]){g[n]={cut:0,amt:0};o.push(n);}g[n].cut+=x.cut;g[n].amt+=x.amt;});
+  return o.map(function(n){return '<div class="pkf-w">⚠ 다른 할인 「'+ivxEsc(n)+'」 '+(g[n].amt>0.005?'중 ':'')+fmtAmt(_adjR2(g[n].cut))+' 은 이미 무상이라 빼지 않았습니다.</div>';}).join('');
+}
 function pkfRender(){
   var box=$('pkf-box');if(!box)return;
   var ks=['ceiling','bulb'].filter(function(k){return pkfCartQ(k)>0;});
@@ -6904,6 +6929,7 @@ function pkfRender(){
       '<div class="pkf-stp"><button type="button" '+((!on||f<=0)?'disabled':'')+' onclick="pkfStep(\''+k+'\',-1)">−</button><span>'+f+'</span>'+
       '<button type="button" '+((!on||f>=m)?'disabled':'')+' onclick="pkfStep(\''+k+'\',1)">+</button></div></div>';
     if(on&&q>inf.cap)h+='<div class="pkf-w">⚠ '+(inf.unlimited?'1회 최대 '+inf.per+N.u+'를 넘어 ':'잔량이 부족해 ')+(q-inf.cap)+N.u+'는 정상가로 청구됩니다.</div>';
+    h+=pkfCutHtml(k);
     if(inf.imported)h+='<div class="pkf-s">ℹ 이 인보이스는 이미 계약서 이용내역에 반영되어 있습니다 — 무상 수량을 바꿔 저장하면 계약내역 미리보기에서 함께 고칠 수 있습니다.</div>';
     h+='</div>';
   });
