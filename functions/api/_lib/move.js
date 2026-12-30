@@ -102,7 +102,8 @@ export async function custMove(env, job, kind, x, url, key){
     const k = 'trk-' + key + '-' + s.c;
     if (!(await once(env, k))) return;
     const lang = s.lang === 'en' ? 'en' : 'ko', m = CUST_MSG[kind][lang](x || {});
-    try { const st = await sendPush({ endpoint: s.endpoint, keys: s.keys }, { kind: 'cust', title: m.title, body: m.body, url, tag: 'hhc-trk-' + key }, priv); if (st >= 200 && st < 300) sent++; } catch (e) {}
+    const u = /^\/track\?/.test(url || '') ? url + '&lang=' + lang : url;   // 알림과 같은 언어의 화면으로 (2026-12-30)
+    try { const st = await sendPush({ endpoint: s.endpoint, keys: s.keys }, { kind: 'cust', title: m.title, body: m.body, url: u, tag: 'hhc-trk-' + key }, priv); if (st >= 200 && st < 300) sent++; } catch (e) {}
   }));
   await trace(env, { st: 'cust-' + kind, devs: devs.length, sent });
   return { sent, devs: devs.length };
