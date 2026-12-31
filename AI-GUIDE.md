@@ -2,7 +2,7 @@
 
 > 이 문서를 ChatGPT 등 다른 AI에게 그대로 붙여넣으면, 이 프로젝트의 구조와 규칙을
 > 이해한 상태에서 작업을 시작할 수 있습니다. **여기 적힌 규칙을 어기는 수정은
-> 실서비스 화면을 깨뜨립니다.** 마지막 갱신: 2026-12-30
+> 실서비스 화면을 깨뜨립니다.** 마지막 갱신: 2026-12-31
 
 ---
 
@@ -46,6 +46,7 @@
 | `home.html` | **현재 홈페이지.** 가격정보 섹션 앵커는 `#pricing` |
 | `event.html` | **이달의 이벤트 안내장 (자동).** 관리자 화면 promo-admin에서 공개한 이번 달 프로모션을 그대로 그린다. 고객에게는 항상 `/event` 하나만 보내면 된다. 없으면 상시 혜택 안내 |
 | `draw.html` | **🎯 이벤트 룰렛 (2026-12-13).** `/draw` 진행 중 이벤트(링크 참여 = 이름+전화) · `/draw?e=ID&c=고객ID` 마이페이지 고객 참여 · `/draw?w=당첨ID` 당첨 1건 상세(발송 메시지 링크). 당첨은 서버 `functions/api/draw.js` 가 Firestore 트랜잭션으로 정함(수량·1인 횟수 보장). 마이페이지에는 `/api/my` 의 `draws`·`drawEv` 로 참여 카드·당첨 내역이 나온다. 공유 그림 `og-draw.jpg` |
+| `gold-draw.html` | **👑 골드 이상 가입 축하 「황금 카드 뽑기」 (2026-12-31).** `/gold-draw?k=계약ID` 카드 9장 중 1장을 고객이 직접 뽑음(당첨은 서버 `functions/api/golddraw.js`) · k 없이 열면 행사 안내 · `?demo=1` 서버 없이 미리보기 · `&pv=1` 직원 확인용(눌러도 안 뽑힘). 룰렛(`draw.html`)과 다른 행사 |
 | `event-oct.html` | 10월 한정 특별가 고정 안내장 (보존용). 11월부터는 열면 `event.html`로 넘어간다 |
 | `service-info.html` | **예전 홈페이지.** 아직 저장소에 남아 있으나 어디서도 연결하지 않는다. 새 링크를 여기로 걸지 말 것 |
 | `membership.html` | 멤버십 패키지 안내장 (영문 og용 `membership-en.html`) |
@@ -67,6 +68,7 @@
 | `schedule-list-widget.html` | **일정 리스트 위젯.** 달력 없이 오늘 + 앞으로 2일만 리스트로. 위와 별개 앱 아이콘 |
 | `floorplan-admin.html` | **배치도 보관함 (직원앱 「청구 → 배치도」, 2026-12-24).** 보고서와 따로 콘도별 집 배치도를 만들고 고침. 동호수를 더해 두면 그 집의 새 점검·출장·수리·설치 보고서에 자동으로 들어감. 저장 자료는 `floorplans`(5장), 그림·만들기 창은 `hhc-floorplan.js` |
 | `draw-admin.html` | **🎯 추첨 이벤트 관리 (직원앱 「추첨 이벤트」 탭, 2026-12-13).** 이벤트(기간·참여 방식 my/link/both·1인 횟수·유효기간·공통 유의사항)와 상품(비중·총수량·혜택·조건·유의사항 한/영) 설정, 당첨 내역에서 왓츠앱·카톡(hhc-kkcard) 안내 발송·사용 처리·당첨 취소. 컬렉션 `draw_events`(서버만 `used` 를 고침) · `draw_wins` · `draw_entries`(중복 참여 막기). 당첨되면 관리자 앱에 푸시 알림 |
+| `golddraw-admin.html` | **👑 골드 가입 추첨 관리 (2026-12-31).** 「추첨 이벤트」 탭 맨 위 전환 버튼으로 들어감(권한 `draw`). 대상 계약 목록 · 초대 보내기 · 적립금 넣기/취소 · 당첨 취소 · 기간과 경품 설정. `?demo=1` 가짜 자료 |
 | `promo-admin.html` | **월별 프로모션 관리 (직원앱 「이벤트관리」 탭).** 달마다 할인 품목·최소 청구금액·안내문 입력 → 홈페이지 이벤트 영역 · 견적 계산기 · 의뢰신청서 계산기 · 전자명함 이벤트 줄 · `event.html` 에 한꺼번에 반영. 시작일·종료일에 맞춰 자동 노출/종료 |
 | `quote-admin.html` / `request-admin.html` / `memo-admin.html` / `coupon-admin.html` / `expense-admin.html` / `review-admin.html` | 견적·의뢰·메모(수리요청)·상품권·지출·리뷰 관리 |
 | `staffapp.html` | 직원용 허브 |
@@ -189,6 +191,7 @@ QR이 미리 그려진 SVG(`qrKo`, `qrEn`)로 코드에 박혀 있다. 주소 �
 `contracts`(name, package_id, amount_paid, usage_history JSON) · `coupons`(name 구매자, receiver, code, type: gift/discount, status) ·
 `bookings`(customer_name, booking_date/time, status: waiting/booked/confirmed · **deposit**=예약 없이 보낸 보증금 기록(예약 아님, booking_date 빈칸, deposit{}·dep_state 만 씀 — 예약 수·일정·「예약 아닌 나머지」 묶음에 넣지 말 것, 2026-12-28)) · `quotes` · `memos`(수리요청: name, req_date, visit_date, status: pending/contacted/done) ·
 `draw_events`(룰렛 이벤트 · 필드는 `functions/api/draw.js` 머리말. **읽을 때 반드시 `evNow` 를 거칠 것** — 예약 칸 `next`, 11장 2027 새해맞이) ·
+`gdraw_events`·`gdraw_wins`(골드 가입 추첨 — 필드는 `functions/api/_lib/gdraw.js` 머리말, 11장 12/31. 당첨 문서ID `{행사ID}_{계약ID 또는 joint_id}` 가 중복 참여를 막음) ·
 `schedules` · `settings/{points,kakao,insp_phrases}` ·
 `insp_follow`(출장점검·수리 처리 기록, 문서ID=보고서ID, fu{st: sent/skip, ch: W/K, lang, at, by}, rv{bk 예약ID, at, by}, updated_at. 관리자만 — 고객 창구 `functions/api` 에서 읽지 말 것, 2026-12-25) ·
 `floorplans`(집 배치도 보관함, 문서ID=콘도키(영문·숫자·한글만 대문자), name, plans{pid:{name, sqft, rooms[], off, pins?, outs?}}, units{동호수키:{pid, flip, pins, outs?}}. 네모가 아닌 방은 rooms 에 모양 글자 `s`(11장 「방 다각형」). 직접 넣은 벽·문·창문과 지운 벽은 글자 칸 `b`(11장 「벽·문·창문」·「벽 지우기·긴 문」). 방과 핀의 `f` = 층(없으면 1층, 0 지하, 2, 3, 9 다락 — `HHCFloor.FK/FE`). 핀의 `k` = 에어컨 종류(`wall` 벽걸이형·`duct` 매립천정형·`cas` 천정형, `HHCFloor.KIND`), 직원이 정한 핀에만 있고 없으면 벽걸이형. `outs` = 실외기 `[{x, y, f?, m? 멀티면 true, ac? 연결된 에어컨의 설치 위치 이름[], up? 앞 칸 위에 쌓였으면 true}]`(있을 때만, 11장 「실외기 놓기」). 관리자 화면만 읽고 씀.
@@ -350,12 +353,18 @@ QR이 미리 그려진 SVG(`qrKo`, `qrEn`)로 코드에 박혀 있다. 주소 �
 - 사장님 안내: 압축을 푼 뒤 **폴더가 아니라 파일들을 선택해서** GitHub에 올린다.
   zip 파일 자체를 올리지 않는다.
 
-## 11. 최근 완료된 주요 작업 (마지막 정리 2026-12-28)
+## 11. 최근 완료된 주요 작업 (마지막 정리 2026-12-31)
 
 > 위에서부터 최신순. 자세한 내용은 `git log` 를 볼 것. 8~10월 작업은 대부분 파일 업로드로 올라가
 > 커밋 기록에 설명이 없다(10월 프로모션은 13장).
 
-### 2026-12 (12/01~12/29)
+### 2026-12 (12/01~12/31)
+
+**골드 이상 가입 축하 「황금 카드 뽑기」 (12/31)** — 골드·다이아몬드·티타늄·스페셜(매장용 포함) 계약 1건당 1회, 보너스 적립금 추첨. 관리자가 행사를 만들어 「공개」해야 시작됨(없으면 모든 화면에서 안 보임).
+· 자격 규칙은 `functions/api/_lib/gdraw.js` `whyNot` 과 `golddraw-admin.html` `gdWhy` **두 곳을 같이** 고칠 것. 계약일이 행사 기간 안 · 양도양수 제외 · 갱신은 설정 · 공동계약은 대표(`joint_seq` 1)만 · 종료 뒤 `grace` 일까지 뽑기.
+· 당첨금은 자동 적립이 아니라 관리자가 입금 확인 뒤 「적립금 넣기」 → `contracts.usage_history` 에 `carryover` 한 줄(`gd_win`=당첨ID). `special_bonus_credit` 은 계약서 저장·공동계약 배분이 덮어쓰므로 쓰지 말 것. `admin.html` `usageMergeRemote` 가 열어 둔 계약서에도 이 줄을 받음. `carry` 에 이미 들어 있으니 잔액에 또 더하지 말 것(`ncBalance().gd` 는 나눠 보여 주는 용도).
+· 보이는 곳: `welcome.html`(히어로 아래) · `my.html`(`/api/my` 의 `gdraw`) · `membership.html` `#mbGd`(`?gd_demo=1` 미리보기). 연말·새해 룰렛(`draw_*`)과 서로 읽지 않음.
+· 링크 그림 `og-gold-draw.jpg`·`-en` 과 링크 설명에 「최대 RM 1,000」이 적혀 있어 최고 경품을 바꾸면 함께 바꿀 것.
 
 **메모장 일정 = 메모 1건에 1건 (12/29)** — 고객관리에서 등록한 수리요청의 시간을 바꾸면 일정이 둘로 생기던 오류 고침. `memo-admin.html` `syncSchedule`: `schedules.memo_id` 가 기준, 일정 만들기와 `memos.schedule_id` 기록은 `writeBatch` 한 묶음으로. 같은 `memo_id` 일정이 둘 이상이면 다시 저장할 때 하나만 남김(다른 칸은 보존, `booking_id` 있는 것·조회 실패 때는 지우지 않음).
 · 고객관리 안(`embed=1`)에서는 **일정 반영이 끝난 뒤에** 창을 닫을 것 — 닫는 순간 화면이 사라져 뒤의 저장이 끊김. 저장 중에는 저장 버튼 잠금(`_saving`).

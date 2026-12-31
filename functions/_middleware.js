@@ -55,6 +55,7 @@ export const EN = {
   'home':      ['og-home-en.jpg', 'Happy Home Care | Air-con & Appliance Cleaning Specialists – HAPPY WORKS SERVICES', 'Professional air-con and home appliance cleaning, installation and repair by HAPPY WORKS SERVICES SDN. BHD., a registered Malaysian company.'],
   // 나머지 안내 화면 (2026-12-26) — 할인율·금액은 관리자 화면에서 바뀔 수 있어 되도록 적지 않음
   'draw':      ['og-draw-en.jpg', '🎯 Happy Home Care Lucky Wheel — every slot wins!', 'Spin the wheel for service discounts and free services. Use your prize coupon when you book.'],   // e= 가 있으면 위의 drawMeta 가 먼저
+  'gold-draw': ['og-gold-draw-en.jpg', 'Gold & Above Welcome Lucky Card | Happy Home Care', 'Pick one gold card and receive up to RM 1,000 in membership credit. Every card wins.'],   // 👑 골드 이상 가입 추첨 (2027-01)
   'xmas-event': ['og-draw-xmas-en.jpg', '🎄 Happy Home Care Year-End Lucky Spin — every spin wins', 'Our year-end & Christmas thank-you event. Once your service payment is completed, we send your Lucky Spin link by WhatsApp. See the prizes and how to join.'],
   'newyear-event': ['og-draw-ny-en.jpg', '🌅 Happy Home Care 2027 New Year Lucky Spin — every spin wins', 'Our New Year thank-you event. Once your service payment is completed, we send your Lucky Spin link by WhatsApp. See the prizes and how to join.'],
   'curtain':   ['og-curtain-en.jpg', 'More than just a steam spray — 3-step on-site curtain wash | Happy Home Care', 'Hot-steam pre-treatment, special detergent, then a wet main wash with hot water and steam. Your curtains stay up and we finish the same day.'],

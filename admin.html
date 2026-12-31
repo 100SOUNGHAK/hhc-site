@@ -5287,19 +5287,22 @@ async function saveContract(){
 }
 
 // ── 🧾 이 계약서를 열어 둔 사이 인보이스 작성 화면에서 「계약내역 반영」을 확정한 줄 받기 (2026-12-24) ──
-//  안 받으면 여기서 저장할 때 예전 목록으로 덮어써 차감 기록이 사라짐. 인보이스가 연결된 줄(inv_id)만,
+//  안 받으면 여기서 저장할 때 예전 목록으로 덮어써 차감 기록이 사라짐. 인보이스가 연결된 줄(inv_id)과 추첨 당첨 적립 줄(gd_win)만,
 //  직전에 받은 서버 내용과 비교해 새로 생기거나 바뀐 것만 반영 — 이 화면에서 고친 줄은 건드리지 않음.
 function usageMergeRemote(prev,now){
   if(!prev||!now||prev.usage_history===now.usage_history)return;
   const old=jtHist(prev),S=JSON.stringify;let ch=0;
   jtHist(now).forEach(u=>{
-    if(!u||!u.inv_id||u.id==null)return;
+    if(!u||!(u.inv_id||u.gd_win)||u.id==null)return;
     const o=old.find(x=>String(x.id)===String(u.id));
     if(o&&S(o)===S(u))return;
     const i=currentUsageHistory.findIndex(x=>String(x.id)===String(u.id));
     if(i>=0){if(o&&S(currentUsageHistory[i])===S(o)){currentUsageHistory[i]=u;ch++;}}
-    else if(!o&&!currentUsageHistory.some(x=>String(x.inv_id||'')===String(u.inv_id))){currentUsageHistory.push(u);ch++;}
+    else if(!o&&!currentUsageHistory.some(x=>u.gd_win?x.gd_win===u.gd_win:String(x.inv_id||'')===String(u.inv_id))){currentUsageHistory.push(u);ch++;}
   });
+  // 👑 골드 가입 추첨 화면에서 「적립 취소」로 빠진 줄(gd_win)은 여기서도 뺌 — 안 빼면 저장할 때 되살아남 (2027-01)
+  const gone=old.filter(o=>o&&o.gd_win&&!jtHist(now).some(u=>u&&u.gd_win===o.gd_win)).map(o=>o.gd_win);
+  if(gone.length){const n=currentUsageHistory.length;currentUsageHistory=currentUsageHistory.filter(x=>!(x&&x.gd_win&&gone.includes(x.gd_win)));if(currentUsageHistory.length!==n)ch++;}
   if(ch)renderUsage();
 }
 
@@ -5568,7 +5571,7 @@ const NC_TXT={
     effect:'패키지는 적립금액 결제 확인 즉시 계약 효력이 발생하며, 계약서 첨부파일의 해당 규정에 동의한 것으로 간주합니다. 효력 발생 후에는 환불 및 환급이 불가합니다. 단, 불가피한 사유(귀국, 타 국가로 이주하는 경우)로 사전에 당사에 통보하는 경우 남은 잔액을 양도하거나 당사의 전자상품권으로 전환 발행할 수 있습니다.',
     effect3:' 일부 양도도 가능합니다.',
     ben_none:'해당 혜택 없음',
-    bal_eyebrow:'사용가능 잔액',bal_total:'총 사용가능',bal_used:'이용금액',bal_disc:'할인금액',bal_carry:'이월금액',
+    bal_eyebrow:'사용가능 잔액',bal_total:'총 사용가능',bal_used:'이용금액',bal_disc:'할인금액',bal_carry:'이월금액',bal_gd:'추첨 적립금',
     used_of:'사용',remain_of:'잔여',
     usage_title:'서비스 이용내역',th_date:'일자',th_desc:'이용 내역',th_amt:'금액',th_bal:'잔액',
     usage_empty:'아직 이용내역이 없습니다.',
@@ -5609,7 +5612,7 @@ const NC_TXT={
     effect:'The package takes effect as soon as payment is confirmed, and you are deemed to have agreed to the relevant provisions set out in the contract attachment. Once in effect, it cannot be refunded. However, with prior notice to us for unavoidable reasons (returning to your home country or relocating to another country), the remaining balance may be transferred or converted into our electronic gift voucher.',
     effect3:' Partial transfer is also possible.',
     ben_none:'No applicable benefits',
-    bal_eyebrow:'Available Balance',bal_total:'Total',bal_used:'Used',bal_disc:'Discount',bal_carry:'Carryover',
+    bal_eyebrow:'Available Balance',bal_total:'Total',bal_used:'Used',bal_disc:'Discount',bal_carry:'Carryover',bal_gd:'Draw prize',
     used_of:'Used',remain_of:'Remaining',
     usage_title:'Service Usage History',th_date:'Date',th_desc:'Description',th_amt:'Amount',th_bal:'Balance',
     usage_empty:'No usage history yet.',
@@ -5721,7 +5724,7 @@ function ncUsageRow(u,net,bal,isEn,T,fmt){
     (r.date?' <span class="num">'+ncEsc(r.date)+'</span>':'')+' <span class="go">\u2197</span></a>').join('');
   return '<div class="tl2-item">'+ncDayChip(u.date,isEn)+
     '<div class="tl2-list">'+list+adj+invHtml+inspHtml+'</div>'+
-    '<div class="tl2-money"><div class="tl2-amt">- RM '+fmt(net)+'</div>'+
+    '<div class="tl2-money"><div class="tl2-amt">'+(u.gd_win&&net===0?'+ RM '+fmt(u.carryover):'- RM '+fmt(net))+'</div>'+
     '<div class="tl2-balbox"><div class="tl2-ballb">'+T.th_bal+'</div><div class="tl2-balv">RM '+fmt(bal)+'</div></div></div></div>';
 }
 function ncBalance(c){
@@ -5731,7 +5734,8 @@ function ncBalance(c){
   const used=h.reduce((s,u)=>s+(parseFloat(u.amount)||0),0);
   const disc=h.reduce((s,u)=>s+(parseFloat(u.discount)||0),0);
   const carry=h.reduce((s,u)=>s+(parseFloat(u.carryover)||0),0);
-  return {paid,bonus,spec,total,used,disc,carry,remain:total-used+disc+carry,history:h};
+  const gd=h.reduce((s,u)=>s+(u&&u.gd_win?(parseFloat(u.carryover)||0):0),0);   // 👑 가입 추첨 당첨 적립금 — carry 에 이미 들어 있음 (이월과 나눠 보여 주는 용도 · 2027-01)
+  return {paid,bonus,spec,total,used,disc,carry,gd,remain:total-used+disc+carry,history:h};
 }
 // ── 공용 한→영 번역 헬퍼 (모듈 최상단 — 어느 스코프에서도 호출 가능) ──
 async function gTranslateKoToEn(text){
@@ -6031,10 +6035,10 @@ function buildContractDocHX(c,L,mode,id){
     var _fL2=freeList(c.package_id,(typeof c.benefits==='string'?(function(){try{return JSON.parse(c.benefits||'{}');}catch(e){return {};}})():(c.benefits||{})),_fH2);
     if(b.history.length){
       var ordered=b.history.slice().sort(function(a,z){return String(a.date||'').localeCompare(String(z.date||''));});
-      var run=b.total+b.carry;
+      var run=b.total+b.carry-b.gd;   // 추첨 당첨 적립금은 받은 줄에서 더함
       ordered.forEach(function(u){
         var amt=parseFloat(u.amount)||0,dsc=parseFloat(u.discount)||0,cry=parseFloat(u.carryover)||0;
-        run=run-amt+dsc;
+        run=run-amt+dsc+(u.gd_win?cry:0);
         var pd=ncParseDesc((isEn&&u.desc_en)?u.desc_en:u.desc);
         var nm=pd.items.length?pd.items.map(function(it){return E((it.cat?it.cat+' · ':'')+(it.name||'')+(it.qty?' ('+it.qty+')':''));}).join('<br>'):E(pd.raw||'—');
         var sub=[];
@@ -6055,7 +6059,8 @@ function buildContractDocHX(c,L,mode,id){
   }
   // 잔액 요약
   var sr=[[X('총 계약금액','Total Contract Amount'),'RM '+fmt(avail)],[X('사용한 금액','Used'),'− RM '+fmt(usedAmt)]];
-  if(b.carry>0)sr.splice(1,0,[X('이월금액 포함','incl. Carryover'),'RM '+fmt(b.carry),'s']);
+  if(b.gd>0)sr.splice(1,0,[X('추첨 당첨 적립금 포함','incl. Draw Prize Credit'),'RM '+fmt(b.gd),'s']);
+  if(b.carry-b.gd>0.004)sr.splice(1,0,[X('이월금액 포함','incl. Carryover'),'RM '+fmt(b.carry-b.gd),'s']);
   blocks.push(H.sums(sr,[X('잔여금액','REMAINING BALANCE'),'RM '+fmt(b.remain)]));
   if(showUsage)blocks.push(H.notes([{t:X('안내','Note'),x:E(T.note),cls:'w'}]));
   var word=mode==='usage'?'STATEMENT':'CONTRACT';
@@ -6110,7 +6115,8 @@ function buildCustomerAppHTML(c,L,mode,id){
        '<div><div class="k">'+(isEn?'Used':'사용한 금액')+'</div><div class="v">'+fmt(usedAmt)+'</div></div>'+
        '<div><div class="k">'+(isEn?'Visits':'이용 횟수')+'</div><div class="v">'+_useN+(isEn?'':'회')+'</div></div>'+
      '</div>'+
-     (b.carry>0?'<div class="mbh-cry">'+(isEn?'Includes carryover RM ':'이월금액 RM ')+fmt(b.carry)+(isEn?'':' 포함')+'</div>':'')+
+     (b.carry-b.gd>0.004?'<div class="mbh-cry">'+(isEn?'Includes carryover RM ':'이월금액 RM ')+fmt(b.carry-b.gd)+(isEn?'':' 포함')+'</div>':'')+
+     (b.gd>0?'<div class="mbh-cry">'+(isEn?'Includes draw prize credit RM ':'추첨 당첨 적립금 RM ')+fmt(b.gd)+(isEn?'':' 포함')+'</div>':'')+
      '</div>';
   // ── 🎁 무상 혜택 이용 현황 (2026-11-16)
   var _fA=_fL.filter(function(f){return !f.none;});
@@ -6251,10 +6257,10 @@ function buildCustomerAppHTML(c,L,mode,id){
     var body='';
     if(b.history.length){
       var ordered=b.history.slice().sort(function(a,z){return String(a.date||'').localeCompare(String(z.date||''));});
-      var run=b.total+b.carry;
+      var run=b.total+b.carry-b.gd;   // 추첨 당첨 적립금은 받은 줄에서 더함
       var built=ordered.map(function(u){
         var amt=parseFloat(u.amount)||0,dsc=parseFloat(u.discount)||0,cry=parseFloat(u.carryover)||0;
-        run=run-amt+dsc;
+        run=run-amt+dsc+(u.gd_win?cry:0);
         return {u:u,net:amt-dsc,dsc:dsc,cry:cry,bal:run};
       });
       built.reverse();
@@ -6291,7 +6297,7 @@ function buildCustomerAppHTML(c,L,mode,id){
         var money=(r.cry>0&&r.net===0)?'<div class="mbl-amt pl">+'+fmt(r.cry)+'</div>':((r.net===0&&freeAnyQty(u))?'<div class="mbl-amt fr">'+(isEn?'Free':'무상')+'</div>':'<div class="mbl-amt">−'+fmt(r.net)+'</div>');
         var _fs=freeAnyQty(u)?freeSnap(_fH,u,_fL):{};
         var _frH=Object.keys(_fs).map(function(k){return '<div>'+freeSnapTxt(k,_fs[k],isEn)+'</div>';}).join('');
-        var isNew=firstSvc; if(firstSvc){firstSvc=false;lastSvc={m:m,wd:wd};}
+        var isNew=firstSvc&&!u.gd_win; if(isNew){firstSvc=false;lastSvc={m:m,wd:wd};}
         body+='<div class="mbl-it'+(isNew?' new':'')+'">'+day+'<div class="mbl-mid">'+
           ((cat||isNew)?'<div class="mbl-cat">'+(isNew?'<em>'+(isEn?'Latest':'최근')+'</em>':'')+ncEsc(cat)+'</div>':'')+
           '<div class="mbl-nm">'+ncEsc(nm)+'</div>'+
@@ -6353,7 +6359,7 @@ function buildCustomerHTML(c,L,mode){
         '<div class="hb-stat"><div class="hb-stat-lbl">'+T.bal_total+'</div><div class="hb-stat-val">RM '+fmt(b.total)+'</div></div>'+
         '<div class="hb-stat"><div class="hb-stat-lbl">'+T.bal_used+'</div><div class="hb-stat-val hb-neg">- '+fmt(b.used)+'</div></div>'+
         '<div class="hb-stat"><div class="hb-stat-lbl">'+T.bal_disc+'</div><div class="hb-stat-val hb-pos">+ '+fmt(b.disc)+'</div></div>'+
-        '<div class="hb-stat"><div class="hb-stat-lbl">'+T.bal_carry+'</div><div class="hb-stat-val hb-acc">+ '+fmt(b.carry)+'</div></div>'+
+        '<div class="hb-stat"><div class="hb-stat-lbl">'+T.bal_carry+(b.gd>0?' · '+T.bal_gd:'')+'</div><div class="hb-stat-val hb-acc">+ '+fmt(b.carry)+'</div></div>'+
       '</div></div>';
   }
   let n=0;
@@ -8811,7 +8817,7 @@ function buildContractLiteHTML(c,L){
   html+='<div class="l-bal"><span>'+T.bal_total+' <b>RM '+fmt(b.total)+'</b></span>'
     +'<span>'+T.bal_used+' <b>- '+fmt(b.used)+'</b></span>'
     +'<span>'+T.bal_disc+' <b>+ '+fmt(b.disc)+'</b></span>'
-    +'<span>'+T.bal_carry+' <b>+ '+fmt(b.carry)+'</b></span>'
+    +'<span>'+T.bal_carry+' <b>+ '+fmt(b.carry-b.gd)+'</b></span>'+(b.gd>0?'<span>'+T.bal_gd+' <b>+ '+fmt(b.gd)+'</b></span>':'')
     +'<span class="l-remain">'+T.bal_eyebrow+' <b>RM '+fmt(b.remain)+'</b></span></div>';
   html+='<table class="l-amt"><tbody><tr>'
     +'<td>'+T.paid+'<b>RM '+fmt(b.paid)+'</b></td>'
@@ -8852,7 +8858,7 @@ function buildUsageLiteHTML(c,L){
   html+='<div class="l-bal"><span>'+T.bal_total+' <b>RM '+fmt(b.total)+'</b></span>'
     +'<span>'+T.bal_used+' <b>- '+fmt(b.used)+'</b></span>'
     +'<span>'+T.bal_disc+' <b>+ '+fmt(b.disc)+'</b></span>'
-    +'<span>'+T.bal_carry+' <b>+ '+fmt(b.carry)+'</b></span>'
+    +'<span>'+T.bal_carry+' <b>+ '+fmt(b.carry-b.gd)+'</b></span>'+(b.gd>0?'<span>'+T.bal_gd+' <b>+ '+fmt(b.gd)+'</b></span>':'')
     +'<span class="l-remain">'+T.bal_eyebrow+' <b>RM '+fmt(b.remain)+'</b></span></div>';
   let rows='';
   if(b.history.length){
@@ -8861,7 +8867,7 @@ function buildUsageLiteHTML(c,L){
     const built=ordered.map(u=>{const amt=parseFloat(u.amount)||0,dsc=parseFloat(u.discount)||0,cry=parseFloat(u.carryover)||0;const net=amt-dsc;run=run-amt+dsc+cry;return {u:u,net:net,bal:run};});
     built.reverse();
     built.sort((a,b)=>(isMemberEntry(a.u)?1:0)-(isMemberEntry(b.u)?1:0));   // 회원제상품 항목은 항상 최하단
-    rows=built.map(function(r){const desc=(isEn&&r.u.desc_en)?r.u.desc_en:r.u.desc;return '<tr><td>'+ncEsc(r.u.date||'')+'</td><td class="d">'+ncEsc(ncStripCode(desc)||'—')+'</td><td class="r">- RM '+fmt(r.net)+'</td><td class="r">RM '+fmt(r.bal)+'</td></tr>';}).join('');
+    rows=built.map(function(r){const desc=(isEn&&r.u.desc_en)?r.u.desc_en:r.u.desc;return '<tr><td>'+ncEsc(r.u.date||'')+'</td><td class="d">'+ncEsc(ncStripCode(desc)||'—')+'</td><td class="r">'+(r.u.gd_win&&r.net===0?'+ RM '+fmt(r.u.carryover):'- RM '+fmt(r.net))+'</td><td class="r">RM '+fmt(r.bal)+'</td></tr>';}).join('');
   }else{
     rows='<tr><td colspan="4" class="empty">'+ncEsc(T.usage_empty)+'</td></tr>';
   }

@@ -13,6 +13,7 @@ import { refCfg, ensureRefCode, maskName } from './_lib/ref.js';
 import { gateMy, makeHk } from './_lib/myauth.js';
 import { maskXfer } from './_lib/xfermask.js';
 import { evNow } from './_lib/evnow.js';   // 🌅 룰렛 이벤트 예약 전환 (2026-12-28)
+import { stateOf, winIds, whyNot, isRep, pubEvent } from './_lib/gdraw.js';   // 👑 골드 이상 가입 추첨 (2027-01)
 
 const PICK = {   // 각 문서에서 고객명·전화를 읽는 자리
   invoices:    x => [x.customer && x.customer.name, x.customer && x.customer.phone],
@@ -151,6 +152,8 @@ export async function onRequestGet(context){
     delete m.ref_code;
     // 🎯 이벤트 추첨 (2026-12-13) — 이 고객의 당첨 내역 + 지금 참여할 수 있는 이벤트. 실패해도 마이페이지는 그대로 열림
     const dr = await drawsFor(env, CID, mp).catch(() => ({ wins: [], ev: null }));
+    // 👑 골드 이상 가입 추첨 (2027-01) — 이미 읽은 내 계약으로만 판정. 실패해도 마이페이지는 그대로 열림
+    const gdraw = want.contracts ? await gdrawFor(env, cts0).catch(() => null) : null;
     const out = {
       ok: true,
       auth: gate.mode,
@@ -174,11 +177,27 @@ export async function onRequestGet(context){
                      .sort((a, b) => String(b.submitted_at).localeCompare(String(a.submitted_at))),
       draws:       dr.wins,
       drawEv:      dr.ev,
+      gdraw,
     };
     return json(out);
   } catch (e) {
     return fail(e.message === 'env-missing' ? 'server-not-configured' : 'server-error', 500);
   }
+}
+
+// 👑 골드 이상 가입 추첨 — 뽑을 수 있는 계약(can) 또는 적립을 기다리는 당첨(won) 1건만. 대상이 될 계약이 없으면 조회하지 않음
+async function gdrawFor(env, cts){
+  const cand = (cts || []).filter(c => c && c.__id && isRep(c) && !['tier', 'transfer', 'ended'].includes(whyNot(null, c)));
+  if (!cand.length) return null;
+  const evs = await listAll(env, 'gdraw_events');
+  if (!evs.length) return null;
+  const wins = await batchGet(env, 'gdraw_wins', [...new Set(cand.flatMap(c => evs.flatMap(e => winIds(e.__id, c))))]);
+  const list = cand.map(c => { const ids = evs.flatMap(e => winIds(e.__id, c)); return { c, s: stateOf(evs, c, wins.filter(w => ids.includes(w.__id))) }; });
+  const x = list.find(y => y.s.me.can) || list.find(y => y.s.me.win && !y.s.me.win.credited);
+  if (!x) return null;
+  const e = pubEvent(x.s.ev) || {};
+  return { st: x.s.me.can ? 'can' : 'won', ct: x.c.__id, title_ko: e.title_ko || '', title_en: e.title_en || '', draw_to: e.draw_to || '',
+    top: Math.max(0, ...(e.prizes || []).filter(p => !p.out).map(p => p.amt)), amt: x.s.me.win ? x.s.me.win.amt : 0 };
 }
 
 // 🎯 이벤트 추첨 — 당첨 내역(고객번호 또는 전화번호 일치 · 취소 제외)과 참여 가능한 이벤트 (functions/api/draw.js 와 같은 규칙)
