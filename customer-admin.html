@@ -1976,7 +1976,7 @@ window.caQrCard=function(o){
 
 <script type="module">
 import { initializeApp } from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-app.js';
-import { getFirestore, collection, doc, getDoc, setDoc, addDoc, updateDoc, deleteDoc, getDocs, getDocsFromServer, onSnapshot, writeBatch, query, where, orderBy, limit, initializeFirestore, persistentLocalCache, persistentMultipleTabManager } from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js';
+import { getFirestore, collection, doc, getDoc, setDoc, addDoc, updateDoc, deleteDoc, getDocs, getDocsFromServer, onSnapshot, writeBatch, runTransaction, query, where, orderBy, limit, initializeFirestore, persistentLocalCache, persistentMultipleTabManager } from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js';
 // ⚡ 빠른 열기 : 데이터베이스 내용을 이 기기 안에 저장해 둡니다(IndexedDB).
 //    다음부터는 저장된 내용으로 화면을 먼저 그리고, 서버에서는 바뀐 부분만 받아 옵니다.
 //    (관리자 앱의 여러 화면이 같은 저장소를 함께 쓰므로 multi-tab 모드 · 저장소를 못 쓰는 환경에서는 예전 방식으로 동작)
@@ -2387,7 +2387,7 @@ const CA_KK_IMG={basic:'og-my.jpg',bill:'og-invoice.jpg',rebill:'og-invoice.jpg'
   bk:'og-booking.jpg',bkc:'og-confirmed.jpg',revisit:'og-booking.jpg',rq:'og-received.jpg',mmv:'og-confirmed.jpg',install:'og-app.jpg',
   rqf:'og-reqform.jpg',care3:'og-care.jpg',care6:'og-care.jpg',wp:'og-permit.jpg',evi:'og-voucher.jpg',pti:'og-points.jpg',
   pacc:'og-pay.jpg',vfee:'og-visitfee.jpg',ipr:'og-received-repair.jpg',ipv:'og-confirmed.jpg',fee:'og-fees.jpg',   // 점검 접수·점검 방문·추가비용 (2026-11-21)
-  mvo:'og-move.jpg',mem:'og-mem.jpg',rsc:'og-change.jpg',chg:'og-change.jpg',itm:'og-items.jpg',jnt:'og-joint.jpg',trf:'og-contract.jpg',rfr:'og-refer.jpg',tk:'og-thanks.jpg',cpk:'og-pickup.jpg',cpm:'og-pickup-mv.jpg',acs:'og-acset.jpg',est:'og-quote.jpg',drw:'og-draw.jpg'};   // 🧺 커튼 수거세탁 (2026-11-30)   // 🙏 작업 완료 감사 · 청구 (2026-11-25)
+  mvo:'og-move.jpg',mem:'og-mem.jpg',rsc:'og-change.jpg',chg:'og-change.jpg',itm:'og-items.jpg',jnt:'og-joint.jpg',trf:'og-contract.jpg',rfr:'og-refer.jpg',isk:'og-iskl.jpg',tk:'og-thanks.jpg',cpk:'og-pickup.jpg',cpm:'og-pickup-mv.jpg',acs:'og-acset.jpg',est:'og-quote.jpg',drw:'og-draw.jpg'};   // 🧺 커튼 수거세탁 (2026-11-30)   // 🙏 작업 완료 감사 · 청구 (2026-11-25)
 // 카드 제목 = 문구의 첫 *굵은 글씨* 줄(없으면 인사 다음 첫 줄) · 설명 = 그 아래 안내 줄(주소·서명 제외)
 function caKkAuto(m){
   if(window.hhcKkParse){const p=hhcKkParse(m);return {t:Array.from(p.title).slice(0,60).join(''),d:p.desc};}   // ✂️ 짧은 3줄 (hhc-kkcard.js · 2026-12-28) — 아래는 그 파일을 못 읽었을 때만
@@ -2405,6 +2405,7 @@ function caKkAuto(m){
 // 영어 발송은 영어 그림 — og-*-en.jpg (안내장 그림 멤버십·공동계약·이사 안내도 영어판 있음) (2026-11-21)
 // 💎 적립 안내는 적립 이름(문구)에 따라 — 불편 보상 · 지인 추천 보상 · 리뷰 감사 (2026-11-21)
 function caPtKind(m){const s=String(m||'');return /사과|불편|apolog/i.test(s)?'sorry':/추천|referr/i.test(s)?'referral':/리뷰|review/i.test(s)?'review':'';}
+// og-iskl.jpg 은 영문 그림 하나뿐 — 아래 목록에 넣지 않습니다 (-en 파일 없음 · 2027-01-01)
 const CA_KK_EN=/^og-(pt-sorry|pt-referral|pt-review|quote|invoice|contract|booking|my|voucher|pay|permit|visitfee|points|svcreport|received|paid|care|app|repair|reqform|confirmed|moveout|joint|membership|mem|move|fees|aftwork|received-repair|thanks|change|cancel|pickup|pickup-mv|items|acset|acdone|draw|draw-xmas|draw-ny)\.(jpg|png)$/;
 function caKkImg(tpl,m,en,hint){   // hint = 적립 안내의 적립 이름 (그림 고르기에만 씀)
   let f=CA_KK_IMG[tpl]||((typeof GDS!=='undefined'&&GDS[tpl])?(/^og-/.test(GDS[tpl].img||'')?GDS[tpl].img+(en?'-en':'')+'.jpg':'og-ac-guides.jpg'):'');   // 🖼 새 3D 안내장은 그 안내장 그림 (2026-12-02)
@@ -5980,6 +5981,29 @@ function refCfg(){
   const p=REF_RAW||{},num=(v,d)=>{const n=parseFloat(v);return isFinite(n)&&n>=0?Math.round(n):d;};
   return {on:p.ref_on!==false,pts:num(p.ref_pts,REF_DEF.pts),newOn:p.ref_new_on!==false,newPts:num(p.ref_new_pts,REF_DEF.newPts)};
 }
+// 🔑 고객의 추천 코드(customers.ref_code) — 없으면 만들어 저장 (2027-01-01, 🏫 ISKL 안내장 발송)
+//  서버 functions/api/_lib/ref.js ensureRefCode 와 같은 규칙: 6자리 · 같은 글자표(0·O·1·I·L 제외) · 겹침 확인.
+//  저장 직전에 최신 문서를 다시 읽어 이미 있으면 그 값을 씁니다(덮어쓰지 않음). 만들 수 없으면 오류를 던져 부르는 쪽이 알립니다.
+const REF_ALPHA='ABCDEFGHJKMNPQRSTUVWXYZ23456789',REF_RE=/^[A-Z2-9]{6}$/;
+async function caRefCode(mid){
+  if(!db||!mid)throw new Error('고객 문서가 없습니다');
+  const dr=doc(db,'customers',mid);
+  const codeOf=s=>{   // 문서에 있는 코드 (없으면 '')
+    if(!s.exists())throw new Error('고객 문서를 찾을 수 없습니다');
+    const c=String((s.data()||{}).ref_code||'').trim();
+    if(c&&!REF_RE.test(c))throw new Error('저장된 추천 코드 형식이 올바르지 않습니다 ('+c+')');
+    return c;
+  };
+  const now=codeOf(await getDoc(dr));if(now)return now;
+  for(let i=0;i<5;i++){
+    const a=new Uint8Array(6);crypto.getRandomValues(a);
+    const c=Array.from(a,b=>REF_ALPHA[b%REF_ALPHA.length]).join('');
+    if(!(await getDocsFromServer(query(collection(db,'customers'),where('ref_code','==',c),limit(1)))).empty)continue;
+    // 다시 읽기와 저장을 한 묶음으로 — 그사이 고객이 마이페이지를 열어 코드가 생겼으면 그 값을 씁니다
+    return runTransaction(db,async tx=>{const old=codeOf(await tx.get(dr));if(old)return old;tx.update(dr,{ref_code:c});return c;});
+  }
+  throw new Error('추천 코드를 만들지 못했습니다');
+}
 function crfCN(s){return String(s||'').toUpperCase().replace(/[^A-Z0-9가-힣]/g,'');}
 // 이 고객 항목에 「d 날짜 이전」 서비스 기록이 있는가 (d 빈값 = 날짜 무관)
 function crfSvcBefore(e,d){
@@ -6879,6 +6903,7 @@ window.caSendModal=async function(idx,opt){   // opt = {tpl:'cmp',amt,memo} — 
     {t:'evi',     lb:'🎁 전자상품권 안내', n:0, need:false},
     {t:'pti',     lb:'💎 적립포인트 안내', n:0, need:false},
     {t:'rfr',     lb:'🤝 친구 소개 안내', n:0, need:false},   // 친구 소개(지인 추천) 안내장(/refer) — 보상 금액은 추천 보상 설정을 따름 (2026-11-27)
+    {t:'isk',     lb:'🏫 ISKL 안내장', n:0, need:false},   // ISKL 동료에게 전달할 안내장(/iskl?ref=이 고객의 추천 코드) — 예약하면 이 고객 마이페이지 「지인 추천」에 이력 (2027-01-01)
     {t:'cmp',     lb:'💎 적립 안내', n:0, need:false},   // 포인트 「➕ 적립 추가」 직후에만 열림(목록에는 없음) — 적립 이름·금액 반영 · 마이페이지 적립금 카드 강조 (2026-11-17)
     {t:'fee',     lb:'💡 추가비용 안내', n:0, need:false},
     {t:'vfee',    lb:'🧰 출장점검/진단 안내', n:0, need:false},
@@ -6907,7 +6932,7 @@ window.caSendModal=async function(idx,opt){   // opt = {tpl:'cmp',amt,memo} — 
     {g:'💰 청구 · 결제',  ts:['tk','acs','pacc']},   // ❄️ 에어컨 설치 안내 — 설치 전 결제 · 설치 후 완료 (2026-11-30)   // 2026-11-25 청구 안내 · 청구 재요청 · 결제 확인 · 작업후 안내는 「🙏 작업완료 감사·청구」로 합침 (코드는 남겨 둠)
     {g:'📅 예약 · 의뢰',  ts:['bk','bkc','rsc','chg','itm','rq','ipr','ipv','mmv','rqf','revisit']},
     {g:'🌿 정기관리 알림', ts:['care3','care6']},
-    {g:'📢 안내 · 소개',  ts:['drw','nc','rev','basic','mem','jnt','trf','evi','pti','rfr','fee','vfee','mvo','cpk','cpm','wp','install']},
+    {g:'📢 안내 · 소개',  ts:['drw','nc','rev','basic','mem','jnt','trf','evi','pti','rfr','isk','fee','vfee','mvo','cpk','cpm','wp','install']},
     {g:'📘 에어컨 안내장', ts:['gd_all','gd_avoid','gd_leak','gd_cool','gd_odour','gd_gas','gd_outdoor','gd_insp']}
   ];
   const _cpSpan=(CPG.length&&CPD.length)?'':'grid-column:1/-1;';
@@ -6931,7 +6956,7 @@ window.caSendModal=async function(idx,opt){   // opt = {tpl:'cmp',amt,memo} — 
     pacc:'계좌번호 + 복사 안내장',bk:'방문 날짜 골라 달라는 요청',rsc:'확정 일정 취소 + 새 날짜 고르기',itm:'바뀐 품목 · 수량 비교 안내장',chg:'바뀐 일정 · 취소 · 보증금 정산 안내장',bkc:'확정된 방문 일시 안내',rq:'의뢰 잘 받았다는 안내',
     ipr:'출장점검 접수 완료 안내',ipv:'점검 방문 일정 안내',mmv:'수리요청 출장방문 안내',rqf:'의뢰서 작성 요청',revisit:'다시 방문 · 예약 권유',
     care3:'3개월 정기관리 시기 알림',care6:'6개월 정기관리 시기 알림',nc:'전자명함 보내기',rev:'리뷰 이벤트 참여 안내',drw:'진행 중 룰렛 이벤트 참여 링크',
-    basic:'마이페이지 링크만 보내기',mem:'멤버십 패키지 소개',jnt:'가족 · 이웃과 함께 가입 (골드 이상)',trf:'귀국 · 이주 시 잔액 양도 · 상품권 신청',evi:'전자상품권 상품 소개',rfr:'친구 소개하면 해피포인트 적립',pti:'해피포인트 적립 소개',
+    basic:'마이페이지 링크만 보내기',mem:'멤버십 패키지 소개',jnt:'가족 · 이웃과 함께 가입 (골드 이상)',trf:'귀국 · 이주 시 잔액 양도 · 상품권 신청',evi:'전자상품권 상품 소개',rfr:'친구 소개하면 해피포인트 적립',isk:'동료에게 전달 · 예약하면 이 고객에게 이력',pti:'해피포인트 적립 소개',
     fee:'최소청구 · 주차 · 보증금 안내',vfee:'우리 집 출장점검비 확인',mvo:'이사 나갈 때 서비스 2가지',cpk:'수거 감사 · 소요기간 · 최소 청구금액',cpm:'세탁공장 도착 · 예상 중량 · 완료 예정일',acs:'설치 전 결제 · 설치 후 완료 · 보증 안내',wp:'작업방문등록 정보 전달',
     install:'마이페이지 앱 설치 방법',cmp:'방금 적립한 포인트 안내',gd_all:'안내장 7종 — 고객이 골라 봄'};
   const tSplit=function(lb){const m=String(lb).match(/^(\S+)\s+(.*)$/);return m?[m[1],m[2]]:['',String(lb)];};
@@ -7023,6 +7048,7 @@ window.caSendModal=async function(idx,opt){   // opt = {tpl:'cmp',amt,memo} — 
         '<div class="sm-lgx"><span class="k">🌐 보낼 언어</span><span id="cs-lang"><span data-l="ko">🇰🇷 한국어</span><span data-l="en">🇬🇧 English</span></span></div>'+   // 🌐 보낼 언어 (2026-12-19) — 미리보기 바로 위 큰 칸
         '<div class="sm-sec">'+
           '<div class="sm-h"><span class="no">3</span>이대로 발송됩니다</div>'+
+          '<div id="cs-isk" style="display:none;margin-bottom:8px;padding:10px 11px;border-radius:11px;background:var(--bg);border:1px solid var(--bdr);font-size:12px;font-weight:700;color:var(--ink2);line-height:1.55"></div>'+   // 🏫 ISKL 안내장 — 추천 코드 상태 (2027-01-01)
           '<div class="sm-bubble"><div id="cs-msg"></div></div>'+
           '<button id="cs-careimg" class="btn" style="display:none">🖼 안내장 이미지 저장</button>'+
           '<div class="sm2-link"><span class="sm-link" id="cs-link"></span>'+
@@ -7220,6 +7246,35 @@ window.caSendModal=async function(idx,opt){   // opt = {tpl:'cmp',amt,memo} — 
     if(state.en)q.set('lang','en');
     return BASE+'/thanks?'+q.toString().replace(/%3A/g,':').replace(/%2C/g,',');
   }
+  // 🏫 ISKL 안내장 (2027-01-01) — 이 고객의 추천 코드를 먼저 준비합니다. 코드 없이 나가면 이력이 남지 않으므로
+  //    준비되기 전 · 실패했을 때는 왓츠앱 · 카카오톡 · 앱 알림 · 복사 · 주소 복사 · 고객화면을 모두 막고 이유를 알립니다.
+  const ISK={code:'',err:'',p:null};
+  if(SNAP)ISK.code=String((e.master&&e.master.ref_code)||'').trim();   // 메시지 관리실은 보기만 — 만들지 않음
+  function iskEnsure(){
+    if(ISK.code||ISK.p||SNAP)return ISK.p;
+    ISK.err='';
+    return (ISK.p=caRefCode(mid).then(c=>{ISK.code=c;if(e.master&&e.master.__id===mid)e.master.ref_code=c;},
+      err=>{ISK.err=(err&&err.message)||'알 수 없는 오류';toast('⚠️ 추천 코드를 준비하지 못해 ISKL 안내장을 보낼 수 없습니다: '+ISK.err);})
+      .then(()=>{ISK.p=null;paint();}));
+  }
+  function iskPaint(){
+    const w=mk.querySelector('#cs-isk'),on=state.tpl==='isk';if(!w)return;
+    w.style.display=on?'block':'none';
+    const hold=on&&!ISK.code&&!SNAP;   // 코드 없는 주소를 손으로 복사해 가지 않게 미리보기 · 주소 칸도 숨김
+    mk.querySelectorAll('.sm-bubble,.sm2-link').forEach(x=>{x.style.display=hold?'none':'';});
+    if(!on)return;
+    if(!ISK.code&&!ISK.err)iskEnsure();
+    w.innerHTML=ISK.code?'🔑 '+esc(e.name||'이 고객')+' 님의 추천 코드 <b style="color:var(--pri)">'+esc(ISK.code)+'</b> 로 보냅니다'+
+        (refCfg().on?'':'<div style="margin-top:6px;color:var(--warn)">⚠ 추천 기능이 꺼져 있어 이 링크로 예약해도 이력이 남지 않습니다 (🤝 추천 보상 → 금액 설정)</div>')
+      :ISK.err?'<span style="color:var(--bad)">⚠ 추천 코드를 준비하지 못해 보낼 수 없습니다 — '+esc(ISK.err)+'</span> <button type="button" class="btn sm" id="cs-isk-re">다시 시도</button>'
+      :SNAP?'🔑 이 고객은 아직 추천 코드가 없습니다 (발송 창에서 고르면 만들어집니다)':'🔑 추천 코드를 준비하는 중…';
+    const b=w.querySelector('#cs-isk-re');if(b)b.onclick=()=>{ISK.err='';paint();};
+  }
+  mk.addEventListener('click',ev=>{   // 코드가 준비되기 전에는 어떤 단추로도 나가지 않게 (각 단추의 처리보다 먼저 실행)
+    if(state.tpl!=='isk'||ISK.code||!ev.target.closest('#cs-wa,#cs-kk,#cs-pn,#cs-cp,#cs-copylink,#cs-pv'))return;
+    ev.stopPropagation();ev.preventDefault();
+    toast(ISK.err?'⚠️ 추천 코드가 없어 보낼 수 없습니다 — 「다시 시도」를 눌러 주세요: '+ISK.err:'🔑 추천 코드를 준비하는 중입니다 · 잠시 후 다시 눌러 주세요');
+  },true);
   function link0(){
     if(state.tpl==='drw'&&DRW)return BASE+'/draw?e='+encodeURIComponent(DRW.id)+(mid?'&c='+encodeURIComponent(mid):'')+(state.en?'&lang=en':'');   // 🎯 마이페이지 고객이면 c= 로 본인 참여
     if(state.tpl==='est')return (window.HHCEstImg&&state.est)?HHCEstImg.url(state.est,!!state.en,e.name):BASE+'/calc';   // 🧮 간이견적서 → 받은 견적서 (2026-12-12)
@@ -7232,6 +7287,7 @@ window.caSendModal=async function(idx,opt){   // opt = {tpl:'cmp',amt,memo} — 
     if(state.tpl==='jnt')return BASE+(state.en?'/joint-en.html?lang=en':'/joint');
     if(state.tpl==='trf')return trfLink();
     if(state.tpl==='rfr')return BASE+'/refer'+(state.en?'?lang=en':'');   // 🤝 친구 소개 안내장 (2026-11-27)
+    if(state.tpl==='isk')return BASE+'/iskl'+(ISK.code?'?ref='+ISK.code+(state.en?'':'&lang=ko'):'');   // 🏫 ISKL 안내장 — 이 고객 본인의 추천 코드 (안내장 기본은 영어 · 코드가 없으면 아래에서 발송을 막음)
     if(state.tpl==='tk')return tkLink();
     if(state.tpl==='rsc'){const g=rscLink();if(g)return g;}   // 🔁 일정 취소 · 새 일정 → 진행 안내장 날짜 고르기 (2026-11-28)
     if(state.tpl==='chg')return chgLink();   // 📨 변경 · 취소 안내장 (2026-11-28)
@@ -7473,6 +7529,9 @@ window.caSendModal=async function(idx,opt){   // opt = {tpl:'cmp',amt,memo} — 
     }
     if(state.tpl==='rfr'){
       return '\n\n'+(en?'🤝 REFER A FRIEND':'🤝 친구 소개 안내장')+'\n🔗 '+dLink()+'\n\nHappy Home Care 📞 +60 17-247 2774';
+    }
+    if(state.tpl==='isk'){
+      return '\n\n'+(en?'🏫 ISKL STAFF GUIDE':'🏫 ISKL 안내장')+'\n🔗 '+dLink()+'\n\nHappy Home Care 📞 +60 17-247 2774';
     }
     if(state.tpl==='trf'){
       return '\n\n'+(en?'🔁 TRANSFER · E-VOUCHER':'🔁 양도 · 상품권 전환 안내')+'\n🔗 '+dLink()+'\n\nHappy Home Care 📞 +60 17-247 2774';
@@ -7991,6 +8050,20 @@ window.caSendModal=async function(idx,opt){   // opt = {tpl:'cmp',amt,memo} — 
         ?(hi+'🤝 *Refer a friend, get RM '+_p+' in Happy Points*\nWhen a friend you refer has their first service and pays, we add RM '+_p+' to your points'+(_n?' — and your friend gets RM '+_n+' too':'')+'.\n(New customers only)\n\n👉 Send it from the "Refer a friend" card on My Page.'+sLk('🤝 How referrals work'))
         :(hi+'🤝 *친구 소개하면 해피포인트 RM '+_p+' 적립*\n소개받은 친구가 첫 서비스를 받고 결제하면 RM '+_p+'를 적립해 드려요'+(_n?'. 친구도 RM '+_n+'를 받아요':'')+'.\n(처음 이용하시는 신규 고객만 해당)\n\n👉 마이페이지 「지인 추천」 카드에서 바로 보내실 수 있어요.'+sLk('🤝 친구 소개 안내장 보기'));
     }
+    if(state.tpl==='isk'){
+      // 🏫 ISKL 안내장 (2027-01-01) — 받은 고객이 동료에게 그대로 전달하는 링크. 금액은 🤝 추천 보상 설정을 따름
+      //    할인은 모든 고객 대상이라 ISKL 전용 · 제휴처럼 쓰지 않습니다
+      const _rc=refCfg(),_p=_rc.on?_rc.pts:0,_n=(_rc.on&&_rc.newOn)?_rc.newPts:0;
+      const _pt=en?(_p&&_n?'New customers: RM '+_p+' points for you, RM '+_n+' for them, after their first payment.\n'
+                   :_p?'New customers: RM '+_p+' points for you after their first payment.\n'
+                   :_n?'New customers get RM '+_n+' points after their first payment.\n':'')
+                  :(_p&&_n?'신규 고객 첫 결제 후 고객님 RM '+_p+' · 동료분 RM '+_n+' 적립\n'
+                   :_p?'신규 고객 첫 결제 후 고객님께 RM '+_p+' 적립\n'
+                   :_n?'신규 고객은 첫 결제 후 RM '+_n+' 적립\n':'');
+      return en
+        ?(hi+'🏫 *A guide to share with your ISKL colleagues*\nJanuary 2027: 10% off air-con cleaning, all unit types\n'+_pt+'\n👉 Please forward this link as it is.'+(_rc.on?' When they book with it, you can follow the progress on My Page under "Refer a friend".':'')+sLk('🏫 Open the guide'))
+        :(hi+'🏫 *ISKL 동료분께 전달하실 안내장입니다*\n2027년 1월 에어컨 세척 전 기종 10% 할인\n'+_pt+'\n👉 이 링크를 그대로 전달해 주세요.'+(_rc.on?' 동료분이 이 링크로 예약하시면 마이페이지 「지인 추천」에서 진행 이력을 확인하실 수 있습니다.':'')+sLk('🏫 안내장 보기'));
+    }
     if(state.tpl==='trf'){
       // 🔁 양도 · 상품권 전환 안내 (2026-11-23) — 링크에 계약자 정보(n·c·p·no)와 남은 잔액(b)이 붙어
       //    안내장 카드에 고객 이름 · 잔액이 보이고, 「양도 · 전환 신청하기」를 누르면 신청서가 미리 채워져 열립니다.
@@ -8194,7 +8267,7 @@ window.caSendModal=async function(idx,opt){   // opt = {tpl:'cmp',amt,memo} — 
     // 💼 전자명함도 명함 주소를 보내므로 마이페이지 노출 항목과 무관합니다.
     // ⭐ 리뷰 이벤트도 홈페이지 주소를 보내므로 마찬가지입니다.
     // 💡 추가비용 안내도 안내장 주소(/fees.html)를 보내므로 마찬가지입니다.
-    const _isMem=(state.tpl==='itm'||state.tpl==='rsc'||state.tpl==='chg'||state.tpl==='mem'||state.tpl==='jnt'||state.tpl==='trf'||state.tpl==='rfr'||state.tpl==='evi'||state.tpl==='pti'||state.tpl==='fee'||state.tpl==='pacc'||state.tpl==='vfee'||state.tpl==='mvo'||state.tpl==='cpk'||state.tpl==='cpm'||state.tpl==='acs'||state.tpl==='est'||state.tpl==='nc'||state.tpl==='rev'||!!GDS[state.tpl]);
+    const _isMem=(state.tpl==='itm'||state.tpl==='rsc'||state.tpl==='chg'||state.tpl==='mem'||state.tpl==='jnt'||state.tpl==='trf'||state.tpl==='rfr'||state.tpl==='isk'||state.tpl==='evi'||state.tpl==='pti'||state.tpl==='fee'||state.tpl==='pacc'||state.tpl==='vfee'||state.tpl==='mvo'||state.tpl==='cpk'||state.tpl==='cpm'||state.tpl==='acs'||state.tpl==='est'||state.tpl==='nc'||state.tpl==='rev'||!!GDS[state.tpl]);
     const os=mk.querySelector('#cs-optsec');
     if(os)os.style.display=_isMem?'none':'';
     const w=mk.querySelector('#cs-warn');
@@ -8202,7 +8275,7 @@ window.caSendModal=async function(idx,opt){   // opt = {tpl:'cmp',amt,memo} — 
     mk.querySelector('#cs-link').textContent=link();
     const pw=mk.querySelector('#cs-pay');
     if(pw)pw.style.display=(state.tpl==='pay')?'flex':'none';
-    cmpPaint();chgPaint();itmPaint();acsPaint();estPaint();
+    cmpPaint();chgPaint();itmPaint();acsPaint();estPaint();iskPaint();
     const _isCareT=(state.tpl==='care3'||state.tpl==='care6');
     {const _on=state.tpl==='cpm';['#cs-cpmkg','#cs-cpmdd'].forEach(x=>{const r=mk.querySelector(x);if(r)r.style.display=_on?'flex':'none';});   // 🚚 예상 중량 · 완료일 칸
      const ddh=mk.querySelector('#cs-cpmddh');if(ddh)ddh.textContent=state.cpmDdSet?'(직접 변경함)':'(수거일 + 3영업일)';
@@ -8783,6 +8856,9 @@ window.caSendModal=async function(idx,opt){   // opt = {tpl:'cmp',amt,memo} — 
       :(state.tpl==='rfr')
       ?{t:(en?'[Happy Home Care] Refer a friend':'[Happy Home Care] 친구 소개 안내'),
         btn:(en?'How referrals work':'친구 소개 안내 보기')}
+      :(state.tpl==='isk')
+      ?{t:(en?'[Happy Home Care] Guide for ISKL staff':'[Happy Home Care] ISKL 교직원 안내장'),
+        btn:(en?'Open the guide':'안내장 보기')}
       :(state.tpl==='trf')
       ?{t:(en?'[Happy Home Care] Balance Transfer · E-voucher':'[Happy Home Care] 잔액 양도 · 상품권 전환 안내'),
         btn:(en?'Open guide & form':'안내 · 신청서 열기')}
@@ -8872,6 +8948,7 @@ window.caSendModal=async function(idx,opt){   // opt = {tpl:'cmp',amt,memo} — 
       state.tpl==='mem'?'🔗 멤버십 안내장 주소가 복사되었습니다'
       :state.tpl==='jnt'?'🔗 공동계약 안내장 주소가 복사되었습니다'
       :state.tpl==='rfr'?'🔗 친구 소개 안내장 주소가 복사되었습니다'
+      :state.tpl==='isk'?'🔗 ISKL 안내장 주소가 복사되었습니다 (이 고객의 추천 코드 포함)'
       :state.tpl==='trf'?'🔗 양도 · 상품권 전환 안내장 주소가 복사되었습니다 (계약 정보 포함)'
       :state.tpl==='evi'?'🔗 전자상품권 안내장 주소가 복사되었습니다'
       :state.tpl==='pti'?'🔗 적립포인트 안내장 주소가 복사되었습니다'

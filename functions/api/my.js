@@ -34,11 +34,48 @@ const reqNames = x => {
 };
 // 1차로 가볍게 훑을 때 받는 필드 (매칭에 필요한 것만 — 전체 컬렉션을 통째로 변환하면 무료 플랜 CPU 한도(10ms)를 넘김)
 const LINK = ['ca_link', 'ca_links', 'ca_off'];
+// 🤝 내가 추천한 분의 진행 단계 (2027-01-01) — bk = 그 의뢰를 예약으로 넘긴 문서(converted_booking_id). 없으면 null
+//   예약 상태값: waiting 고객 응답 대기 · booked 고객이 날짜를 고름(아직 확정 아님) · confirmed 확정 · deposit 보증금 기록(예약 아님)
+//   「작업 완료」는 따로 저장하지 않고 확정 + 방문일이 지난 것 (booking-admin isDoneBooking 과 같은 기준) · done 은 예전 값
+//   의뢰접수로 되돌린 예약(waiting + req_back)·확정 취소·삭제된 예약 → 접수 단계로만 보임
+const REF_STEP = { requested: 0, booked: 1, done: 2 };
+export function refStep(x, bk, today){
+  if (x && x.ref_status === 'paid') return 'done';
+  if (!bk) return 'requested';
+  if (bk.status === 'done') return 'done';
+  if (bk.status !== 'confirmed') return 'requested';
+  const d = String(bk.booking_date || '').slice(0, 10);
+  return d && d < today ? 'done' : 'booked';
+}
+// 추천 신청 목록 → 추천인에게 보일 줄 (가린 이름 · 연락처 끝 4자리 · 날짜 · 단계 · 적립만. 품목·금액·주소·문서 ID 는 넣지 않음)
+export function refRows(rr, bkById, today){
+  const rows = (rr || []).filter(x => x.ref_new !== 'self').map(x => ({
+    k: pn(x.phone) || String(x.submitted_at || ''),   // 같은 분 판정 — 번호 전체로 (끝 4자리만 보면 다른 분이 한 줄로 합쳐짐). 내보내지 않음
+    r: {
+      date: x.submitted_at || '',
+      name: maskName(x.ref_cust_name || ''),
+      tail: String(pn(x.phone)).slice(-4),
+      step: refStep(x, bkById[String(x.converted_booking_id || '')] || null, today),
+      st:   x.ref_status === 'paid' ? 'paid' : (x.ref_status === 'excluded' || (x.ref_status !== 'approved' && (x.ref_new === 'existing' || x.ref_new === 'self'))) ? 'excluded' : 'pending',
+      pts:  x.ref_status === 'paid' ? (parseFloat(x.ref_paid_pts) || 0) : 0,
+      paid_at: x.ref_paid_at || '',
+    },
+  }));
+  // 같은 분이 여러 번 신청했으면 한 줄만 (지급 → 대기 → 제외, 그다음 더 진행된 건, 그다음 최근 순으로 남김), 마지막에 최근순
+  const RK = { paid: 0, pending: 1, excluded: 2 };
+  rows.sort((a, b) => (RK[a.r.st] - RK[b.r.st]) || (REF_STEP[b.r.step] - REF_STEP[a.r.step]) || String(b.r.date).localeCompare(String(a.r.date)));
+  const seen = {}, out = [];
+  for (const { k, r } of rows) {
+    if (!seen[k]) { seen[k] = r; out.push(r); }
+    else if (REF_STEP[r.step] > REF_STEP[seen[k].step]) seen[k].step = r.step;   // 접히는 줄이 더 진행됐으면 단계만 이어받음
+  }
+  return out.sort((a, b) => String(b.date).localeCompare(String(a.date)));
+}
 const MASK = {
   invoices:    ['customer.name', 'customer.phone', 'cust_hidden', 'status', ...LINK],
   inspections: ['client', 'phone', 'cust_hidden', ...LINK],
   contracts:   ['name', 'phone', ...LINK],
-  bookings:    ['customer_name', 'customer_phone', 'status', ...LINK],
+  bookings:    ['customer_name', 'customer_phone', 'status', 'booking_date', ...LINK],   // booking_date = 추천 진행 단계 판정용 (2027-01-01)
   quotes:      ['client', 'phone', 'cust_hidden', ...LINK],
   memos:       ['name', 'phone', ...LINK],
   coupons:     ['name', 'receiver', ...LINK],
@@ -82,8 +119,10 @@ export async function onRequestGet(context){
 
   const want = { invoices: VIS.includes('iv'), inspections: VIS.includes('ip'), contracts: VIS.includes('ct') };
   // 1차: 매칭 필드만 가볍게 훑어 「내 문서」 ID 를 고른다 → 2차: 그 문서들만 전체 내용으로 받는다
+  let BK_ALL = [];   // 예약 가벼운 목록 — 추천 진행 단계 판정에 함께 씀 (추천한 분의 예약은 이 고객 것이 아니라 pick 에서 걸러짐)
   const pick = async (coll, filter) => {
     const light = await listAll(env, coll, 300, MASK[coll]);
+    if (coll === 'bookings') BK_ALL = light;
     const ids = light.filter(filter).map(x => x.__id);
     return ids.length ? batchGet(env, coll, ids) : [];
   };
@@ -133,20 +172,10 @@ export async function onRequestGet(context){
     let refCode = '', refs = [];
     if (rc.on) {
       refCode = await ensureRefCode(env, m).catch(() => '');
-      const rr = await queryEq(env, 'requests', 'ref_by', m.__id, 50).catch(() => []);
-      refs = rr.filter(x => x.ref_new !== 'self').map(x => ({
-        date: x.submitted_at || '',
-        name: maskName(x.ref_cust_name || ''),
-        tail: String(pn(x.phone)).slice(-4),
-        st:   x.ref_status === 'paid' ? 'paid' : (x.ref_status === 'excluded' || (x.ref_status !== 'approved' && (x.ref_new === 'existing' || x.ref_new === 'self'))) ? 'excluded' : 'pending',
-        pts:  x.ref_status === 'paid' ? (parseFloat(x.ref_paid_pts) || 0) : 0,
-        paid_at: x.ref_paid_at || '',
-      }));
-      // 같은 분이 여러 번 신청했으면 한 줄만 (지급 → 대기 → 제외 순으로 남김), 그다음 최근순
-      const RK = { paid: 0, pending: 1, excluded: 2 };
-      refs.sort((a, b) => (RK[a.st] - RK[b.st]) || String(b.date).localeCompare(String(a.date)));
-      const seen = {}; refs = refs.filter(r => { const k = r.tail || r.date; if (seen[k]) return false; seen[k] = 1; return true; });
-      refs.sort((a, b) => String(b.date).localeCompare(String(a.date)));
+      const rr = await queryEq(env, 'requests', 'ref_by', m.__id, 200).catch(() => []);
+      // 예약 목록은 위에서 이미 가볍게 훑었으므로(BK_ALL) 다시 읽지 않음
+      const bkById = {}; BK_ALL.forEach(b => { bkById[b.__id] = b; });
+      refs = refRows(rr, bkById, new Date(Date.now() + 8 * 3600e3).toISOString().slice(0, 10));
     }
     delete m.ref_code;
     // 🎯 이벤트 추첨 (2026-12-13) — 이 고객의 당첨 내역 + 지금 참여할 수 있는 이벤트. 실패해도 마이페이지는 그대로 열림
