@@ -363,6 +363,7 @@ QR이 미리 그려진 SVG(`qrKo`, `qrEn`)로 코드에 박혀 있다. 주소 �
 · 고객 화면(`#app`)과 인쇄(`#pp`, A4)는 따로 그리지만 계산(`calc`)과 문구(`T`)는 하나. 문구를 고치면 한/영 둘 다.
 · 고객이 고른 내용은 **서버에 저장하지 않음** — WhatsApp 대화로만 옴. 에어컨이 1대면 작업 범위 1가지만 고름.
 · 복제하면 사진은 비우고 날짜는 오늘.
+· **결제 잠금 없음**(대표님 지시): 견적 전 보고서라 미결제 인보이스가 있어도 공유·인쇄(PDF)·워터마크 잠금을 걸지 않음. `presite.html` 에 `hhc-paylock.js` 를 다시 넣지 말 것, 마이페이지는 `my.html` `rpLk`.
 · 보고서 종류를 새로 만들거나 화면 주소를 바꾸면 함께 고칠 곳: `inspect-admin.html`, `customer-admin.html`(`inspPage`·`inspLabel`·`insMsg`), `admin.html`, `hhc-invoice.html`, `schedule.html`(`sxRepKind`), `my.html`·`my-c.html`(`RPT`)·`my-old.html`, `thanks.html`, `functions/_middleware.js`(`EN`), `_headers`.
 
 ### 2026-12 (12/01~12/29)
