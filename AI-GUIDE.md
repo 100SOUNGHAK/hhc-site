@@ -38,6 +38,7 @@
 | `my.html` | 고객 마이페이지 (핵심). **자료는 `/api/my?c=` 에서 받음(2026-11-09)**. 앱형 UI: 흰 상단바·남색 인사카드·납부예정·**상단 고정 빠른메뉴**·회원권잔액/포인트·문서현황 행·하단 4탭. PWA 설치 지원 |
 | `hhc-invoice.html` | 인보이스 작성(관리자)+고객 보기(`?view=ID`). Firebase **compat SDK** 사용 (유일). 첨부 사진 기능 있음 |
 | `inspect.html` | 고객용 점검보고서 (부위 다이어그램·냉방성능·팝업). 출장·수리·설치·세탁기/건조기 보고서도 여기서 그림(`install.html`·`washer.html` 은 넘겨 줌). 관리자 화면은 inspect-admin |
+| `presite.html` | 고객용 **설치 전 현장점검보고서**(type `presite`, 2027-01-02). 점검 결과 + 권장 방식 + 고객이 고를 2가지, 인쇄는 A4 따로 그림. 작성은 inspect-admin 의 「설치 전 점검」 |
 | `quote.html` | 고객용 견적서 (`?id=`) |
 | `admin.html` | 계약서 작성 + 고객 보기(`?view=ID&mode=all`) + 서비스 이용내역 |
 | `coupon.html` | 고객용 상품권 보기 |
@@ -185,7 +186,7 @@ QR이 미리 그려진 SVG(`qrKo`, `qrEn`)로 코드에 박혀 있다. 주소 �
 
 `customers`(고객 원장: name, phone, aliases[], member 등급, ca_ch 연락경로, pt_used/pt_adj/pt_ovr 포인트) ·
 `invoices`(id=INV번호, customer{name,phone}, items[], status: billing/paid/overdue, creditUse, pointUse, **files[] 첨부**) ·
-`inspections`(client, phone, type: inspect/dispatch/install/washer, results[], coolUnits[], workVideos[], pastFix[{d,l,loc,s,w,*_en}](dispatch 에서 켰을 때만). measurements[]: hp·lp·current·insulation·fix + 선택 comp·press2·plate·photoSet(11장 12/26). install: products[]·coolTests[]·refrigTests[]·installLeaks[] 의 줄은 `loc`(위치 이름)이 같으면 한 에어컨 · testPower/testNoise ok/bad/na · refrigTests[].photoSet{nameplate,pressure,current,vacuum,leakIn,leakOut}(에어컨별 이름 붙은 사진 1장씩) · testNote_en·addr_en·products[].loc_en/cap_en·materials[].name_en/qty_en·installLeaks[].label_en/loc_en·coolTests/refrigTests[].loc_en(저장할 때 번역). washer: checklist[{key,result ok/bad/na}](na=확인 안 함, 주방후드는 ok/bad 만)·eval(빈칸=점검표대로)·wProblems[]) ·
+`inspections`(client, phone, type: inspect/dispatch/install/washer/hood/fabric/presite, results[], coolUnits[], workVideos[], pastFix[{d,l,loc,s,w,*_en}](dispatch 에서 켰을 때만). measurements[]: hp·lp·current·insulation·fix + 선택 comp·press2·plate·photoSet(11장 12/26). install: products[]·coolTests[]·refrigTests[]·installLeaks[] 의 줄은 `loc`(위치 이름)이 같으면 한 에어컨 · testPower/testNoise ok/bad/na · refrigTests[].photoSet{nameplate,pressure,current,vacuum,leakIn,leakOut}(에어컨별 이름 붙은 사진 1장씩) · testNote_en·addr_en·products[].loc_en/cap_en·materials[].name_en/qty_en·installLeaks[].label_en/loc_en·coolTests/refrigTests[].loc_en(저장할 때 번역). washer: checklist[{key,result ok/bad/na}](na=확인 안 함, 주방후드는 ok/bad 만)·eval(빈칸=점검표대로)·wProblems[]). presite: `presite`{units[{loc, hp, od `m1`…/`own`/'', pipe ok/bad/na/'', st ok/bad/na/'', issue, photoKey, photos[]}], sys single/multi, scope units/full, note} + loc_en·issue_en·note_en(저장할 때 번역, `note_auto`=의견 영문이 자동 번역) — 이 종류의 값은 이 한 칸에만 ·
 `contracts`(name, package_id, amount_paid, usage_history JSON) · `coupons`(name 구매자, receiver, code, type: gift/discount, status) ·
 `bookings`(customer_name, booking_date/time, status: waiting/booked/confirmed · **deposit**=예약 없이 보낸 보증금 기록(예약 아님, booking_date 빈칸, deposit{}·dep_state 만 씀 — 예약 수·일정·「예약 아닌 나머지」 묶음에 넣지 말 것, 2026-12-28)) · `quotes` · `memos`(수리요청: name, req_date, visit_date, status: pending/contacted/done) ·
 `draw_events`(룰렛 이벤트 · 필드는 `functions/api/draw.js` 머리말. **읽을 때 반드시 `evNow` 를 거칠 것** — 예약 칸 `next`, 11장 2027 새해맞이) ·
@@ -354,6 +355,15 @@ QR이 미리 그려진 SVG(`qrKo`, `qrEn`)로 코드에 박혀 있다. 주소 �
 
 > 위에서부터 최신순. 자세한 내용은 `git log` 를 볼 것. 8~10월 작업은 대부분 파일 업로드로 올라가
 > 커밋 기록에 설명이 없다(10월 프로모션은 13장).
+
+### 2027-01
+
+**설치 전 현장점검보고서 (1/2)** — 에어컨 교체 설치 전에 현장을 보고 「점검 결과 + 권장 방식 + 고객이 고를 2가지」를 보내는 보고서 종류 `presite`. 금액은 없음(견적은 고객이 고른 뒤). 새 파일 `presite.html`, 작성은 `inspect-admin.html` m62 블록(원본 입력 칸 `#presite-form-body`). 새 컬렉션·규칙·서버 창구 없음.
+· 저장하는 것은 사실뿐(`inspections.presite`, 5장). 합계·수량표·결론 문장·연결 그림은 `presite.html` `calc()` 가 그때그때 계산 — 숫자나 문장을 저장하거나 문구에 박지 말 것. 입력하지 않은 칸과 「확인 안 함」은 「양호」·「정상」으로 쓰지 않음.
+· 고객 화면(`#app`)과 인쇄(`#pp`, A4)는 따로 그리지만 계산(`calc`)과 문구(`T`)는 하나. 문구를 고치면 한/영 둘 다.
+· 고객이 고른 내용은 **서버에 저장하지 않음** — WhatsApp 대화로만 옴. 에어컨이 1대면 작업 범위 1가지만 고름.
+· 복제하면 사진은 비우고 날짜는 오늘.
+· 보고서 종류를 새로 만들거나 화면 주소를 바꾸면 함께 고칠 곳: `inspect-admin.html`, `customer-admin.html`(`inspPage`·`inspLabel`·`insMsg`), `admin.html`, `hhc-invoice.html`, `schedule.html`(`sxRepKind`), `my.html`·`my-c.html`(`RPT`)·`my-old.html`, `thanks.html`, `functions/_middleware.js`(`EN`), `_headers`.
 
 ### 2026-12 (12/01~12/29)
 

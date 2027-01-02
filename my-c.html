@@ -1141,7 +1141,8 @@ const CARE_RE=[{k:'ac',ko:'에어컨',en:'Air-con',mo:3,re:/에어컨|AC\b|air.?
   {k:'ct',ko:'커튼',en:'Curtain',mo:12,re:/커튼|curtain/i,ic:'i-curtain'},{k:'hd',ko:'주방후드',en:'Kitchen hood',mo:12,re:/후드|hood/i,ic:'i-hood'}];
 const RPT={inspect:['에어컨 점검보고서','AC inspection report','act-insp.jpg','inspect'],dispatch:['출장점검 보고서','On-site check report','act-insp.jpg','inspect'],
   install:['설치 기술보고서','Installation report','card-ac.jpg','install'],washer:['세탁기·건조기 점검보고서','Washer & dryer report','card-washer.jpg','washer'],
-  hood:['주방후드 점검보고서','Kitchen hood report','card-hood.jpg','hood'],fabric:['패브릭 케어 보고서','Fabric care report','card-sofa.jpg','fabric']};
+  hood:['주방후드 점검보고서','Kitchen hood report','card-hood.jpg','hood'],fabric:['패브릭 케어 보고서','Fabric care report','card-sofa.jpg','fabric'],
+  presite:['설치 전 점검보고서','Pre-installation report','act-insp.jpg','presite']};
 const iso2=s=>String(s||'').replace(/\./g,'-').slice(0,10);
 const cleanIt=s=>String(s||'').replace(/^HHC[A-Z]*\d+(\.\d+)?\s*/,'').replace(/^[A-Z]{2,}[-]?\d+[A-Za-z0-9-]*[\s:·-]*/,'').replace(/\s{2,}/g,' ').trim();
 const INV_CATS=[[/에어컨|실외기|air.?con|aircond|\bA\/?C\b/i,'에어컨','Air-con'],[/세탁기|washing.?machine|washer/i,'세탁기','Washing machine'],[/건조기|dryer/i,'건조기','Dryer'],[/냉장고|refrigerator|fridge/i,'냉장고','Refrigerator'],[/후드|hood/i,'주방후드','Kitchen hood'],[/공기청정기|air.?purifier/i,'공기청정기','Air purifier'],[/매트리스|mattress/i,'매트리스','Mattress'],[/쇼파|소파|sofa/i,'쇼파','Sofa'],[/식탁의자|dining.?chair/i,'식탁의자','Dining chairs'],[/커튼|curtain/i,'커튼','Curtain'],[/카펫|카페트|carpet|rug/i,'카펫','Carpet'],[/실링팬|ceiling.?fan/i,'실링팬','Ceiling fan'],[/전등|콘센트|조명|light|socket/i,'전등 · 콘센트','Lights · sockets']];
@@ -1171,11 +1172,12 @@ function buildFromApi(j,svc){
   const reports=(j.inspections||[]).slice().sort((a,b)=>String(b.date||'').localeCompare(String(a.date||''))||((b.opinion?1:0)-(a.opinion?1:0))).map(r=>{
     const ty=r.type||'inspect',M=RPT[ty]||RPT.inspect,dt=String(r.date||'').slice(0,10),fresh=dt&&days(pd(dt),TODAY)<=14&&days(pd(dt),TODAY)>=0,first=!seen[ty];seen[ty]=1;
     const ok=parseInt(r.statOk)||0,w=parseInt(r.statWarn)||0,n=parseInt(r.statTotal)||0;
-    const ph=(r.cleanAfter||[]).length+(r.workPhotos||[]).length+(r.problemPhotos||[]).length;
-    const photo=[].concat(r.cleanAfter||[],r.workPhotos||[],r.problemPhotos||[]).map(x=>typeof x==='string'?x:(x&&(x.url||x.src))).find(Boolean)||'';
-    return {id:r.__id,ty,date:dt,ko:M[0],en:M[1],img:photo||M[2],ph,ok,w,n,op:String(r.opinion||'').replace(/\s+/g,' ').slice(0,260),ope:String(r.opinion_en||'').replace(/\s+/g,' ').slice(0,260),
-      url:BASE+'/'+M[3]+'?id='+encodeURIComponent(r.__id),sko:(n?('정상 '+ok+(w?' · 주의 '+w:'')):'작업 완료')+(ph?' · 사진 '+ph+'장':''),
-      sen:(n?(ok+' OK'+(w?' · '+w+' to watch':'')):'Work completed')+(ph?' · '+ph+' photos':''),isNew:fresh&&first};});
+    const ps=r.presite||{},psP=[].concat(...(ps.units||[]).map(u=>u.photos||[]));   // 설치 전 점검(presite): 사진 · 의견이 presite 한 칸 안에 있음
+    const ph=(r.cleanAfter||[]).length+(r.workPhotos||[]).length+(r.problemPhotos||[]).length+psP.length;
+    const photo=[].concat(r.cleanAfter||[],r.workPhotos||[],r.problemPhotos||[],psP).map(x=>typeof x==='string'?x:(x&&(x.url||x.src))).find(Boolean)||'';
+    return {id:r.__id,ty,date:dt,ko:M[0],en:M[1],img:photo||M[2],ph,ok,w,n,op:String(r.opinion||ps.note||'').replace(/\s+/g,' ').slice(0,260),ope:String(r.opinion_en||ps.note_en||'').replace(/\s+/g,' ').slice(0,260),
+      url:BASE+'/'+M[3]+'?id='+encodeURIComponent(r.__id),sko:(n?('정상 '+ok+(w?' · 주의 '+w:'')):ty==='presite'?'점검 결과 · 설치 방식 선택':'작업 완료')+(ph?' · 사진 '+ph+'장':''),
+      sen:(n?(ok+' OK'+(w?' · '+w+' to watch':'')):ty==='presite'?'Results & options to choose':'Work completed')+(ph?' · '+ph+' photos':''),isNew:fresh&&first};});
   // 케어 (마지막 서비스일 → 다음 권장일)
   const last={};invs.forEach(x=>{const d=String(x.date||'').slice(0,10);if(!d)return;(x.items||[]).forEach(li=>{const n=String(li.name||'')+' '+String(li.cat||'')+' '+String(li.subcat||'');CARE_RE.forEach(c=>{if(c.re.test(n)&&(!last[c.k]||d>last[c.k]))last[c.k]=d;});});});
   const care=CARE_RE.filter(c=>last[c.k]).map(c=>({k:c.k,ic:c.ic,ko:c.ko,en:c.en,last:last[c.k],mo:c.mo}));
