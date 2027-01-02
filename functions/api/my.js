@@ -160,7 +160,7 @@ export async function onRequestGet(context){
       ptStart: String((ps && ps.pt_start) || ''),
       invoices:    invs.sort((a, b) => String(b.date || '').localeCompare(String(a.date || ''))),
       // 🔒 현장 메모 조각(memoParts)은 보고서 화면만 씀 — 마이페이지에는 보내지 않음 (2026-12-28)
-      inspections: insps.map(x => { delete x.memoParts; return x; }).sort((a, b) => String(b.date || '').localeCompare(String(a.date || ''))),
+      inspections: insps.map(x => { delete x.memoParts; delete x.presite_choice_new; return x; }).sort((a, b) => String(b.date || '').localeCompare(String(a.date || ''))),
       contracts:   want.contracts ? cts0.map(maskXfer) : [],   // 🔒 양도 줄의 새 계약번호·새 계약 ID 는 내보내지 않음 (2026-12-28)
       coupons:     cps,
       bookings:    bks.map(x => { delete x.admin_memo; return x; }).sort((a, b) => String(b.created_at || '').localeCompare(String(a.created_at || ''))),

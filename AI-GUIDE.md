@@ -2,7 +2,7 @@
 
 > 이 문서를 ChatGPT 등 다른 AI에게 그대로 붙여넣으면, 이 프로젝트의 구조와 규칙을
 > 이해한 상태에서 작업을 시작할 수 있습니다. **여기 적힌 규칙을 어기는 수정은
-> 실서비스 화면을 깨뜨립니다.** 마지막 갱신: 2026-12-30
+> 실서비스 화면을 깨뜨립니다.** 마지막 갱신: 2027-01-02
 
 ---
 
@@ -97,7 +97,7 @@
 - `functions/api/` — **고객 화면용 서버 창구(Pages Functions, 2026-11-09 보안 2단계).** 서비스 계정(FIREBASE_CLIENT_EMAIL /
   FIREBASE_PRIVATE_KEY, Pages 환경변수)으로 Firestore 를 읽고 쓴다. 공통 도구는 `functions/api/_lib/fs.js`(토큰·REST·값 변환·호출 제한·출처 검사),
   푸시는 `_lib/push.js`. 라우트: `my.js`(마이페이지 자료 — 고객 매칭 규칙은 예전 my.html load() 와 동일), `doc.js`(문서 1건: invoice·inspection·
-  contract·quote·coupon·memo·booking), `booking.js`(GET/POST), `request.js`(POST 접수+푸시), `quote.js`(POST 고객 선택), `r.js`(단축주소), `notify.js`(호환용).
+  contract·quote·coupon·memo·booking), `booking.js`(GET/POST), `request.js`(POST 접수+푸시), `quote.js`(POST 고객 선택), `presite.js`(POST 설치 전 점검 고객 선택+푸시), `r.js`(단축주소), `notify.js`(호환용).
   **고객 화면(my·inv·inspect·install·washer·repair·quote·coupon·customer·booking·request·r, hhc-invoice?view, admin?view)은 더 이상 Firestore 를
   직접 읽지 않는다 — 고객 화면에 Firestore import 를 다시 넣지 말 것.** 공개 자료(promos·services·reviews·settings 일부)는 예외로 직접 읽는다.
   로컬 테스트는 `.dev.vars`(HHC_FS_BASE·HHC_TOKEN_URL 로 가짜 Firestore 지정) + `wrangler pages dev`.
@@ -186,7 +186,7 @@ QR이 미리 그려진 SVG(`qrKo`, `qrEn`)로 코드에 박혀 있다. 주소 �
 
 `customers`(고객 원장: name, phone, aliases[], member 등급, ca_ch 연락경로, pt_used/pt_adj/pt_ovr 포인트) ·
 `invoices`(id=INV번호, customer{name,phone}, items[], status: billing/paid/overdue, creditUse, pointUse, **files[] 첨부**) ·
-`inspections`(client, phone, type: inspect/dispatch/install/washer/hood/fabric/presite, results[], coolUnits[], workVideos[], pastFix[{d,l,loc,s,w,*_en}](dispatch 에서 켰을 때만). measurements[]: hp·lp·current·insulation·fix + 선택 comp·press2·plate·photoSet(11장 12/26). install: products[]·coolTests[]·refrigTests[]·installLeaks[] 의 줄은 `loc`(위치 이름)이 같으면 한 에어컨 · testPower/testNoise ok/bad/na · refrigTests[].photoSet{nameplate,pressure,current,vacuum,leakIn,leakOut}(에어컨별 이름 붙은 사진 1장씩) · testNote_en·addr_en·products[].loc_en/cap_en·materials[].name_en/qty_en·installLeaks[].label_en/loc_en·coolTests/refrigTests[].loc_en(저장할 때 번역). washer: checklist[{key,result ok/bad/na}](na=확인 안 함, 주방후드는 ok/bad 만)·eval(빈칸=점검표대로)·wProblems[]). presite: `presite`{units[{loc, hp, od `m1`…/`own`/'', pipe ok/bad/na/'', st ok/bad/na/'', issue, photoKey, photos[]}], sys single/multi, scope units/full, note} + loc_en·issue_en·note_en(저장할 때 번역, `note_auto`=의견 영문이 자동 번역) — 이 종류의 값은 이 한 칸에만 ·
+`inspections`(client, phone, type: inspect/dispatch/install/washer/hood/fabric/presite, results[], coolUnits[], workVideos[], pastFix[{d,l,loc,s,w,*_en}](dispatch 에서 켰을 때만). measurements[]: hp·lp·current·insulation·fix + 선택 comp·press2·plate·photoSet(11장 12/26). install: products[]·coolTests[]·refrigTests[]·installLeaks[] 의 줄은 `loc`(위치 이름)이 같으면 한 에어컨 · testPower/testNoise ok/bad/na · refrigTests[].photoSet{nameplate,pressure,current,vacuum,leakIn,leakOut}(에어컨별 이름 붙은 사진 1장씩) · testNote_en·addr_en·products[].loc_en/cap_en·materials[].name_en/qty_en·installLeaks[].label_en/loc_en·coolTests/refrigTests[].loc_en(저장할 때 번역). washer: checklist[{key,result ok/bad/na}](na=확인 안 함, 주방후드는 ok/bad 만)·eval(빈칸=점검표대로)·wProblems[]). presite: `presite`{units[{loc, hp, od `m1`…/`own`/'', pipe ok/bad/na/'', st ok/bad/na/'', issue, photoKey, photos[]}], sys single/multi, scope units/full, note} + loc_en·issue_en·note_en(저장할 때 번역, `note_auto`=의견 영문이 자동 번역) — 작성하는 값은 이 한 칸에만. 고객이 고른 것은 맨 위 칸 `presite_choice`{sys(2대 이상일 때만), scope, label, lang, at, by:'admin'(관리자 기기에서 보냄), prev{앞 선택}} + `presite_choice_new`(true=관리자 확인 전) — 쓰는 곳은 `/api/presite` 와 「확인했습니다」뿐 ·
 `contracts`(name, package_id, amount_paid, usage_history JSON) · `coupons`(name 구매자, receiver, code, type: gift/discount, status) ·
 `bookings`(customer_name, booking_date/time, status: waiting/booked/confirmed · **deposit**=예약 없이 보낸 보증금 기록(예약 아님, booking_date 빈칸, deposit{}·dep_state 만 씀 — 예약 수·일정·「예약 아닌 나머지」 묶음에 넣지 말 것, 2026-12-28)) · `quotes` · `memos`(수리요청: name, req_date, visit_date, status: pending/contacted/done) ·
 `draw_events`(룰렛 이벤트 · 필드는 `functions/api/draw.js` 머리말. **읽을 때 반드시 `evNow` 를 거칠 것** — 예약 칸 `next`, 11장 2027 새해맞이) ·
@@ -358,16 +358,23 @@ QR이 미리 그려진 SVG(`qrKo`, `qrEn`)로 코드에 박혀 있다. 주소 �
 
 ### 2027-01
 
+**설치 전 점검 고객 선택 받기 (1/2)** — `presite.html` 「선택 내용 보내기」 → 새 창구 `functions/api/presite.js` → `inspections.presite_choice`(5장) 저장 + 관리자 앱 알림(`push.js` `presite`, 탭 `inspect`) → 화면이 이메일 한 번(`choiceMail`, go.html 과 같은 EmailJS 양식). 새 컬렉션·규칙 변경 없음.
+· 같은 내용을 또 보내면 저장·알림·이메일 모두 없음(`isNew:false`). 바꿔 보내면 「변경」 알림, 바로 앞 선택은 `prev`. 알림이나 이메일이 실패해도 저장은 그대로이고 고객에게 오류로 보이지 않음. 저장이 안 되면 사실대로 알리고 WhatsApp 단추를 냄.
+· **설치 전 점검 수정 저장은 `fsSetPs()`** — 통째로 덮어쓰지 않고 `presite_choice`·`presite_choice_new` 두 칸을 그대로 둠(사진을 올리는 사이에 온 선택도 남음). `fsSet` 으로 되돌리면 고객 선택이 지워짐. 복제본에는 따라가지 않음.
+· 관리자 확인: 점검보고서를 열면 맨 위 상자(`psChoiceHtml`, 권장안과 같음·다름, 「확인했습니다」), 목록 「고객 선택 도착」→「고객 선택 완료」, 고객 상세 보고서 줄(`psPick`), 관리자 앱 「청구 › 점검보고서」 배지(확인할 때까지 남음).
+· 관리자 화면 안이나 관리자 로그인을 한 기기(`hhc_admin_dev`)에서 보내면 `by:'admin'` — 알림·이메일·확인 화면에 「관리자 기기에서 보냄」. 고객 기기에서는 이 기록을 「보냄」으로 치지 않음.
+· 선택지 이름은 `presite.html` `T.ko.o`, `functions/api/presite.js`, `inspect-admin.html` `PS_NM` 세 곳이 같은 말. `presite_choice_new` 는 `/api/doc`·`/api/my` 응답에서 뺌.
+
 **설치 전 점검에도 집 배치도 · 내용이 채워진 링크 (1/2)** — `inspect-admin.html` m59(배치도)를 type `presite` 에서도 씀. 저장 칸은 같은 `inspections.floorplan`(없으면 칸 자체가 없음), `hhc-floorplan.js`·서버·규칙 변경 없음.
 · 핀 번호 A1, A2…는 `presite.units` 의 차례. 줄을 지우거나 더하거나 위치를 바꾸면 핀과 실외기 연결이 따라감. 입력 칸은 `_f.loc` 값을 바꾸고 input·change 를 일으킬 것.
 · 실외기 연결의 기준은 점검 내용 `units[].od`. 배치도 `outs` 가 다르면 `odDiff()` 가 배치도 창과 작성 화면 맨 위에 알리기만 함 — 자동으로 덮어쓰지 말 것. 배치도에 실외기를 놓지 않았으면 알리지 않음.
 · 고객 화면은 「기존 설치 현황」 바로 아래, 인쇄는 1번 구역 뒤 한 덩어리. 핀 빨강 = 에어컨이나 배관 이상, 체크 = 둘 다 확인해서 이상 없음, 회색 = 하나라도 확인 안 함. 배치도가 없으면 부품 파일도 불러오지 않고 화면·인쇄가 예전과 똑같음.
 · **채우기 링크**: `inspect-admin.html#psfill=<base64url(JSON, UTF-8)>` → 새 「설치 전 점검」이 채워진 채 열림(저장·확정·발송은 하지 않음, 「링크로 채운 내용입니다. 확인하고 저장하세요」). 받는 칸은 client, phone, date, addr, note, note_en, sys, scope, units[{loc, hp, od, pipe, st, issue}] 뿐 — 나머지는 버림. 칸을 더하려면 `psFillRead()` 의 길이 한도·허용 목록에도 넣을 것. 형식이 틀리면 아무것도 채우지 않고 한 줄로 알림. 쓰던 임시저장·작성 중인 내용이 있으면 먼저 물어봄. 고객 정보가 링크 글자 안에 그대로 들어 있으니 고객에게 보내지 말 것.
 
-**설치 전 현장점검보고서 (1/2)** — 에어컨 교체 설치 전에 현장을 보고 「점검 결과 + 권장 방식 + 고객이 고를 2가지」를 보내는 보고서 종류 `presite`. 금액은 없음(견적은 고객이 고른 뒤). 새 파일 `presite.html`, 작성은 `inspect-admin.html` m62 블록(원본 입력 칸 `#presite-form-body`). 새 컬렉션·규칙·서버 창구 없음.
+**설치 전 현장점검보고서 (1/2)** — 에어컨 교체 설치 전에 현장을 보고 「점검 결과 + 권장 방식 + 고객이 고를 2가지」를 보내는 보고서 종류 `presite`. 금액은 없음(견적은 고객이 고른 뒤). 새 파일 `presite.html`, 작성은 `inspect-admin.html` m62 블록(원본 입력 칸 `#presite-form-body`). 새 컬렉션·규칙 없음.
 · 저장하는 것은 사실뿐(`inspections.presite`, 5장). 합계·수량표·결론 문장·연결 그림은 `presite.html` `calc()` 가 그때그때 계산 — 숫자나 문장을 저장하거나 문구에 박지 말 것. 입력하지 않은 칸과 「확인 안 함」은 「양호」·「정상」으로 쓰지 않음.
 · 고객 화면(`#app`)과 인쇄(`#pp`, A4)는 따로 그리지만 계산(`calc`)과 문구(`T`)는 하나. 문구를 고치면 한/영 둘 다.
-· 고객이 고른 내용은 **서버에 저장하지 않음** — WhatsApp 대화로만 옴. 에어컨이 1대면 작업 범위 1가지만 고름.
+· 고객이 고른 내용은 서버에 저장하고 알림을 보냄(위 「고객 선택 받기」). 에어컨이 1대면 작업 범위 1가지만 고름.
 · 복제하면 사진은 비우고 날짜는 오늘.
 · **결제 잠금 없음**(대표님 지시): 견적 전 보고서라 미결제 인보이스가 있어도 공유·인쇄(PDF)·워터마크 잠금을 걸지 않음. `presite.html` 에 `hhc-paylock.js` 를 다시 넣지 말 것, 마이페이지는 `my.html` `rpLk`.
 · 보고서 종류를 새로 만들거나 화면 주소를 바꾸면 함께 고칠 곳: `inspect-admin.html`, `customer-admin.html`(`inspPage`·`inspLabel`·`insMsg`), `admin.html`, `hhc-invoice.html`, `schedule.html`(`sxRepKind`), `my.html`·`my-c.html`(`RPT`)·`my-old.html`, `thanks.html`, `functions/_middleware.js`(`EN`), `_headers`.
