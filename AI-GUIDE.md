@@ -110,8 +110,8 @@
   폰 홈 화면 위젯이 이 캘린더를 읽는다. 권한 `calendar.app.created` 가 필요해 권한을 바꾸면 `/auth` 로 다시 로그인해야 함
 - `hhc-calpush.js` — (2026-12-15) schedule.html · booking-admin.html 의 실시간 구독에서 예약·일정이 바뀌면
   4초 뒤 Worker `/push-now` 에 「바뀌었다」 신호만 보냄(내용은 안 보냄). Worker 는 우리 도메인 출처만 받고 10초에 한 번만 처리
-- `hhc-floorplan.js` — (2026-12-24) **집 배치도 엔진**(전역 `HHCFloor`). `inspect-admin.html`(만들기·핀)·`inspect.html`(고객 화면·PDF)·`floorplan-admin.html`(보관함)이 함께 쓴다.
-  고치면 세 화면을 모두 확인하고, 세 파일의 `?v=` 숫자도 같이 올릴 것
+- `hhc-floorplan.js` — (2026-12-24) **집 배치도 엔진**(전역 `HHCFloor`). `inspect-admin.html`(만들기·핀)·`inspect.html`·`presite.html`(고객 화면·PDF)·`floorplan-admin.html`(보관함)이 함께 쓴다.
+  고치면 네 화면을 모두 확인하고, 네 파일의 `?v=` 숫자도 같이 올릴 것(`presite.html` 은 `<script>` 태그가 아니라 `fpLoad()` 안의 주소)
 - 작업용 미리보기·백업 파일(`*-preview.html`, `my (30).html` 같은 것)은 저장소에 올리지 말 것 — 공개 주소로 그대로 서빙된다 (2026-11-09 정리)
 
 ## 3. ⚠️ 미러 스텁 파일 — 절대 덮어쓰지 말 것
@@ -193,7 +193,7 @@ QR이 미리 그려진 SVG(`qrKo`, `qrEn`)로 코드에 박혀 있다. 주소 �
 `schedules` · `settings/{points,kakao,insp_phrases}` ·
 `insp_follow`(출장점검·수리 처리 기록, 문서ID=보고서ID, fu{st: sent/skip, ch: W/K, lang, at, by}, rv{bk 예약ID, at, by}, updated_at. 관리자만 — 고객 창구 `functions/api` 에서 읽지 말 것, 2026-12-25) ·
 `floorplans`(집 배치도 보관함, 문서ID=콘도키(영문·숫자·한글만 대문자), name, plans{pid:{name, sqft, rooms[], off, pins?, outs?}}, units{동호수키:{pid, flip, pins, outs?}}. 네모가 아닌 방은 rooms 에 모양 글자 `s`(11장 「방 다각형」). 직접 넣은 벽·문·창문과 지운 벽은 글자 칸 `b`(11장 「벽·문·창문」·「벽 지우기·긴 문」). 방과 핀의 `f` = 층(없으면 1층, 0 지하, 2, 3, 9 다락 — `HHCFloor.FK/FE`). 핀의 `k` = 에어컨 종류(`wall` 벽걸이형·`duct` 매립천정형·`cas` 천정형, `HHCFloor.KIND`), 직원이 정한 핀에만 있고 없으면 벽걸이형. `outs` = 실외기 `[{x, y, f?, m? 멀티면 true, ac? 연결된 에어컨의 설치 위치 이름[], up? 앞 칸 위에 쌓였으면 true}]`(있을 때만, 11장 「실외기 놓기」). 관리자 화면만 읽고 씀.
-  점검보고서의 에어컨별 종류는 `inspections.equipments[].acs[].type`(글자, 고른 경우에만) 한 곳 — 없으면 묶음 `equipments[].type`. `inspections.floorplan.pins` 에는 종류를 넣지 않음. 직원이 직접 고른 에어컨 상태는 `inspections.coolUnits[].state`(`ok` 정상 · `done` 조치 완료 · `care` 관리 권장 · `bad` 정비 필요, 고른 경우에만 — 자동이면 칸이 없음). 보고서의 실외기는 `inspections.floorplan.outs` — 모양은 같고 `ac` 만 번호 `A1`…. 설치보고서의 번호는 저장된 이름표가 아니라 `IW7.inst` 의 차례, 11장 「설치보고서에도 집 배치도」) ·
+  점검보고서의 에어컨별 종류는 `inspections.equipments[].acs[].type`(글자, 고른 경우에만) 한 곳 — 없으면 묶음 `equipments[].type`. `inspections.floorplan.pins` 에는 종류를 넣지 않음. 직원이 직접 고른 에어컨 상태는 `inspections.coolUnits[].state`(`ok` 정상 · `done` 조치 완료 · `care` 관리 권장 · `bad` 정비 필요, 고른 경우에만 — 자동이면 칸이 없음). 보고서의 실외기는 `inspections.floorplan.outs` — 모양은 같고 `ac` 만 번호 `A1`…. 설치보고서의 번호는 저장된 이름표가 아니라 `IW7.inst` 의 차례, 11장 「설치보고서에도 집 배치도」. 설치 전 점검은 `presite.units` 의 차례) ·
 `promos`(문서ID=`YYYY-MM`, status: live/draft, from·to, emoji, title_ko/en·head·sub(비우면 자동 문구), items[]{it 품목, m 방식, q 최소수량, kind price특가/off할인액/pct할인율, val, best}, min_on·min_charge, notes[], **disp**{t_ko,t_en,c_ko,c_en} = 전자명함용 요약, 관리자 저장 시 자동 생성)
 
 - `requests/{id}.min_offer`(최저청구금액 안내, 2026-12-27) = {id, state: open/agreed/declined/edited/off, amt 실 서비스 이용금액, min 320, items(보낼 때의 `items` 사본), at, sent_at, sent_n, answered_at}. 고객이 답해도 의뢰의 `status` 는 그대로. `edited` = 고객이 고치기 모드(`/request?edit=`)에서 품목을 바꿈 — 이때만 서버가 `items`·`items_struct`·`prev_items`{items, at} 도 함께 저장. 관리자 화면은 고객 답을 덮지 않게 `min_offer.칸` 으로 그 칸만 고침
@@ -358,6 +358,12 @@ QR이 미리 그려진 SVG(`qrKo`, `qrEn`)로 코드에 박혀 있다. 주소 �
 
 ### 2027-01
 
+**설치 전 점검에도 집 배치도 · 내용이 채워진 링크 (1/2)** — `inspect-admin.html` m59(배치도)를 type `presite` 에서도 씀. 저장 칸은 같은 `inspections.floorplan`(없으면 칸 자체가 없음), `hhc-floorplan.js`·서버·규칙 변경 없음.
+· 핀 번호 A1, A2…는 `presite.units` 의 차례. 줄을 지우거나 더하거나 위치를 바꾸면 핀과 실외기 연결이 따라감. 입력 칸은 `_f.loc` 값을 바꾸고 input·change 를 일으킬 것.
+· 실외기 연결의 기준은 점검 내용 `units[].od`. 배치도 `outs` 가 다르면 `odDiff()` 가 배치도 창과 작성 화면 맨 위에 알리기만 함 — 자동으로 덮어쓰지 말 것. 배치도에 실외기를 놓지 않았으면 알리지 않음.
+· 고객 화면은 「기존 설치 현황」 바로 아래, 인쇄는 1번 구역 뒤 한 덩어리. 핀 빨강 = 에어컨이나 배관 이상, 체크 = 둘 다 확인해서 이상 없음, 회색 = 하나라도 확인 안 함. 배치도가 없으면 부품 파일도 불러오지 않고 화면·인쇄가 예전과 똑같음.
+· **채우기 링크**: `inspect-admin.html#psfill=<base64url(JSON, UTF-8)>` → 새 「설치 전 점검」이 채워진 채 열림(저장·확정·발송은 하지 않음, 「링크로 채운 내용입니다. 확인하고 저장하세요」). 받는 칸은 client, phone, date, addr, note, note_en, sys, scope, units[{loc, hp, od, pipe, st, issue}] 뿐 — 나머지는 버림. 칸을 더하려면 `psFillRead()` 의 길이 한도·허용 목록에도 넣을 것. 형식이 틀리면 아무것도 채우지 않고 한 줄로 알림. 쓰던 임시저장·작성 중인 내용이 있으면 먼저 물어봄. 고객 정보가 링크 글자 안에 그대로 들어 있으니 고객에게 보내지 말 것.
+
 **설치 전 현장점검보고서 (1/2)** — 에어컨 교체 설치 전에 현장을 보고 「점검 결과 + 권장 방식 + 고객이 고를 2가지」를 보내는 보고서 종류 `presite`. 금액은 없음(견적은 고객이 고른 뒤). 새 파일 `presite.html`, 작성은 `inspect-admin.html` m62 블록(원본 입력 칸 `#presite-form-body`). 새 컬렉션·규칙·서버 창구 없음.
 · 저장하는 것은 사실뿐(`inspections.presite`, 5장). 합계·수량표·결론 문장·연결 그림은 `presite.html` `calc()` 가 그때그때 계산 — 숫자나 문장을 저장하거나 문구에 박지 말 것. 입력하지 않은 칸과 「확인 안 함」은 「양호」·「정상」으로 쓰지 않음.
 · 고객 화면(`#app`)과 인쇄(`#pp`, A4)는 따로 그리지만 계산(`calc`)과 문구(`T`)는 하나. 문구를 고치면 한/영 둘 다.
@@ -496,7 +502,7 @@ QR이 미리 그려진 SVG(`qrKo`, `qrEn`)로 코드에 박혀 있다. 주소 �
 **배치도 방 최소 1칸 (12/24)** — 방은 1×1칸까지 줄일 수 있음(전에는 2×2칸). 깎이지 않은 칸이 하나는 있어야 함(`fault`). 폭이 1칸인 방은 `slim(r)` 로 가려 손잡이를 방 바깥으로 빼고, 핀을 26px 로, 이름을 최소 9px 까지 줄임(그래도 안 들어가면 고객 화면에서는 이름을 적지 않음). 2×2칸이 들어가는 방은 `slim` 이 아니며 그림이 예전과 같아야 함. 저장 자료의 모양은 바뀌지 않음.
 
 **배치도 벽 지우기·긴 문 (12/24)** — 「벽·문·창문」 안의 「벽 지우기」와 문 종류 「긴 문(현관문)」. 방의 `b` 에 낱말 두 가지를 더함: `x` = 지운 자동 벽(예 `xv5,2,3`, 끝 숫자는 길이), `g` = 긴 문(두 칸, 예 `gh0,3,1`, 끝 숫자는 방향 0~3). `x` 는 저절로 그려지는 벽 자리에만, 문·긴 문·창문은 남은 벽 위에만 있음(`assign` 이 거름). 두 방의 짝이 달라지면 지운 표시가 빠져 벽이 다시 생김.
-⚠️ `?v=20261224g` 이전에 열어 둔 화면에서 배치도를 고쳐 저장하면 `x`·`g` 가 지워짐. `hhc-floorplan.js` 를 고치면 세 화면(`inspect-admin`·`inspect`·`floorplan-admin`)의 `?v=` 를 함께 올릴 것.
+⚠️ `?v=20261224g` 이전에 열어 둔 화면에서 배치도를 고쳐 저장하면 `x`·`g` 가 지워짐. `hhc-floorplan.js` 를 고치면 네 화면(`inspect-admin`·`inspect`·`presite`·`floorplan-admin`)의 `?v=` 를 함께 올릴 것.
 
 **배치도 벽·문·창문 (12/24)** — 만들기·고치기 창의 「벽·문·창문」. 직접 넣은 것은 방의 글자 칸 `b` 하나에 담음(없으면 칸도 없음). 빈칸으로 나눈 낱말 = [없음 벽·d 문·w 창문][h 가로선·v 세로선]x,y,n(예 `'h1,2,3 dv4,1,3 wh0,0,4'`). x·y 는 그 방의 x·y 에서 잰 칸, n 은 벽·창문은 길이, 문은 방향 0~3.
 ⚠️ 방을 옮겨 담을 때 `s` 와 `b` 를 모두 빠뜨리지 말 것(`HHCFloor.bare` · `mirror` 사용). 벽은 방 안쪽이나 저절로 벽이 생기지 않는 두 방 사이(OPEN)에만, 문·창문은 벽 위에만 있음(비스듬한 벽은 안 됨). 두 방 사이의 것은 왼쪽·위쪽 방에 담음(`assign`). 방 배치를 바꾸는 기능을 더하면 `commit` 을 거칠 것 — `settle` 이 벽·문·창문의 자리를 다시 맞춤.
@@ -510,7 +516,7 @@ QR이 미리 그려진 SVG(`qrKo`, `qrEn`)로 코드에 박혀 있다. 주소 �
 **배치도 보관함 에어컨 위치 · 완전히 지우기 (12/24)** — `floorplans.units.{동호수키}.pins` 는 보관함(「에어컨 위치」)과 점검보고서(m59)가 함께 씀. 바뀐 이름만 칸마다 쓰고, 보고서에 없는 에어컨의 자리는 지우지 않음(m59 store 의 merge — 5대 중 2대만 점검해도 3대가 남음).
 같은 배치도의 다른 집에 복사 · 여러 집 지우기 · 되돌리기는 한 번의 쓰기로. 새 보고서의 「저장한 에어컨 위치로 채우기」는 빈 설치 위치만 채우고 에어컨 대수는 바꾸지 않음(점검하지 않은 에어컨이 고객에게 나가지 않게).
 「완전히 지우기」는 배치도와 그 배치도를 쓰는 집을 runTransaction 으로 함께 지우고 되돌릴 수 없음. 마지막 배치도면 콘도 문서도 지움. 저장한 보고서는 사본이 있어 그대로. 보고서에서 저장할 때 보관함에 없는 배치도는 몰래 다시 만들지 않고 알림(store 의 check).
-핀 이름 붙이기 · 자동 자리 · 옮기기는 `hhc-floorplan.js` 의 nameFor · seat · fromNames · byName · keep 한 곳에만. 이 파일을 고치면 세 화면의 `?v=` 를 함께 바꿀 것.
+핀 이름 붙이기 · 자동 자리 · 옮기기는 `hhc-floorplan.js` 의 nameFor · seat · fromNames · byName · keep 한 곳에만. 이 파일을 고치면 네 화면의 `?v=` 를 함께 바꿀 것.
 
 **층별 배치도 · 주택 (12/24)** — 만들기 창 「+ 층 추가」(지하·1·2·3층·다락). 고객 화면·PDF 는 아래층부터 차례로, 영어는 1층 Ground Floor·2층 First Floor(층이 여럿인 배치도가 든 보고서만. 나머지는 예전 「2F」).
 핀을 만들거나 옮길 때는 `{x,y}` 를 직접 쓰지 말고 `HHCFloor.pin(x,y,f)`, 핀이 있는 방은 `roomAt` 대신 `HHCFloor.at(rooms,pin)` 을 쓸 것(층이 빠짐). 메모와 에어컨 위치를 견줄 때는 `HHCFloor.toks`.
