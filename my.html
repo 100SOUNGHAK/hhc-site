@@ -1083,9 +1083,9 @@ let BK={items:[],day:null};let IVSEL=false,IVPICK=[],RET=null,BKPRE=null;let SHL
 const SHI='<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="margin-right:4px"><path d="M12 3v12M7 8l5-5 5 5M5 13v6h14v-6"/></svg>';
 
 /* 🔒 결제 전 보기 전용 (2026-12-10) — 결제 전 인보이스·보고서는 마이페이지에서도 공유 안 됨. 관리자 예외(share_ok)면 허용.
-   보고서: 연결 인보이스(invoice_id), 없으면 같은 날(커튼·쇼파·매트리스는 앞뒤 14일) 인보이스로 판단 — 서버 /api/doc 과 같은 기준 */
+   설치 전 점검(presite)은 잠그지 않음(2027-01-02). 보고서: 연결 인보이스(invoice_id), 없으면 같은 날(커튼·쇼파·매트리스는 앞뒤 14일) 인보이스로 판단 — 서버 /api/doc 과 같은 기준 */
 const ivLk=x=>!!x&&x.st!=='paid'&&(x.amt-x.paid)>0.005&&!x.sok;
-const rpLk=r=>{if(!r)return false;const iv=D.invoices||[];
+const rpLk=r=>{if(!r||r.ty==='presite')return false;const iv=D.invoices||[];
   if(r.inv){const x=iv.find(i=>i.no===r.inv||i.id===r.inv);return x?ivLk(x):false;}
   const R=r.ty==='fabric'?14:0;return iv.some(x=>x.date&&r.date&&Math.abs(days(pd(x.date),pd(r.date)))<=R&&ivLk(x));};
 const LKI='<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>';
@@ -1538,7 +1538,8 @@ const CARE_CLEAN=/세척|청소|세탁(?!기)|살균|스팀|약품|wash(?!er|ing
 const CARE_NOT=/출장점검|점검|수리|repair|inspect|냉매|refrigerant|가스|\bgas\b|설치|install|부품|\bparts?\b|교체|replace|진공|vacuum|구매|구입|판매|purchase|\bbuy|\bsale|렌탈|rental/i;
 const RPT={inspect:['에어컨 점검보고서','AC inspection report','act-insp.jpg','inspect'],dispatch:['출장점검 보고서','On-site check report','act-insp.jpg','inspect'],
   install:['설치 기술보고서','Installation report','card-ac.jpg','install'],washer:['세탁기·건조기 점검보고서','Washer & dryer report','card-washer.jpg','washer'],
-  hood:['주방후드 점검보고서','Kitchen hood report','card-hood.jpg','hood'],fabric:['패브릭 케어 보고서','Fabric care report','card-sofa.jpg','fabric']};
+  hood:['주방후드 점검보고서','Kitchen hood report','card-hood.jpg','hood'],fabric:['패브릭 케어 보고서','Fabric care report','card-sofa.jpg','fabric'],
+  presite:['설치 전 점검보고서','Pre-installation report','act-insp.jpg','presite']};
 const iso2=s=>String(s||'').replace(/\./g,'-').slice(0,10);
 const cleanIt=s=>String(s||'').replace(/^HHC[A-Z]*\d+(\.\d+)?\s*/,'').replace(/^[A-Z]{2,}[-]?\d+[A-Za-z0-9-]*[\s:·-]*/,'').replace(/\s{2,}/g,' ').trim();
 const INV_CATS=[[/에어컨|실외기|air.?con|aircond|\bA\/?C\b/i,'에어컨','Air-con'],[/세탁기|washing.?machine|washer/i,'세탁기','Washing machine'],[/건조기|dryer/i,'건조기','Dryer'],[/냉장고|refrigerator|fridge/i,'냉장고','Refrigerator'],[/후드|hood/i,'주방후드','Kitchen hood'],[/공기청정기|air.?purifier/i,'공기청정기','Air purifier'],[/매트리스|mattress/i,'매트리스','Mattress'],[/쇼파|소파|sofa/i,'쇼파','Sofa'],[/식탁의자|dining.?chair/i,'식탁의자','Dining chairs'],[/커튼|curtain/i,'커튼','Curtain'],[/카펫|카페트|carpet|rug/i,'카펫','Carpet'],[/실링팬|ceiling.?fan/i,'실링팬','Ceiling fan'],[/전등|콘센트|조명|light|socket/i,'전등 · 콘센트','Lights · sockets']];
@@ -1570,11 +1571,12 @@ function buildFromApi(j,svc){
   const reports=(j.inspections||[]).slice().sort((a,b)=>String(b.date||'').localeCompare(String(a.date||''))||((b.opinion?1:0)-(a.opinion?1:0))).map(r=>{
     const ty=r.type||'inspect',M=RPT[ty]||RPT.inspect,dt=String(r.date||'').slice(0,10),fresh=dt&&days(pd(dt),TODAY)<=14&&days(pd(dt),TODAY)>=0,first=!seen[ty];seen[ty]=1;
     const ok=parseInt(r.statOk)||0,w=parseInt(r.statWarn)||0,n=parseInt(r.statTotal)||0;
-    const ph=(r.cleanAfter||[]).length+(r.workPhotos||[]).length+(r.problemPhotos||[]).length;
-    const photo=[].concat(r.cleanAfter||[],r.workPhotos||[],r.problemPhotos||[]).map(x=>typeof x==='string'?x:(x&&(x.url||x.src))).find(Boolean)||'';
-    return {id:r.__id,ty,date:dt,ko:M[0],en:M[1],img:photo||M[2],ph,ok,w,n,op:String(r.opinion||'').replace(/\s+/g,' ').slice(0,260),ope:String(r.opinion_en||'').replace(/\s+/g,' ').slice(0,260),
-      url:BASE+'/'+M[3]+'?id='+encodeURIComponent(r.__id),sko:(n?('정상 '+ok+(w?' · 주의 '+w:'')):'작업 완료')+(ph?' · 사진 '+ph+'장':''),
-      sen:(n?(ok+' OK'+(w?' · '+w+' to watch':'')):'Work completed')+(ph?' · '+ph+' photos':''),isNew:fresh&&first,inv:String(r.invoice_id||'')};});
+    const ps=r.presite||{},psP=[].concat(...(ps.units||[]).map(u=>u.photos||[]));   // 설치 전 점검(presite): 사진 · 의견이 presite 한 칸 안에 있음
+    const ph=(r.cleanAfter||[]).length+(r.workPhotos||[]).length+(r.problemPhotos||[]).length+psP.length;
+    const photo=[].concat(r.cleanAfter||[],r.workPhotos||[],r.problemPhotos||[],psP).map(x=>typeof x==='string'?x:(x&&(x.url||x.src))).find(Boolean)||'';
+    return {id:r.__id,ty,date:dt,ko:M[0],en:M[1],img:photo||M[2],ph,ok,w,n,op:String(r.opinion||ps.note||'').replace(/\s+/g,' ').slice(0,260),ope:String(r.opinion_en||ps.note_en||'').replace(/\s+/g,' ').slice(0,260),
+      url:BASE+'/'+M[3]+'?id='+encodeURIComponent(r.__id),sko:(n?('정상 '+ok+(w?' · 주의 '+w:'')):ty==='presite'?'점검 결과 · 설치 방식 선택':'작업 완료')+(ph?' · 사진 '+ph+'장':''),
+      sen:(n?(ok+' OK'+(w?' · '+w+' to watch':'')):ty==='presite'?'Results & options to choose':'Work completed')+(ph?' · '+ph+' photos':''),isNew:fresh&&first,inv:String(r.invoice_id||'')};});
   // 케어 (마지막 서비스일 → 다음 권장일)
   //  · 권장주기는 「세척」 품목만 셈 — 수리·점검·설치·구매·부품·냉매 품목은 제외 (2026-11-21)
   const last={};invs.forEach(x=>{const d=String(x.date||'').slice(0,10);if(!d)return;(x.items||[]).forEach(li=>{const n=String(li.name||'')+' '+String(li.cat||'')+' '+String(li.subcat||'');if(!CARE_CLEAN.test(n)||CARE_NOT.test(n))return;CARE_RE.forEach(c=>{if(c.re.test(n)&&(!last[c.k]||d>last[c.k]))last[c.k]=d;});});});
