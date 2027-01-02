@@ -186,7 +186,7 @@ QR이 미리 그려진 SVG(`qrKo`, `qrEn`)로 코드에 박혀 있다. 주소 �
 
 `customers`(고객 원장: name, phone, aliases[], member 등급, ca_ch 연락경로, pt_used/pt_adj/pt_ovr 포인트) ·
 `invoices`(id=INV번호, customer{name,phone}, items[], status: billing/paid/overdue, creditUse, pointUse, **files[] 첨부**) ·
-`inspections`(client, phone, type: inspect/dispatch/install/washer/hood/fabric/presite, results[], coolUnits[], workVideos[], pastFix[{d,l,loc,s,w,*_en}](dispatch 에서 켰을 때만). measurements[]: hp·lp·current·insulation·fix + 선택 comp·press2·plate·photoSet(11장 12/26). install: products[]·coolTests[]·refrigTests[]·installLeaks[] 의 줄은 `loc`(위치 이름)이 같으면 한 에어컨 · testPower/testNoise ok/bad/na · refrigTests[].photoSet{nameplate,pressure,current,vacuum,leakIn,leakOut}(에어컨별 이름 붙은 사진 1장씩) · testNote_en·addr_en·products[].loc_en/cap_en·materials[].name_en/qty_en·installLeaks[].label_en/loc_en·coolTests/refrigTests[].loc_en(저장할 때 번역). washer: checklist[{key,result ok/bad/na}](na=확인 안 함, 주방후드는 ok/bad 만)·eval(빈칸=점검표대로)·wProblems[]). presite: `presite`{units[{loc, hp, od `m1`…/`own`/'', pipe ok/bad/na/'', st ok/bad/na/'', issue, photoKey, photos[]}], sys single/multi, scope units/full, note} + loc_en·issue_en·note_en(저장할 때 번역, `note_auto`=의견 영문이 자동 번역) — 작성하는 값은 이 한 칸에만. 고객이 고른 것은 맨 위 칸 `presite_choice`{sys(2대 이상일 때만), scope, label, lang, at, by:'admin'(관리자 기기에서 보냄), prev{앞 선택}} + `presite_choice_new`(true=관리자 확인 전) — 쓰는 곳은 `/api/presite` 와 「확인했습니다」뿐 ·
+`inspections`(client, phone, type: inspect/dispatch/install/washer/hood/fabric/presite, results[], coolUnits[], workVideos[], pastFix[{d,l,loc,s,w,*_en}](dispatch 에서 켰을 때만). measurements[]: hp·lp·current·insulation·fix + 선택 comp·press2·plate·photoSet(11장 12/26). install: products[]·coolTests[]·refrigTests[]·installLeaks[] 의 줄은 `loc`(위치 이름)이 같으면 한 에어컨 · testPower/testNoise ok/bad/na · refrigTests[].photoSet{nameplate,pressure,current,vacuum,leakIn,leakOut}(에어컨별 이름 붙은 사진 1장씩) · testNote_en·addr_en·products[].loc_en/cap_en·materials[].name_en/qty_en·installLeaks[].label_en/loc_en·coolTests/refrigTests[].loc_en(저장할 때 번역). washer: checklist[{key,result ok/bad/na}](na=확인 안 함, 주방후드는 ok/bad 만)·eval(빈칸=점검표대로)·wProblems[]). presite: `presite`{units[{loc, hp, od `m1`…/`own`/'', pipe ok/bad/na/'', st ok/bad/na/'', issue, photoKey, photos[]}], sys single/multi, scope units/full, note} + loc_en·issue_en·note_en(저장할 때 번역, `note_auto`=의견 영문이 자동 번역) — 작성하는 값은 이 한 칸에만. 고객이 고른 것은 맨 위 칸 `presite_choice`{sys(2대 이상일 때만), scope, label, lang, at, by(없음=고객이 직접 보냄 · 'admin'=관리자 기기에서 보냄, 고객에게 안 보임 · 'edit'=관리자가 변경 창에서 바꿈, 고객 화면에도 현재 선택으로 보임), prev{앞 선택}} + `presite_choice_new`(true=관리자 확인 전) — 쓰는 곳은 `/api/presite` 와 `/hhc-pschoice.js` 창(확인·변경·삭제)뿐 ·
 `contracts`(name, package_id, amount_paid, usage_history JSON) · `coupons`(name 구매자, receiver, code, type: gift/discount, status) ·
 `bookings`(customer_name, booking_date/time, status: waiting/booked/confirmed · **deposit**=예약 없이 보낸 보증금 기록(예약 아님, booking_date 빈칸, deposit{}·dep_state 만 씀 — 예약 수·일정·「예약 아닌 나머지」 묶음에 넣지 말 것, 2026-12-28)) · `quotes` · `memos`(수리요청: name, req_date, visit_date, status: pending/contacted/done) ·
 `draw_events`(룰렛 이벤트 · 필드는 `functions/api/draw.js` 머리말. **읽을 때 반드시 `evNow` 를 거칠 것** — 예약 칸 `next`, 11장 2027 새해맞이) ·
@@ -358,12 +358,17 @@ QR이 미리 그려진 SVG(`qrKo`, `qrEn`)로 코드에 박혀 있다. 주소 �
 
 ### 2027-01
 
+**고객 선택 변경 · 삭제 (1/2)** — 고객 상세 보고서 줄(`psPick`)과 점검보고서 맨 위 상자(`psChoiceHtml`)에서 「확인」·「변경」·「삭제」. 창과 규칙은 새 파일 `hhc-pschoice.js`(`HHCPs`) 하나, 저장은 각 화면의 `psAct`·`psChoiceAct`(`psTx`). 고치면 두 화면의 `?v=` 도 바꿀 것. 푸시·이메일 없음, 새 컬렉션·규칙 변경 없음.
+· 변경은 `by:'edit'` + `presite_choice_new:false`. 고객 화면에는 「현재 선택 내용입니다 · 바뀐 시각」으로 나오고 고객이 보냈다고 쓰지 않음. 그 뒤 고객이 같은 것을 보내면 그대로, 다른 것을 보내면 새 선택(변경 알림). `prev` 규칙은 `HHCPs.plan` 과 `functions/api/presite.js` 가 같아야 함.
+· 삭제는 `presite_choice`·`presite_choice_new` 두 칸만 지움 — 고객 화면은 처음 상태. 되돌릴 수 없음.
+· 세 가지 모두 화면에서 본 `at` 과 저장된 `at` 이 다르면 쓰지 않고 알린 뒤 새 내용을 보여 줌(`runTransaction`, 보관함이 꼬인 기기는 `fsRest` 의 updateTime 조건).
+
 **설치 전 점검 고객 선택 받기 (1/2)** — `presite.html` 「선택 내용 보내기」 → 새 창구 `functions/api/presite.js` → `inspections.presite_choice`(5장) 저장 + 관리자 앱 알림(`push.js` `presite`, 탭 `inspect`) → 화면이 이메일 한 번(`choiceMail`, go.html 과 같은 EmailJS 양식). 새 컬렉션·규칙 변경 없음.
 · 같은 내용을 또 보내면 저장·알림·이메일 모두 없음(`isNew:false`). 바꿔 보내면 「변경」 알림, 바로 앞 선택은 `prev`. 알림이나 이메일이 실패해도 저장은 그대로이고 고객에게 오류로 보이지 않음. 저장이 안 되면 사실대로 알리고 WhatsApp 단추를 냄.
 · **설치 전 점검 수정 저장은 `fsSetPs()`** — 통째로 덮어쓰지 않고 `presite_choice`·`presite_choice_new` 두 칸을 그대로 둠(사진을 올리는 사이에 온 선택도 남음). `fsSet` 으로 되돌리면 고객 선택이 지워짐. 복제본에는 따라가지 않음.
 · 관리자 확인: 점검보고서를 열면 맨 위 상자(`psChoiceHtml`, 권장안과 같음·다름, 「확인했습니다」), 목록 「고객 선택 도착」→「고객 선택 완료」, 고객 상세 보고서 줄(`psPick`), 관리자 앱 「청구 › 점검보고서」 배지(확인할 때까지 남음).
 · 관리자 화면 안이나 관리자 로그인을 한 기기(`hhc_admin_dev`)에서 보내면 `by:'admin'` — 알림·이메일·확인 화면에 「관리자 기기에서 보냄」. 고객 기기에서는 이 기록을 「보냄」으로 치지 않음.
-· 선택지 이름은 `presite.html` `T.ko.o`, `functions/api/presite.js`, `inspect-admin.html` `PS_NM` 세 곳이 같은 말. `presite_choice_new` 는 `/api/doc`·`/api/my` 응답에서 뺌.
+· 선택지 이름은 `presite.html` `T.ko.o`, `functions/api/presite.js`, `hhc-pschoice.js` `NM` 세 곳이 같은 말. `presite_choice_new` 는 `/api/doc`·`/api/my` 응답에서 뺌.
 
 **설치 전 점검에도 집 배치도 · 내용이 채워진 링크 (1/2)** — `inspect-admin.html` m59(배치도)를 type `presite` 에서도 씀. 저장 칸은 같은 `inspections.floorplan`(없으면 칸 자체가 없음), `hhc-floorplan.js`·서버·규칙 변경 없음.
 · 핀 번호 A1, A2…는 `presite.units` 의 차례. 줄을 지우거나 더하거나 위치를 바꾸면 핀과 실외기 연결이 따라감. 입력 칸은 `_f.loc` 값을 바꾸고 input·change 를 일으킬 것.
