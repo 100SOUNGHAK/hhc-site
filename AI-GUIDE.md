@@ -358,6 +358,9 @@ QR이 미리 그려진 SVG(`qrKo`, `qrEn`)로 코드에 박혀 있다. 주소 �
 
 ### 2027-01
 
+**커튼 측정 방법 버튼 (1/2)** — 서비스 요금표(home · namecard · pricecard 같은 코드)의 커튼 「수거세탁」 줄에 「측정 방법」 버튼(품목 자료 `mz:1`). 누르면 그림 안내 창(한국어/EN 전환, 누르면 확대) — 창은 공용 파일 `hhc-measure.js`, 그림은 `curtain-measure-ko.jpg`·`-en.jpg`(바꾸면 `V` 숫자도 올림).
+· `hhc-measure.js` 는 요금표 스크립트보다 **위에서 defer 없이** 읽을 것 — 늦게 읽으면 뒤로가기 한 번에 요금표까지 닫힘. `/pricecard` 는 방문 기록을 쌓지 않는 화면이라 버튼에 `data-nohist="1"`.
+
 **고객 선택 확인 답장 (1/2)** — 「확인」이 저장되면 공용 발송 창(`HHCMsg.sendSheet`)이 바로 열리고, 그 뒤에는 「고객에게 답장」·「답장 보냄 …」+「다시 보내기」. 자동 발송 없음. 문구는 `hhc-sendmsg.js` `psr`·`psrKk`(메시지 관리실 키 `psr`), 창은 `hhc-pschoice.js` `HHCPs.reply` 한 곳(고객 상세 `psAct`, 점검보고서 `psChoiceAct` 가 함께 씀).
 · 기본 언어는 고객이 고른 화면의 언어(`presite_choice.lang`). `by` 가 있으면(관리자가 바꿈·관리자 기기) 「보내 주신」이라고 쓰지 않음. 견적 날짜·금액은 약속하지 않음.
 · 기록은 `inspections.presite_reply`(5장). 복사도 보낸 것으로 치는 것은 다른 발송 창과 같음. 보고서 수정 저장(`fsSetPs`)에서 남기고, 선택 삭제 때 함께 지우고, `/api/doc`·`/api/my` 응답에서 뺌.
