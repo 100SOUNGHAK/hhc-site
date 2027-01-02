@@ -533,6 +533,13 @@ if(_vl0){window.hhcOpenVl(_vl0);try{history.replaceState(null,'',location.pathna
 // 🔔 알림을 누르면 그 의뢰 · 예약 카드를 바로 펼침 (?od=문서ID#request|booking · 2026-11-25)
 //    의뢰관리 · 예약관리는 ?open=ID 로 열면 그 카드로 이동해 펼쳐 줍니다 (rqTryOpen · bkTryOpen)
 window.hhcOpenDoc=function(tab,od){
+  // 🔍 설치 전 점검 고객 선택 (2027-01-02) — 점검보고서 탭에서 그 보고서를 엶. 이미 열려 있으면 쓰던 내용을 물어보고 넘어가게 화면 쪽 함수(psOpenReport)에 맡김
+  if(tab==='inspect'&&/^[A-Za-z0-9_-]{4,80}$/.test(String(od||''))&&validTab(tab)){
+    var had=!!loaded[tab];activate(tab);
+    var f0=document.querySelector('.pane[data-pane="inspect"] iframe'),w0=null;try{w0=had&&f0.contentWindow;if(w0&&typeof w0.psOpenReport!=='function')w0=null;}catch(e){w0=null;}
+    if(w0)w0.psOpenReport(od);else if(f0)f0.src='inspect-admin.html?edit='+encodeURIComponent(od);
+    return;
+  }
   if(!/^[A-Za-z0-9_-]{4,80}$/.test(String(od||''))||(tab!=='request'&&tab!=='booking'&&tab!=='rplan'))return;
   activate(tab);
   var m=FLAT.find(function(x){return x.id===tab;}),p=document.querySelector('.pane[data-pane="'+tab+'"]'),f=p&&p.querySelector('iframe');
@@ -594,8 +601,8 @@ window.addEventListener('message',async function(e){
 function loadSeen(k){try{return new Set(JSON.parse(localStorage.getItem(k)||'[]'));}catch(e){return new Set();}}
 function saveSeen(k,set){try{localStorage.setItem(k,JSON.stringify([...set].slice(-600)));}catch(e){}}
 const SEEN={requests:loadSeen('hhc_alert_rq'),bookings:loadSeen('hhc_alert_bk2'),transfer_reqs:loadSeen('hhc_alert_tr'),repair_plans:loadSeen('hhc_alert_rp')};
-const PEND={request:0,booking:0,transfer:0,rplan:0};
-function pendAll(){return PEND.request+PEND.booking+PEND.transfer+PEND.rplan;}
+const PEND={request:0,booking:0,transfer:0,rplan:0,inspect:0};
+function pendAll(){return PEND.request+PEND.booking+PEND.transfer+PEND.rplan+PEND.inspect;}
 // 이전 실행 이력이 있는지 (있으면 앱이 닫혀 있던 사이 도착한 건도 알림)
 const INIT=(function(){try{var v=localStorage.getItem('hhc_alert_init')==='1';localStorage.setItem('hhc_alert_init','1');return v;}catch(e){return false;}})();
 function recentDoc(d){var t=Date.parse(d.replied_at||d.booked_at||d.submitted_at||'')||0;return t>0&&(Date.now()-t)<72*3600*1000;}
@@ -621,7 +628,7 @@ function routeFromNotifs(list){
   var d=best.data,vl=/customer-admin\.html\?vl=(d7|d3|tm|td)/.exec(d.url||'');
   try{
     if(vl&&window.hhcOpenVl){window.hhcOpenVl(vl[1]);return;}
-    if(d.od&&window.hhcOpenDoc&&(d.tab==='request'||d.tab==='booking'||d.tab==='rplan')){window.hhcOpenDoc(d.tab,d.od);return;}
+    if(d.od&&window.hhcOpenDoc&&(d.tab==='request'||d.tab==='booking'||d.tab==='rplan'||d.tab==='inspect')){window.hhcOpenDoc(d.tab,d.od);return;}
     if(d.tab&&validTab(d.tab))activate(d.tab);
   }catch(e){}
 }
@@ -811,9 +818,10 @@ function refreshUI(){
   setBadge(document.getElementById('gb-book'),PEND.request+PEND.booking);
   setBadge(document.querySelector('.tab[data-tab="request"]'),PEND.request);
   setBadge(document.querySelector('.tab[data-tab="booking"]'),PEND.booking);
-  setBadge(document.getElementById('gb-bill'),PEND.transfer+PEND.rplan);          // 「청구」 갈래 — 양도·전환 신청 + 수리 의향서 회신
+  setBadge(document.getElementById('gb-bill'),PEND.transfer+PEND.rplan+PEND.inspect);          // 「청구」 갈래 — 양도·전환 신청 + 수리 의향서 회신 + 설치 전 점검 고객 선택
   setBadge(document.querySelector('.tab[data-tab="transfer"]'),PEND.transfer);
   setBadge(document.querySelector('.tab[data-tab="rplan"]'),PEND.rplan);
+  setBadge(document.querySelector('.tab[data-tab="inspect"]'),PEND.inspect);
   const tot=pendAll();
   const base=document.title.replace(/^\(\d+\+?\) /,'');
   document.title=(tot>0?'('+tot+') ':'')+base;
@@ -822,16 +830,17 @@ window.__hhcRefreshBadges=refreshUI;   // 탭 전환으로 2줄이 다시 그려
 
 // ── 알림 토스트 ──
 let toastTimer=null;
-function showToast(tab,kind,n){
+function showToast(tab,kind,n,od){
   const old=document.querySelector('.ntoast');if(old)old.remove();
   clearTimeout(toastTimer);
   const d=document.createElement('div');d.className='ntoast';
-  d.innerHTML='<span class="ic">'+(tab==='request'?'📥':tab==='transfer'?'🔁':tab==='rplan'?'🛠':'🛎️')+'</span>'+
+  d.innerHTML='<span class="ic">'+(tab==='request'?'📥':tab==='transfer'?'🔁':tab==='rplan'?'🛠':tab==='inspect'?'🔍':'🛎️')+'</span>'+
     '<div><b>'+kind+' '+n+'건 도착</b><span>눌러서 바로 확인하세요</span></div>'+
     '<button class="x" aria-label="닫기">✕</button>';
   d.addEventListener('click',function(e){
     if(e.target.closest('.x')){d.remove();return;}
     d.remove();
+    if(od&&window.hhcOpenDoc){window.hhcOpenDoc(tab,od);return;}
     if(window.activate)window.activate(tab);
   });
   document.body.appendChild(d);
@@ -904,6 +913,28 @@ watch('bookings','booking','🛎️ 새 예약신청',d=>String(d.status||'')===
 watch('transfer_reqs','transfer','🔁 새 양도·전환 신청',()=>true);
 // 수리 의향서: 고객이 /rplan 에서 진행 · 안 함을 회신한 건 (2026-11-26)
 watch('repair_plans','rplan','🛠 수리 의향서 회신',d=>d.status==='agreed'||d.status==='declined');
+
+// 설치 전 점검: 고객이 /presite 에서 설치 방식을 골라 보낸 건 (2027-01-02)
+//  · 확인 전(presite_choice_new)인 것만 읽음 — 보고서 전체를 읽지 않음. 배지는 탭을 열어도 남고, 보고서에서 「확인」을 누르면 줄어듦
+//  · 알림창(푸시)은 /api/presite 가 보내므로 여기서는 토스트 · 알림음 · 배지만
+(function(){
+  if(!db)return;
+  const K='hhc_alert_ps',seen=loadSeen(K);let ready=false;
+  try{
+    onSnapshot(query(collection(db,'inspections'),where('presite_choice_new','==',true)),snap=>{
+      const fresh=[];
+      snap.docs.forEach(dc=>{
+        const at=String(((dc.data()||{}).presite_choice||{}).at||''),k=dc.id+'|'+at;
+        if(seen.has(k))return;seen.add(k);
+        if(ready||(INIT&&Date.now()-(Date.parse(at)||0)<72*3600*1000))fresh.push(dc.id);
+      });
+      ready=true;saveSeen(K,seen);
+      const on=validTab('inspect');   // 점검보고서 메뉴가 없는 직원에게는 표시하지 않음
+      PEND.inspect=on?snap.size:0;refreshUI();appBadge(pendAll());
+      if(on&&fresh.length){showToast('inspect','🔍 설치 방식 선택',fresh.length,fresh.length===1?fresh[0]:'');ding();}
+    },function(err){console.warn('presite choice watch',err&&err.code||err);});
+  }catch(e){}
+})();
 
 // 해당 탭을 열면 배지 해제
 window.__hhcAlertClear=function(tab){

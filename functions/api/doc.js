@@ -115,6 +115,7 @@ export async function loadDoc(env, t, id){
   if (!d && t === 'invoice') { const rows = await queryEq(env, 'invoices', 'id', id, 1); d = rows[0] || null; }   // inv.html 은 id 필드로 찾았음
   if (!d) return { error: 'not-found', status: 404 };
   if (T.strip) for (const k of T.strip) delete d[k];
+  if (t === 'inspection') delete d.presite_choice_new;   // 관리자 확인 표시는 고객에게 보내지 않음 (2027-01-02)
   if (t === 'inspection') try { dropCust(d); } catch (e) {}   // 🔒 현장 메모의 고객 말 줄 제외 (2026-12-28)
   const out = { ok: true, doc: d };
   if (t === 'invoice') {
