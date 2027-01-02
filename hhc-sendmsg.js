@@ -7,6 +7,7 @@
      · booking-admin.html   예약관리 「예약 확정」 발송 메시지           → HHCMsg.bkc()
      · request-admin.html   의뢰관리 「⚖️ 최저청구 안내 보내기」          → HHCMsg.mcAsk() (2026-12-27)
      · booking-admin.html   예약관리 「📥 의뢰접수로 되돌리기」 사과 안내  → HHCMsg.sry() (2026-12-28)
+     · customer-admin.html · inspect-admin.html  설치 전 점검 「고객에게 답장」 → HHCMsg.psr() (2027-01-02, 창은 hhc-pschoice.js)
    ⚠️ 의뢰 접수 · 예약 확정 문구를 바꿀 때는 이 파일만 고치면 세 화면에 함께 반영됩니다.
       품목명 영문 사전(ITEM_EN) · 문장 영문 사전(RP_EN) · 품목 아이콘(RQ_ICON_KW)도 여기 한 곳입니다.
    ═══════════════════════════════════════════════════════════════════════ */
@@ -698,6 +699,21 @@ function sry(o){
 // 카카오 카드 제목 · 설명 (메시지 관리실 미리보기와 예약관리 발송 창이 같이 씀)
 function sryKk(en){
   return {t:en?'Visit cancelled · our apologies':'방문 일정 취소 · 사과 안내',d:en?'Sorry, we cannot visit as planned.\nWe will send you a new date soon.':'회사 사정으로 방문드리지 못해 죄송합니다.\n새 날짜가 정해지면 안내드리겠습니다.',btn:en?'View notice':'안내 보기'};}
+// ══ ✅ 설치 전 점검 · 고객 선택 확인 답장 (2027-01-02) — 고객 상세 · 점검보고서의 「확인」 · 「고객에게 답장」(hhc-pschoice.js reply)이 보냄
+//  o.name · o.en · o.items(['· 작업 범위: …'] 선택 줄) · o.by('admin' · 'edit' = 고객이 직접 보낸 것이 아님 → 「보내 주신」 이라고 쓰지 않음) · o.link(보고서 짧은 주소) · 고친 줄 저장 키 'psr'
+//  견적 날짜 · 금액은 약속하지 않음
+function psr(o){
+  var en=!!o.en,nm=mvNm(o),il=(o.items||[]).filter(Boolean).join('\n'),link=o.link||'';
+  var msg=en
+    ?sHi(true,nm)+'\n\n✅ *Installation method confirmed*\n'+(o.by?'We have confirmed the installation method below.':'We have confirmed the installation method you chose.')+'\n'+(il?il+'\n':'')+
+      '\nWe will prepare your quotation and get back to you. Thank you.\n\n📄 View report 👉 '+link+'\n'+SIG
+    :sHi(false,nm)+'\n\n✅ *설치 방식 확인 안내*\n'+(o.by?'설치 방식을 아래와 같이 확인했습니다.':'보내 주신 설치 방식 선택을 확인했습니다.')+'\n'+(il?il+'\n':'')+
+      '\n견적서를 작성한 뒤 안내드리겠습니다.\n감사합니다.\n\n📄 보고서 보기 👉 '+link+'\n'+SIG;
+  return applyEdits('psr',en,msg,nm);
+}
+// 카카오 카드 제목 · 설명 (메시지 관리실 미리보기와 발송 창이 같이 씀)
+function psrKk(en){
+  return {t:en?'Installation method confirmed':'설치 방식을 확인했습니다',d:en?'We will prepare your quotation and get back to you. Thank you.':'견적서를 작성한 뒤 안내드리겠습니다.\n감사합니다.',btn:en?'View report':'보고서 보기'};}
 // 고치기 전 원래 문구 읽기 · 저장 전 미리보기
 function raw(fn){RAWN++;try{return fn();}finally{RAWN--;}}
 function setDraft(t,en,rs){DRAFT=rs?{k:editKey(t,en),rs:rs}:null;}
@@ -711,6 +727,7 @@ window.HHCMsg={
   mvMd:mvMd,mvTm:mvTm,mvDt:mvDt,mvAsk:mvAsk,mvDone:mvDone,mvKept:mvKept,mvOff:mvOff,mvKk:mvKk,
   mcRM:mcRM,mcAsk:mcAsk,mcKk:mcKk,
   sry:sry,sryKk:sryKk,
+  psr:psr,psrKk:psrKk,waNum:clsWaNum,
   applyEdits:applyEdits,setEdits:setEdits,getEdits:getEdits,editKey:editKey,nameTok:nameTok,raw:raw,setDraft:setDraft,visitTail:visitTail,visitGoUrl:visitGoUrl,visitKk:visitKk,VISIT_VI:VISIT_VI
 };
 })();
